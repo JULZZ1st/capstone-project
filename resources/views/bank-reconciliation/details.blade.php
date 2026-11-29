@@ -194,7 +194,8 @@
         </div>
     <section id="transaction-needs-panel" role="tabpanel" data-transaction-view-panel="needs" data-reconciliation-board>
         <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="flex items-center gap-1" role="tablist" aria-label="Transaction direction"><button type="button" data-board-tab="deposit" aria-selected="true" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Incoming</button><button type="button" data-board-tab="withdrawal" aria-selected="false" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Outgoing</button></div>
+            <div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Transaction direction"><button type="button" data-board-tab="deposit" aria-selected="true" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Incoming</button><button type="button" data-board-tab="withdrawal" aria-selected="false" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Outgoing</button>@if($withdrawalSuggestions->flatten(1)->isNotEmpty())<button type="button" data-dialog-open="withdrawal-suggestion-modal" class="rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100">Review Suggested Matches ({{ $withdrawalSuggestions->flatten(1)->count() }})</button>@endif</div>
+            @if($withdrawals->isNotEmpty() && $withdrawalSuggestions->isEmpty())<button type="button" data-dialog-open="withdrawal-suggestion-modal" class="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Review Suggested Matches</button>@endif
             <p class="pt-2 text-xs text-slate-500">{{ $canMatchTransactions ? 'Select a bank entry and its matching system record' : 'Read-only — matching is handled by Staff while the period is in Draft.' }}</p>
         </div>
         <div class="mt-3 grid gap-3 lg:grid-cols-2">
@@ -203,6 +204,55 @@
         </div>
 <div data-board-selection-container class="hidden mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50/60 p-3"><div class="min-w-0 space-y-1"><p data-board-selection class="text-sm font-semibold text-blue-900">Select one LANDBANK transaction and its matching system record(s).</p><p data-board-amount-summary class="text-xs text-blue-800">Bank amount: PHP 0.00 · System amount: PHP 0.00 · Difference: PHP 0.00</p><p data-board-selection-help class="text-xs text-slate-600">Confirm Match is disabled until one valid bank transaction and matching system record(s) are selected.</p></div><button type="button" data-board-clear class="primary-button reconciliation-confirm-match" disabled>Confirm Match</button></div>
     </section>
+
+    <dialog id="withdrawal-suggestion-modal" class="bank-modal">
+        <div class="bank-modal-shell">
+            <header class="bank-modal-header">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">LANDBANK outgoing review</p>
+                    <h2>Review Suggested Matches</h2>
+                    <p class="mt-1 text-sm font-normal text-slate-500">Suggestions are never reconciled automatically. Select one or more requests, then confirm only when their total exactly matches the bank withdrawal.</p>
+                </div>
+                <button type="button" data-dialog-close="withdrawal-suggestion-modal" aria-label="Close">&times;</button>
+            </header>
+            <div class="bank-modal-body space-y-4">
+                @forelse($withdrawalSuggestions as $withdrawalId => $entrySuggestions)
+                    @php $suggestedEntry = $withdrawals->firstWhere('id', $withdrawalId); @endphp
+                    @if($suggestedEntry && $entrySuggestions->isNotEmpty())
+                        <section class="overflow-hidden rounded-xl border border-slate-200" aria-labelledby="suggested-withdrawal-{{ $withdrawalId }}">
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                                <div><h3 id="suggested-withdrawal-{{ $withdrawalId }}" class="font-semibold text-slate-900">{{ $suggestedEntry->description }}</h3><p class="text-xs text-slate-500">Bank withdrawal · {{ $suggestedEntry->transaction_date?->format('M d, Y') }} · PHP {{ number_format((float) $suggestedEntry->amount, 2) }} · Ref: {{ $suggestedEntry->reference_number ?: 'None' }}</p></div>
+                                <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Unreconciled</span>
+                            </div>
+                            <form method="POST" action="{{ route('bank-reconciliation.withdrawals.reconcile', $suggestedEntry) }}" class="suggestion-confirm-form">
+                                @csrf
+                                <div class="overflow-x-auto">
+                                    <table class="min-w-[58rem] w-full text-left text-sm">
+                                        <thead class="bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Bank transaction</th><th class="px-4 py-3">Suggested Fund Request</th><th class="px-4 py-3">Match reason</th><th class="px-4 py-3 text-right">Review</th></tr></thead>
+                                        <tbody class="divide-y divide-slate-100">
+                                            @foreach($entrySuggestions as $suggestion)
+                                                @php $requestRecord = $suggestion['disbursement']; $payment = $requestRecord->payment; @endphp
+                                                <tr>
+                                                    <td class="px-4 py-3 align-top"><p class="font-semibold text-slate-900">{{ $suggestedEntry->description }}</p><p class="text-xs text-slate-500">PHP {{ number_format((float) $suggestedEntry->amount, 2) }} · {{ $suggestedEntry->transaction_date?->format('M d, Y') }}</p><p class="text-xs text-slate-500">Ref: {{ $suggestedEntry->reference_number ?: 'None' }}</p></td>
+                                                    <td class="px-4 py-3 align-top"><label class="flex gap-2"><input type="checkbox" name="disbursement_ids[]" value="{{ $requestRecord->id }}" data-suggestion-amount="{{ (float) $requestRecord->amount }}" class="mt-1"><span><strong>{{ $requestRecord->purpose }}</strong><span class="block text-xs text-slate-500">{{ $requestRecord->recipient ?: 'No recipient' }} · PHP {{ number_format((float) $requestRecord->amount, 2) }} · {{ ($payment?->payment_date ?? $requestRecord->requested_date)?->format('M d, Y') ?: 'No date' }}</span><span class="block text-xs text-slate-500">Ref: {{ $payment?->reference_number ?: ($requestRecord->supporting_reference ?: ($requestRecord->obr_number ?: ($requestRecord->dv_number ?: 'None'))) }}</span></span></label></td>
+                                                    <td class="px-4 py-3 align-top text-xs text-slate-600">{{ implode(' · ', $suggestion['reasons']) }}</td>
+                                                    <td class="px-4 py-3 text-right align-top"><button type="submit" formaction="{{ route('bank-reconciliation.withdrawals.suggestions.reject', $suggestedEntry) }}" formmethod="POST" name="cash_disbursement_id" value="{{ $requestRecord->id }}" class="whitespace-nowrap rounded border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Reject Suggestion</button></td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3"><p class="text-xs text-slate-600">Multiple requests may be selected for a valid one-to-many match. The total must equal PHP {{ number_format((float) $suggestedEntry->amount, 2) }}.</p><button type="submit" class="primary-button" data-suggestion-confirm>Confirm Match</button></div>
+                            </form>
+                        </section>
+                    @endif
+                @empty
+                    <p class="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No eligible suggested matches are available. Imported service charges are reviewed separately and are never suggested as fund-request matches.</p>
+                @endforelse
+            </div>
+            <footer class="bank-modal-footer"><button type="button" data-dialog-close="withdrawal-suggestion-modal" class="secondary-button">Leave Unmatched</button></footer>
+        </div>
+    </dialog>
     <section id="transaction-all-panel" role="tabpanel" class="hidden" data-transaction-view-panel="all" data-bank-transaction-table>
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3"><button type="button" data-bank-all-filter class="hidden rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100">Show all transactions</button><div class="ml-auto flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end"><input data-bank-search aria-label="Search transactions" placeholder="Search description or reference" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm sm:w-64"><select data-bank-type aria-label="Filter transaction type" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All types</option><option value="deposit">Incoming</option><option value="withdrawal">Outgoing</option></select><select data-bank-status aria-label="Filter transaction status" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All statuses</option><option value="unmatched">Unmatched</option><option value="reconciled">Reconciled</option></select></div></div>
         <div class="min-w-0"><x-data-table caption="Bank transactions" min-width="49rem" max-height="none" title="Bank transactions">
@@ -516,7 +566,8 @@
         $transactionSuggestions = $suggestions[$entry->id] ?? collect();
         $selectedDisbursements = $entry->matchedDisbursements ?? collect();
         $candidateDisbursements = $eligibleDisbursements->concat($selectedDisbursements)->unique('id')->sortByDesc('approved_at')->values();
-        $isBankCharge = in_array(strtolower((string) $entry->payment_method), ['bank_charge', 'bank_fee', 'service_charge'], true);
+        $isBankCharge = in_array(strtolower((string) $entry->payment_method), ['bank_charge', 'bank_fee', 'service_charge'], true)
+            || preg_match('/\b(service charge|bank charge|bank fee|atm fee|transaction fee|processing fee|commission)\b/i', strtolower($entry->description.' '.$entry->reference_number)) === 1;
     @endphp
     <template id="bank-actions-{{ $entry->id }}">
         @if($entry->transaction_type === 'deposit' && $entry->status !== 'reconciled')

@@ -4,6 +4,7 @@ namespace App\Services\BankReconciliation;
 
 use App\Models\BankLedgerEntry;
 use App\Models\CashDisbursement;
+use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,20 @@ class MatchWithdrawalDisbursements
             }
 
             $withdrawal->save();
+
+            if ($finalize) {
+                SecurityActivityEvent::query()->create([
+                    'actor_id' => $actor->id,
+                    'action' => 'bank_reconciliation_withdrawal_matched',
+                    'summary' => "{$actor->name} confirmed bank withdrawal #{$withdrawal->id} against ".count($ids).' fund request(s).',
+                    'metadata' => [
+                        'bank_ledger_entry_id' => $withdrawal->id,
+                        'cash_disbursement_ids' => array_values($ids),
+                        'amount' => (float) $withdrawal->amount,
+                    ],
+                    'occurred_at' => now(),
+                ]);
+            }
 
             return $withdrawal;
         });
