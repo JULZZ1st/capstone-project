@@ -132,9 +132,9 @@
     </section>
 </template>
 @endif
-<div data-reconciliation-details class="flex min-h-full flex-1 flex-col">
+<div data-reconciliation-details class="flex min-w-0 flex-col px-4 sm:px-6 lg:px-8">
     <header class="pb-4">
-        <a href="{{ route('bank-reconciliation.index') }}" class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition hover:text-blue-700"><x-icon name="chevron-left" class="h-3.5 w-3.5" /> Back to Reconciliation Periods</a>
+        <a href="{{ route('bank-reconciliation.index') }}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:ring-offset-2">Back to Reconciliation Periods</a>
         <div class="mt-4 flex items-start justify-between gap-4">
             <div class="min-w-0">
                 <h2 class="text-xl font-bold tracking-tight text-slate-950">{{ $activePeriod?->period_start?->format('F Y') ?? 'Reconciliation workspace' }}</h2>
@@ -148,11 +148,11 @@
                 <span class="inline-flex shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset {{ $detailStatusClass }}">{{ $detailStatusLabel }}</span>
             @endif
         </div>
-        @if($activePeriod && $errors->hasAny(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching', 'statement']))
+        @if($activePeriod && $errors->hasAny(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching']))
             <div class="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
                 <p class="font-semibold">This action could not be completed:</p>
                 <ul class="mt-1 list-disc space-y-0.5 pl-5">
-                    @foreach(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching', 'statement'] as $field)
+                    @foreach(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching'] as $field)
                         @error($field)<li>{{ $message }}</li>@enderror
                     @endforeach
                 </ul>
@@ -168,9 +168,9 @@
             <button type="button" role="tab" aria-selected="false" aria-controls="reconciliation-history-panel" data-details-tab="history" class="details-tab whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold text-slate-500 transition hover:text-slate-900">History</button>
         </nav>
         <style>.details-tab[aria-selected="true"] { background-color: #0f172a; color: #fff; }</style>
-        @if($canMatchTransactions && ! $statementImported)
+        @if($canMatchTransactions)
             @can('import', \App\Models\BankLedgerEntry::class)
-                <button type="button" data-transaction-action data-dialog-open="bank-import-modal" class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-slate-950 px-4 text-sm font-semibold text-white transition hover:bg-slate-800"><x-icon name="upload" class="h-4 w-4" /> Upload Statement</button>
+                <button type="button" data-transaction-action data-dialog-open="bank-import-modal" class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-800 transition hover:border-blue-300 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-offset-2"><x-icon name="upload" class="h-4 w-4" /> Upload Statement</button>
             @endcan
         @endif
     </div>
@@ -333,7 +333,7 @@
         </div>
     </section>
 
-    <footer data-reconciliation-actions class="mt-auto flex w-full shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:flex-nowrap">
+    <footer data-reconciliation-actions class="ml-auto flex w-full max-w-full shrink-0 self-end flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:w-fit sm:flex-nowrap">
         @can('viewAny', \App\Models\BankLedgerEntry::class)
             <button type="button" data-dialog-open="bank-period-modal" class="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-slate-400 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-500 hover:bg-slate-50 hover:shadow"><x-icon name="filter" class="h-4 w-4" /> Manage Period</button>
         @endcan
@@ -344,6 +344,9 @@
             @can('approve', $activePeriod)
                 <button type="button" data-dialog-open="bank-period-reject-modal" class="inline-flex h-9 items-center justify-center rounded-full border border-rose-300 bg-white px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50">Reject / Return for Correction</button>
                 <form method="POST" action="{{ route('bank-reconciliation.periods.approve', $activePeriod) }}">@csrf<button type="submit" class="inline-flex h-9 items-center justify-center rounded-full bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800">Approve &amp; Lock</button></form>
+            @endcan
+            @can('reopen', $activePeriod)
+                <button type="button" data-dialog-open="bank-period-reopen-modal" class="inline-flex h-9 items-center justify-center rounded-full border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-800 hover:bg-amber-100">Reopen Period</button>
             @endcan
         @endif
     </footer>
@@ -368,6 +371,21 @@
                         <button type="button" data-dialog-close="bank-period-reject-modal" class="secondary-button">Cancel</button>
                         <button type="submit" class="primary-button bg-rose-700 hover:bg-rose-800">Confirm Rejection</button>
                     </footer>
+                </form>
+            </dialog>
+        @endcan
+        @can('reopen', $activePeriod)
+            <dialog id="bank-period-reopen-modal" class="bank-modal">
+                <form method="POST" action="{{ route('bank-reconciliation.periods.reopen', $activePeriod) }}" class="bank-modal-shell">
+                    @csrf
+                    <header class="bank-modal-header"><h2>Reopen Reconciliation Period</h2><button type="button" data-dialog-close="bank-period-reopen-modal" aria-label="Close">&times;</button></header>
+                    <div class="bank-modal-body space-y-3">
+                        <p class="text-sm text-slate-600">Reopening removes the locked state so corrections can be audited. A later period for this bank account must not depend on this period's carry-forward balance.</p>
+                        <label class="block space-y-1 text-sm font-semibold text-slate-800">Reason for reopening
+                            <textarea name="reason" required minlength="3" rows="4" class="mt-1 w-full rounded-lg border-slate-300 text-sm" placeholder="Explain the audited correction required for this period."></textarea>
+                        </label>
+                    </div>
+                    <footer class="bank-modal-footer"><button type="button" data-dialog-close="bank-period-reopen-modal" class="secondary-button">Cancel</button><button type="submit" class="primary-button bg-amber-700 hover:bg-amber-800">Confirm Reopen</button></footer>
                 </form>
             </dialog>
         @endcan
@@ -549,40 +567,9 @@
         </form>
     </dialog>
     @endif
-    @if(! $statementImported)
     @can('import', \App\Models\BankLedgerEntry::class)
-    <dialog id="bank-import-modal" class="bank-modal">
-        <form method="POST" action="{{ route('bank-reconciliation.import') }}" enctype="multipart/form-data" class="bank-modal-shell">
-            @csrf
-            @if($activePeriod)
-                <input type="hidden" name="period_id" value="{{ $activePeriod->id }}">
-            @endif
-            <header class="bank-modal-header">
-                <div>
-                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">LANDBANK statement</p>
-                    <h2>Upload bank statement</h2>
-                </div>
-                <button type="button" data-dialog-close="bank-import-modal">&times;</button>
-            </header>
-            <div class="bank-modal-body space-y-4">
-                <p class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Upload the original LANDBANK CSV or XLSX export. PDF files are not accepted unless a validated transaction extractor is added.</p>
-                <div data-bank-dropzone role="button" tabindex="0" class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-8 text-center transition hover:border-blue-500 hover:bg-blue-50">
-                    <input type="file" name="statement" accept=".csv,.xlsx" required data-bank-file class="sr-only">
-                    <p class="font-semibold text-slate-800">Drop statement here or browse files</p>
-                    <p class="mt-1 text-xs text-slate-500">CSV or XLSX · max 10 MB</p>
-                </div>
-                <p data-bank-file-info hidden class="rounded border p-3 text-sm"><span data-bank-file-name></span><button type="button" data-bank-remove class="float-right text-rose-700">Remove</button></p>
-                <p data-bank-error hidden class="rounded bg-rose-50 p-3 text-sm text-rose-700"></p>
-                <p data-bank-preview hidden data-bank-preview-summary class="rounded bg-slate-50 p-3 text-sm"></p>
-            </div>
-            <footer class="bank-modal-footer">
-                <button type="button" data-dialog-close="bank-import-modal" class="secondary-button">Cancel</button>
-                <button type="submit" data-bank-submit disabled class="primary-button">Validate and import</button>
-            </footer>
-        </form>
-    </dialog>
+    <dialog id="bank-import-modal" class="bank-modal"><form method="POST" action="{{ route('bank-reconciliation.import') }}" enctype="multipart/form-data" class="bank-modal-shell">@csrf<header class="bank-modal-header"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Official LANDBANK statement</p><h2>Upload bank statement</h2><p class="mt-1 text-sm font-normal text-slate-500">Import the statement for one selected draft reconciliation month and bank account.</p></div><button type="button" data-dialog-close="bank-import-modal">&times;</button></header><div class="bank-modal-body space-y-4"><div class="grid gap-3 sm:grid-cols-2"><label class="space-y-1 text-sm font-semibold">Reconciliation month<select name="period_id" data-bank-period class="mt-1 w-full rounded border-slate-300 text-sm">@forelse($reconciliationPeriods->filter(fn ($periodOption) => $periodOption->isDraft()) as $periodOption)<option value="{{ $periodOption->id }}" data-bank-account="{{ $periodOption->bank_account ?: config('bank_reconciliation.bank_accounts.0') }}" data-bank-month="{{ $periodOption->period_start?->format('F Y') }}" @selected($activePeriod?->id === $periodOption->id)>{{ $periodOption->period_start?->format('F Y') }} · Draft</option>@empty<option value="">Create a draft reconciliation period first</option>@endforelse</select><span class="block text-xs font-normal text-slate-500">The imported transaction dates must fall within this full calendar month.</span></label><div class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><p class="font-semibold text-slate-700">Selected statement scope</p><dl class="mt-2 grid gap-2 sm:grid-cols-2"><div><dt class="text-xs text-slate-500">Bank account</dt><dd data-bank-selected-account class="font-semibold text-slate-900">{{ $activePeriod?->bank_account ?: config('bank_reconciliation.bank_accounts.0', 'Not selected') }}</dd></div><div><dt class="text-xs text-slate-500">Month / year</dt><dd data-bank-selected-month class="font-semibold text-slate-900">{{ $activePeriod?->period_start?->format('F Y') ?: 'Not selected' }}</dd></div></dl></div></div><p class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><strong>Upload the original official LANDBANK statement</strong> for the selected account and month. Required columns are statement ID, description, amount, and transaction date; transaction type is optional and defaults to deposit. Supported formats: CSV, TXT, or XLSX. Maximum file size: 10 MB. PDF files are not supported.</p><div data-bank-dropzone role="button" tabindex="0" class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-8 text-center transition hover:border-blue-500 hover:bg-blue-50"><input type="file" name="statement" accept=".csv,.txt,.xlsx" required data-bank-file class="sr-only"><p class="font-semibold text-slate-800">Drop statement here or browse files</p><p class="mt-1 text-xs text-slate-500">CSV, TXT, or XLSX · max 10 MB</p></div><p data-bank-file-info hidden class="rounded border p-3 text-sm"><span data-bank-file-name></span><button type="button" data-bank-remove class="float-right text-rose-700">Remove</button></p><p data-bank-error hidden class="rounded bg-rose-50 p-3 text-sm text-rose-700"></p>@error('statement')<p class="rounded bg-rose-50 p-3 text-sm text-rose-700">{{ $message }}</p>@enderror<p data-bank-preview hidden data-bank-preview-summary class="rounded bg-slate-50 p-3 text-sm"></p></div><footer class="bank-modal-footer"><button type="button" data-dialog-close="bank-import-modal" class="secondary-button">Cancel</button><button type="submit" data-bank-submit disabled class="primary-button">Validate and import</button></footer></form></dialog>
     @endcan
-    @endif
 
     <dialog id="new-bank-period-modal" class="bank-modal"><form method="POST" action="{{ route('bank-reconciliation.periods.store') }}" class="bank-modal-shell" data-new-period-form>@csrf<header class="bank-modal-header"><div class="flex items-start gap-3"><span class="period-modal-icon" aria-hidden="true">⌂</span><div><h2>New Reconciliation Period</h2><p class="mt-1 text-sm font-normal text-slate-500">Set up the month, account, and balances for reconciliation.</p></div></div><button type="button" data-dialog-close="new-bank-period-modal" aria-label="Close">&times;</button></header><div class="bank-modal-body space-y-4"><div class="period-alert period-alert-info"><span class="period-alert-icon" aria-hidden="true">ⓘ</span><p><strong>Draft periods can be resumed later.</strong> You can add the ending balance once it is available from the LANDBANK statement.</p></div><p data-period-state-message hidden class="period-alert period-alert-warning"><span class="period-alert-icon" aria-hidden="true">⚠</span><span></span></p><section class="period-modal-section"><div class="period-section-heading"><span class="period-section-icon" aria-hidden="true">▣</span><h3>Period Details</h3></div><div class="grid gap-4 p-4 sm:grid-cols-2"><label class="space-y-1 text-sm font-semibold text-slate-800">Month<select name="period_month" required data-period-month class="mt-1 h-11 w-full rounded-lg border-slate-300 bg-white text-sm"><option value="">Select month</option>@for($month = 1; $month <= 12; $month++)<option value="{{ $month }}" @selected($month === now()->month)>{{ now()->setMonth($month)->format('F') }}</option>@endfor</select>@error('period_month')<span class="block text-xs font-normal text-rose-700">{{ $message }}</span>@enderror</label><label class="space-y-1 text-sm font-semibold text-slate-800">Year<select name="period_year" required data-period-year class="mt-1 h-11 w-full rounded-lg border-slate-300 bg-white text-sm"><option value="">Select year</option>@for($year = now()->year - 1; $year <= now()->year + 1; $year++)<option value="{{ $year }}" @selected($year === now()->year)>{{ $year }}</option>@endfor</select>@error('period_year')<span class="block text-xs font-normal text-rose-700">{{ $message }}</span>@enderror</label></div></section><section class="period-modal-section"><div class="period-section-heading"><span class="period-section-icon" aria-hidden="true">⌂</span><h3>Bank Account</h3></div><div class="p-4"><label class="block space-y-1 text-sm font-semibold text-slate-800">Bank Account<select name="bank_account" required data-period-account class="mt-1 h-11 w-full rounded-lg border-slate-300 bg-white text-sm">@foreach($bankAccounts as $account)<option value="{{ $account }}">{{ $account }}</option>@endforeach</select>@error('bank_account')<span class="block text-xs font-normal text-rose-700">{{ $message }}</span>@enderror</label></div></section><section class="period-modal-section"><div class="period-section-heading"><span class="period-section-icon" aria-hidden="true">◎</span><h3>Balances</h3></div><div class="grid gap-4 p-4 sm:grid-cols-2"><label class="space-y-1 text-sm font-semibold text-slate-800">Starting Bank Balance (₱)<span class="period-money-input mt-1"><b>₱</b><input name="opening_balance" type="number" min="0" step="0.01" required data-opening-balance value="{{ old('opening_balance') }}" placeholder="0.00" class="h-11 w-full border-0 bg-transparent text-sm focus:ring-0"></span><span data-opening-help class="block text-xs font-normal text-slate-500">Use the actual LANDBANK statement or verified bank records for this amount.</span>@error('opening_balance')<span class="block text-xs font-normal text-rose-700">{{ $message }}</span>@enderror</label><label class="space-y-1 text-sm font-semibold text-slate-800">Ending Bank Balance (₱)<span class="period-money-input mt-1"><b>₱</b><input name="bank_ending_balance" type="number" min="0" step="0.01" value="{{ old('bank_ending_balance') }}" placeholder="Optional while Draft" class="h-11 w-full border-0 bg-transparent text-sm focus:ring-0"></span><span class="block text-xs font-normal text-slate-500">Optional while Draft. Enter it before submitting for review.</span>@error('bank_ending_balance')<span class="block text-xs font-normal text-rose-700">{{ $message }}</span>@enderror</label><label data-opening-explanation-wrap class="hidden space-y-1 text-sm font-semibold text-slate-800 sm:col-span-2">Explanation for Starting Balance (First-time Setup)<textarea name="opening_balance_explanation" rows="3" placeholder="Example: Opening balance from the first LANDBANK statement." class="mt-1 w-full rounded-lg border-slate-300 text-sm">{{ old('opening_balance_explanation') }}</textarea><span class="block text-xs font-normal text-slate-500">Required for first-time setup when no confirmed previous period exists.</span>@error('opening_balance_explanation')<span class="block text-xs font-normal text-rose-700">{{ $message }}</span>@enderror</label>@error('period_start')<p class="text-sm font-medium text-rose-700 sm:col-span-2">{{ $message }}</p>@enderror</div></section><section class="period-next"><span class="period-section-icon" aria-hidden="true">⚑</span><div><h3>What happens next</h3><ul><li>A draft period is created for the selected month and account.</li><li>You can match and reconcile transactions later.</li><li>You can add the ending balance before submitting for review.</li></ul></div></section></div><footer class="bank-modal-footer"><button type="button" data-dialog-close="new-bank-period-modal" class="secondary-button">Cancel</button><button type="submit" data-period-create-submit class="primary-button">Create Period</button></footer></form></dialog>
 
@@ -592,7 +579,7 @@
 @forelse($history->concat($withdrawalHistory)->unique('id') as $entry)<tr data-history-row data-history-search="{{ strtolower($entry->description.' '.$entry->reference_number) }}"><td class="px-3 py-3">{{ $entry->transaction_date?->format('M d, Y') }}</td><td class="px-3 py-3">{{ $entry->reference_number ?: '-' }}</td><td class="px-3 py-3">PHP {{ number_format((float) $entry->amount, 2) }}</td></tr>@empty<x-data-table.empty :columns="3" title="No reconciled transactions yet." />@endforelse
 </x-data-table></div></div><footer class="bank-modal-footer"><button type="button" data-dialog-close="bank-history-modal" class="secondary-button">Close</button></footer></div></dialog>
     @foreach($bankTransactions as $entry)
-    <dialog id="bank-entry-{{ $entry->id }}" class="bank-modal"><div class="bank-modal-shell"><header class="bank-modal-header"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-600">Transaction details</p><h2 class="mt-1">{{ $entry->description }}</h2><p class="mt-1 text-sm text-slate-500">{{ $entry->reference_number ?: 'No reference' }}</p></div><button type="button" data-dialog-close="bank-entry-{{ $entry->id }}" aria-label="Close transaction details">&times;</button></header><div class="bank-modal-body"><section aria-label="Transaction information"><dl class="grid gap-4 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</dt><dd class="mt-1 font-semibold text-slate-900">{{ $entry->transaction_date?->format('M d, Y') }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt><dd class="mt-1 font-semibold text-slate-900">PHP {{ number_format((float) $entry->amount, 2) }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Statement ID</dt><dd class="mt-1 text-slate-700">{{ $entry->statement_id }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</dt><dd class="mt-1 capitalize text-slate-700">{{ str_replace('_', ' ', $entry->status) }}</dd></div></dl></section><p class="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">This view is read-only. Confirm matches from the two side-by-side matching tables.</p></div><footer class="bank-modal-footer">@if($activePeriod?->isDraft() && $entry->status !== 'reconciled')<button type="button" data-report-bank data-bank-id="{{ $entry->id }}" data-bank-amount="{{ (float) $entry->amount }}" data-bank-type="{{ $entry->transaction_type }}" data-bank-description="{{ $entry->description }}" data-bank-reference="{{ $entry->reference_number }}" class="primary-button bg-amber-700 hover:bg-amber-800">Report Discrepancy</button>@endif<button type="button" data-dialog-close="bank-entry-{{ $entry->id }}" class="secondary-button">Close</button></footer></div></dialog>
+    <dialog id="bank-entry-{{ $entry->id }}" class="bank-modal"><div class="bank-modal-shell"><header class="bank-modal-header"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-600">Transaction details</p><h2 class="mt-1">{{ $entry->description }}</h2><p class="mt-1 text-sm text-slate-500">{{ $entry->reference_number ?: 'No reference' }}</p></div><button type="button" data-dialog-close="bank-entry-{{ $entry->id }}">&times;</button></header><div class="bank-modal-body"><section aria-label="Transaction information"><dl class="grid gap-4 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</dt><dd class="mt-1 font-semibold text-slate-900">{{ $entry->transaction_date?->format('M d, Y') }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt><dd class="mt-1 font-semibold text-slate-900">PHP {{ number_format((float) $entry->amount, 2) }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Statement ID</dt><dd class="mt-1 text-slate-700">{{ $entry->statement_id }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</dt><dd class="mt-1 capitalize text-slate-700">{{ str_replace('_', ' ', $entry->status) }}</dd></div></dl></section><p class="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">This view is read-only. Confirm matches from the two side-by-side matching tables.</p></div><footer class="bank-modal-footer">@if($activePeriod?->isDraft() && $entry->status !== 'reconciled')<button type="button" data-go-to-matching data-bank-id="{{ $entry->id }}" data-bank-type="{{ $entry->transaction_type }}" class="secondary-button">Go to Matching</button><button type="button" data-report-bank data-bank-id="{{ $entry->id }}" data-bank-amount="{{ (float) $entry->amount }}" data-bank-type="{{ $entry->transaction_type }}" data-bank-description="{{ $entry->description }}" data-bank-reference="{{ $entry->reference_number }}" class="primary-button bg-amber-700 hover:bg-amber-800">Report Discrepancy</button>@endif<button type="button" data-dialog-close="bank-entry-{{ $entry->id }}" class="secondary-button">Close</button></footer></div></dialog>
     @php
         $transactionSuggestions = $suggestions[$entry->id] ?? collect();
         $selectedDisbursements = $entry->matchedDisbursements ?? collect();
@@ -679,33 +666,6 @@
 </style>
 <style>.discrepancy-custom-type-wrap{display:block;margin-top:.6rem}.discrepancy-custom-type-wrap.hidden{display:none}.discrepancy-custom-type-label{display:block;color:#172033;font-size:.68rem;font-weight:800}.discrepancy-custom-type-label::after{content:' *';color:#dc2626}.discrepancy-custom-type-wrap input{display:block;width:100%;margin-top:.35rem;border:1px solid #b9c5d5;border-radius:.45rem;background:#fff;padding:.55rem .65rem;color:#172033;font-size:.75rem}.discrepancy-custom-type-wrap input:focus{border-color:#60a5fa;outline:2px solid #bfdbfe;outline-offset:0}</style>
 <style>.period-step{background:#fff;color:#475569}.period-step[aria-selected="true"]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8;box-shadow:0 0 0 1px #2563eb}.period-step-status{font-size:.68rem;color:#64748b}.period-step[aria-selected="true"] .period-step-status{color:#1d4ed8}.bank-modal-footer{flex-wrap:wrap}.bank-modal-footer form{display:flex;align-items:center;gap:.5rem}.bank-modal-footer form:first-child{margin-right:auto}</style>
-<style>
-.bank-modal-header > button {
-    display: inline-flex;
-    flex: 0 0 2rem;
-    align-self: flex-start;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    margin: -.25rem -.25rem 0 0;
-    padding: 0;
-    border: 0;
-    border-radius: .5rem;
-    background: transparent;
-    color: #64748b;
-    font-size: 1.5rem;
-    line-height: 1;
-}
-.bank-modal-header > button:hover {
-    background: #f1f5f9;
-    color: #0f172a;
-}
-.bank-modal-header > button:focus-visible {
-    outline: 2px solid #3b82f6;
-    outline-offset: 2px;
-}
-</style>
 <style>.app-shell__main:has([data-reconciliation-details]){display:flex;flex-direction:column}.details-tab,.transaction-view{color:#64748b;transition:background-color .15s,color .15s}.details-tab:hover,.transaction-view:hover{background:#f8fafc;color:#0f172a}.details-tab[aria-selected="true"],.transaction-view[aria-selected="true"]{background:#f1f5f9;color:#0f172a}.details-tab:focus-visible,.transaction-view:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}.bank-table-footer{position:static}.bank-board-scroll{max-height:20rem;min-height:9rem}@media(max-width:640px){[data-reconciliation-details]>footer>*{flex:1}[data-reconciliation-details]>footer form button{width:100%}.bank-board-scroll{max-height:18rem;min-height:8rem}}</style>
 <script>
 const detailsTabs = [...document.querySelectorAll('[data-details-tab]')];
@@ -1282,6 +1242,15 @@ document.addEventListener('click', (event) => {
         openBankDiscrepancyModal(report);
         return;
     }
+    const go = event.target.closest?.('[data-go-to-matching]');
+    if (go) {
+        document.getElementById('bank-entry-' + go.dataset.bankId)?.close();
+        activateDetailsTab('transactions');
+        activateTransactionView('needs');
+        const tab = document.querySelector(`[data-board-tab="${go.dataset.bankType === 'withdrawal' ? 'withdrawal' : 'deposit'}"]`);
+        tab?.click();
+        document.querySelector('[data-reconciliation-board]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 });
 const board = document.querySelector('[data-reconciliation-board]');
 if (board) {
@@ -1388,6 +1357,41 @@ if (board) {
     renderBoard();
     decorateSystemDiscrepancyRows();
 }
+</script>
+<script>
+const bankImportForm = document.querySelector('#bank-import-modal form');
+const bankPeriodSelect = bankImportForm?.querySelector('[data-bank-period]');
+const bankSelectedAccount = bankImportForm?.querySelector('[data-bank-selected-account]');
+const bankSelectedMonth = bankImportForm?.querySelector('[data-bank-selected-month]');
+const syncBankImportScope = () => {
+    const option = bankPeriodSelect?.selectedOptions?.[0];
+    if (bankSelectedAccount) bankSelectedAccount.textContent = option?.dataset.bankAccount || 'Not selected';
+    if (bankSelectedMonth) bankSelectedMonth.textContent = option?.dataset.bankMonth || 'Not selected';
+};
+bankPeriodSelect?.addEventListener('change', syncBankImportScope);
+syncBankImportScope();
+@if($errors->has('statement'))
+document.getElementById('bank-import-modal')?.showModal();
+@endif
+const bankFileInput = bankImportForm?.querySelector('[data-bank-file]');
+const bankFileError = bankImportForm?.querySelector('[data-bank-error]');
+const bankSubmitButton = bankImportForm?.querySelector('[data-bank-submit]');
+bankFileInput?.addEventListener('change', () => {
+    const file = bankFileInput.files?.[0];
+    const extension = file?.name.split('.').pop()?.toLowerCase();
+    const supported = ['csv', 'txt', 'xlsx'];
+    if (!file) return;
+    if (!supported.includes(extension) || file.size > 10 * 1024 * 1024) {
+        bankFileError.textContent = !supported.includes(extension)
+            ? 'Use a CSV, TXT, or XLSX LANDBANK statement.'
+            : 'The selected statement exceeds the 10 MB maximum file size.';
+        bankFileError.hidden = false;
+        bankSubmitButton.disabled = true;
+        bankFileInput.value = '';
+        return;
+    }
+    bankFileError.hidden = true;
+});
 </script>
 <style>
 .period-modal-icon,.period-section-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:#2563eb}.period-modal-icon{width:2.25rem;height:2.25rem;border-radius:.75rem;background:#eff6ff;font-size:1.45rem;font-weight:700}.period-section-icon{width:1.75rem;height:1.75rem;border-radius:.5rem;background:#dbeafe;font-size:1rem;font-weight:700}.period-modal-section{position:relative;overflow:visible;border:1px solid #dbeafe;border-radius:.8rem;background:#fff}.period-modal-section.period-dropdown-open{z-index:30}.period-section-heading{display:flex;align-items:center;gap:.65rem;padding:.6rem 1rem;background:linear-gradient(90deg,#eff6ff,#eaf2ff);color:#172554}.period-section-heading h3,.period-next h3{font-size:.95rem;font-weight:700}.period-alert{display:flex;align-items:flex-start;gap:.65rem;border-radius:.7rem;padding:.75rem 1rem;font-size:.875rem;line-height:1.35}.period-alert-info{border:1px solid #93c5fd;background:#eff6ff;color:#1e3a8a}.period-alert-warning{border:1px solid #fcd34d;background:#fffbeb;color:#78350f}.period-alert-icon{font-size:1.15rem;line-height:1;color:#2563eb}.period-alert-warning .period-alert-icon{color:#d97706}.period-money-input{display:flex;align-items:center;overflow:hidden;border:1px solid #cbd5e1;border-radius:.5rem;background:#fff}.period-money-input b{padding-left:.75rem;color:#475569}.period-money-input input{padding-left:.45rem}.period-next{display:flex;align-items:flex-start;gap:.75rem;border-radius:.8rem;background:#eff6ff;padding:1rem;color:#1e3a8a}.period-next ul{margin-top:.2rem;list-style:disc;padding-left:1.1rem;font-size:.8rem;line-height:1.55}@media (max-width:640px){.period-section-heading{padding:.6rem .8rem}.period-modal-section>div:not(.period-section-heading){padding:.8rem}.period-next{padding:.8rem}}

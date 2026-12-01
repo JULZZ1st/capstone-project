@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\CashDisbursement;
+use App\Models\CashDisbursementPayment;
 use App\Models\Contribution;
 use App\Models\DisbursementVoucher;
 use App\Models\Donor;
@@ -202,6 +203,7 @@ class DisbursementWorkflowTest extends TestCase
             'treasurer_certified_at' => now(),
         ]);
         $this->signedVoucher($requester, $disbursement);
+        $this->actingAs($admin)->patch(route('disbursements.review', $disbursement))->assertRedirect();
         $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))->assertRedirect();
 
         $this->assertDatabaseHas('cash_disbursements', ['id' => $disbursement->id, 'status' => 'approved', 'approved_by' => $admin->id]);
@@ -242,8 +244,49 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('Action needed');
     }
 
-    public function test_admin_sees_approve_and_reject_after_staff_generates_dv(): void
+    public function test_staff_sees_upload_signed_dv_guidance_after_dv_generation(): void
     {
+        $requester = $this->userWithRole('staff');
+        $disbursement = $this->pendingDisbursement($requester);
+
+        $this->actingAs($requester)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertSee('Generate the DV first')
+            ->assertDontSee('data-testid="signed-voucher-upload-form"', false);
+
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement))->assertOk();
+
+        $this->actingAs($requester)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertSee('Upload Signed DV')
+            ->assertSee('Upload signed Annex 12 DV here')
+            ->assertSee('physically signed Treasurer certification');
+    }
+
+    public function test_admin_sees_explanation_when_review_is_unavailable(): void
+    {
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $disbursement->update(['dv_number' => '2026-09-0001']);
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertSee('A generated DV number and an available signed DV are required for Admin review.')
+            ->assertDontSee('Mark as Reviewed');
+
+        $ownRequest = $this->pendingDisbursement($admin);
+        $ownRequest->update(['dv_number' => '2026-09-0002']);
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.show', $ownRequest))
+            ->assertSee('Another Admin must review and decide this request.')
+            ->assertDontSee('Mark as Reviewed');
+    }
+
+    public function test_admin_reviews_signed_dv_before_decisions_and_staff_sees_read_only_progress(): void
+    {
+        Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
         $disbursement = CashDisbursement::query()->create([
@@ -253,19 +296,91 @@ class DisbursementWorkflowTest extends TestCase
             'status' => 'pending',
             'dv_number' => '2026-09-0001',
         ]);
-        $this->signedVoucher($requester, $disbursement);
+        $voucher = $this->signedVoucher($requester, $disbursement);
 
         $this->actingAs($admin)
             ->get(route('disbursements.show', $disbursement))
             ->assertOk()
-            ->assertSee('Admin decision')
-            ->assertSee('Approve')
-            ->assertSee('Reject')
+            ->assertSee('Admin Review')
+            ->assertSee('Mark as Reviewed')
+            ->assertDontSee('Approve Request')
+            ->assertDontSee('Reject Request')
             ->assertSee('Admin Approved or Rejected')
             ->assertSee('data-progress-step="review" data-progress-state="current"', false)
             ->assertSee('Signed DV and Physical Certification')
             ->assertSee('View Signed Voucher')
             ->assertDontSee('Submit Signed DV');
+
+        $this->patch(route('disbursements.approve', $disbursement))->assertForbidden();
+        $this->patch(route('disbursements.reject', $disbursement), ['rejection_reason' => 'Missing details'])->assertForbidden();
+        $this->actingAs($requester)->patch(route('disbursements.review', $disbursement))->assertForbidden();
+
+        $this->actingAs($admin)->patch(route('disbursements.review', $disbursement))
+            ->assertRedirect(route('disbursements.show', $disbursement));
+        $this->assertSame($admin->id, $voucher->fresh()->reviewed_by);
+        $this->assertNotNull($voucher->fresh()->reviewed_at);
+        $this->assertSame('pending', $disbursement->fresh()->status);
+        $this->assertDatabaseHas('security_activity_events', ['action' => 'disbursement_reviewed', 'actor_id' => $admin->id]);
+        $this->patch(route('disbursements.review', $disbursement))->assertForbidden();
+
+        $this->get(route('disbursements.show', $disbursement))
+            ->assertSee('Reviewed by '.$admin->name)
+            ->assertSee('Approve Request')
+            ->assertSee('Reject Request')
+            ->assertSee('data-progress-step="review" data-progress-state="completed"', false)
+            ->assertSee('data-progress-step="decision" data-progress-state="current"', false);
+
+        $this->actingAs($requester)->get(route('disbursements.show', $disbursement))
+            ->assertSee('data-progress-step="review" data-progress-state="completed"', false)
+            ->assertDontSee('Mark as Reviewed')
+            ->assertDontSee('Approve Request')
+            ->assertDontSee('Reject Request');
+        $this->patch(route('disbursements.approve', $disbursement))->assertForbidden();
+        $this->patch(route('disbursements.reject', $disbursement), ['rejection_reason' => 'Missing details'])->assertForbidden();
+    }
+
+    public function test_admin_cannot_decide_own_historical_request_after_another_admin_reviews_it(): void
+    {
+        Storage::fake('local');
+        $maker = $this->userWithRole('admin');
+        $checker = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($maker);
+        $disbursement->update(['dv_number' => '2026-09-0001']);
+        $this->signedVoucher($maker, $disbursement);
+
+        $this->actingAs($maker)->patch(route('disbursements.review', $disbursement))->assertForbidden();
+        $this->actingAs($checker)->patch(route('disbursements.review', $disbursement))->assertRedirect();
+        $this->actingAs($maker)->get(route('disbursements.show', $disbursement))
+            ->assertDontSee('Approve Request')
+            ->assertDontSee('Reject Request');
+        $this->patch(route('disbursements.approve', $disbursement))->assertForbidden();
+        $this->patch(route('disbursements.reject', $disbursement), ['rejection_reason' => 'Missing details'])->assertForbidden();
+        $this->assertSame('pending', $disbursement->fresh()->status);
+    }
+
+    public function test_a_historical_approval_does_not_imply_a_separate_review(): void
+    {
+        Storage::fake('local');
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $disbursement->update([
+            'status' => 'approved',
+            'dv_number' => '2026-09-0001',
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+        ]);
+        $this->signedVoucher($requester, $disbursement)->update([
+            'review_status' => 'approved',
+            'reviewed_by' => $admin->id,
+            'reviewed_at' => now(),
+        ]);
+
+        $this->actingAs($requester)->get(route('disbursements.show', $disbursement))
+            ->assertSee('data-progress-step="review" data-progress-state="upcoming"', false)
+            ->assertSee('data-progress-step="decision" data-progress-state="completed"', false)
+            ->assertSee('data-progress-step="payment" data-progress-state="current"', false)
+            ->assertDontSee('Reviewed by');
     }
 
     public function test_admin_can_approve_another_users_pending_request_from_request_history(): void
@@ -543,6 +658,7 @@ class DisbursementWorkflowTest extends TestCase
         $disbursement = $this->pendingDisbursement($requester);
         $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
 
+        $this->actingAs($admin)->patch(route('disbursements.review', $disbursement))->assertForbidden();
         $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))->assertForbidden();
 
         $this->assertDatabaseHas('cash_disbursements', [
@@ -552,11 +668,12 @@ class DisbursementWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_admin_can_approve_after_signed_dv_is_uploaded(): void
+    public function test_admin_can_approve_after_signed_dv_is_reviewed_and_preserves_the_reviewer(): void
     {
         Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
+        $reviewer = $this->userWithRole('admin');
         $disbursement = $this->pendingDisbursement($requester);
         $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
         $this->actingAs($requester)->post(route('disbursements.signed-voucher.upload', $disbursement), [
@@ -564,7 +681,11 @@ class DisbursementWorkflowTest extends TestCase
             'physical_certification_confirmed' => '1',
         ])->assertRedirect();
 
-        $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))->assertRedirect();
+        $this->actingAs($reviewer)->patch(route('disbursements.review', $disbursement))->assertRedirect();
+        $reviewedAt = $disbursement->latestVoucher()->firstOrFail()->reviewed_at;
+        $this->travel(1)->minute();
+        $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))
+            ->assertRedirect(route('disbursements.show', $disbursement));
 
         $this->assertDatabaseHas('cash_disbursements', [
             'id' => $disbursement->id,
@@ -575,8 +696,29 @@ class DisbursementWorkflowTest extends TestCase
         $this->assertDatabaseHas('disbursement_vouchers', [
             'cash_disbursement_id' => $disbursement->id,
             'review_status' => 'approved',
-            'reviewed_by' => $admin->id,
+            'reviewed_by' => $reviewer->id,
         ]);
+        $this->assertEquals($reviewedAt, $disbursement->latestVoucher()->firstOrFail()->reviewed_at);
+        $this->actingAs($requester)->get(route('disbursements.show', $disbursement))
+            ->assertSee('data-progress-step="review" data-progress-state="completed"', false)
+            ->assertSee('data-progress-step="decision" data-progress-state="completed"', false)
+            ->assertSee('data-progress-step="payment" data-progress-state="current"', false);
+    }
+
+    public function test_admin_cannot_approve_when_the_reviewed_signed_dv_is_unavailable(): void
+    {
+        Storage::fake('local');
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $disbursement->update(['dv_number' => '2026-09-0001']);
+        $voucher = $this->signedVoucher($requester, $disbursement);
+
+        $this->actingAs($admin)->patch(route('disbursements.review', $disbursement))->assertRedirect();
+        Storage::disk('local')->delete($voucher->path);
+
+        $this->patch(route('disbursements.approve', $disbursement))->assertForbidden();
+        $this->assertSame('pending', $disbursement->fresh()->status);
     }
 
     public function test_staff_upload_records_physical_treasurer_certification_and_audit_it(): void
@@ -776,6 +918,7 @@ class DisbursementWorkflowTest extends TestCase
             'dv_number' => '2026-09-0001',
         ]);
         $this->signedVoucher($requester, $disbursement);
+        $this->actingAs($admin)->patch(route('disbursements.review', $disbursement))->assertRedirect();
 
         $this->actingAs($admin)
             ->patch(route('disbursements.reject', $disbursement), [])
@@ -795,6 +938,11 @@ class DisbursementWorkflowTest extends TestCase
             'action' => 'disbursement_rejected',
             'actor_id' => $admin->id,
         ]);
+        $this->actingAs($requester)->get(route('disbursements.show', $disbursement))
+            ->assertSee('data-progress-step="review" data-progress-state="completed"', false)
+            ->assertSee('data-progress-step="decision" data-progress-state="rejected"', false)
+            ->assertSee('data-progress-step="payment" data-progress-state="upcoming"', false)
+            ->assertSee('Insufficient supporting documents');
     }
 
     public function test_dashboard_and_ledger_totals_only_count_approved_active_disbursements(): void
@@ -805,6 +953,14 @@ class DisbursementWorkflowTest extends TestCase
         $approved = CashDisbursement::query()->create([
             'amount' => 1000, 'purpose' => 'Approved spend', 'requested_by' => $requester->id,
             'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now(),
+        ]);
+        CashDisbursementPayment::query()->create([
+            'cash_disbursement_id' => $approved->id,
+            'payment_date' => now()->toDateString(),
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'released_by' => $admin->id,
+            'released_at' => now(),
         ]);
         CashDisbursement::query()->create([
             'amount' => 500, 'purpose' => 'Still pending', 'requested_by' => $requester->id,

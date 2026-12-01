@@ -6,7 +6,7 @@ use App\Models\CashDisbursement;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Gate;
 
 class RejectDisbursement
 {
@@ -15,26 +15,18 @@ class RejectDisbursement
         return DB::transaction(function () use ($disbursement, $reason, $actor) {
             $disbursement = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
 
-            if (! $disbursement->isPending()) {
-                throw ValidationException::withMessages(['disbursement' => 'Only pending fund requests can be rejected.']);
-            }
+            Gate::forUser($actor)->authorize('reject', $disbursement);
 
-            if ((int) $disbursement->requested_by === (int) $actor->id) {
-                throw ValidationException::withMessages(['disbursement' => 'The requester cannot reject their own fund request.']);
-            }
-
-            $disbursement->forceFill(['status' => 'rejected', 'rejected_at' => now(), 'rejection_reason' => $reason])->save();
-            $voucher = $disbursement->latestVoucher;
-            if ($voucher !== null) {
-                $voucher->forceFill([
-                    'review_status' => 'rejected',
-                    'reviewed_by' => $actor->id,
-                    'reviewed_at' => now(),
-                    'review_reason' => $reason,
-                ])->save();
-
-                $disbursement->forceFill(['signed_voucher_status' => 'rejected'])->save();
-            }
+            $disbursement->forceFill([
+                'status' => 'rejected',
+                'rejected_at' => now(),
+                'rejection_reason' => $reason,
+                'signed_voucher_status' => 'rejected',
+            ])->save();
+            $disbursement->latestVoucher->forceFill([
+                'review_status' => 'rejected',
+                'review_reason' => $reason,
+            ])->save();
             SecurityActivityEvent::query()->create([
                 'user_id' => $disbursement->requested_by,
                 'actor_id' => $actor->id,

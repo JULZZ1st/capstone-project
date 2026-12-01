@@ -23,8 +23,9 @@
             </a>
         </div>
 
-        <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Dashboard summary">
-            <x-dashboard.summary-card label="Total Cash Ledger" :value="'₱'.number_format((float) $summary['total_cash_ledger'], 2)" description="Verified and approved cash entries." icon="wallet" tone="positive" :href="route('donations.index', ['type' => 'cash'])" />
+        <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Dashboard summary">
+            <x-dashboard.summary-card label="Total Cash Ledger" :value="'₱'.number_format((float) $summary['total_cash_ledger'], 2)" description="Verified cash donations." icon="wallet" tone="positive" :href="route('donations.index', ['type' => 'cash'])" />
+            <x-dashboard.summary-card label="Actual Payments Released" :value="'₱'.number_format((float) $dashboard['disbursements']['total_disbursed'], 2)" description="Recorded payments for approved requests." icon="banknotes" tone="warning" />
             <x-dashboard.summary-card label="Pending Cash Verification" :value="number_format($summary['pending_cash_verification'])" description="Cash entries awaiting audit." icon="clock" tone="warning" :href="route('donations.index', ['type' => 'cash', 'status' => 'pending'])" />
             <x-dashboard.summary-card label="In-Kind Batches" :value="number_format($summary['in_kind_batches'])" description="Inventory records currently tracked." icon="cube" tone="info" :href="route('inventory.index')" />
             <x-dashboard.summary-card label="Registered Donors" :value="number_format($summary['registered_donors'])" description="Donor profiles available." icon="users" tone="purple" :href="route('donors.index')" />

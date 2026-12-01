@@ -49,6 +49,15 @@ class DashboardMetricsTest extends TestCase
         ]);
         Contribution::query()->create([
             'donor_id' => $donor->id,
+            'type' => 'cash',
+            'status' => 'verified',
+            'amount' => 200,
+            'payment_method' => 'cash',
+            'received_at' => now(),
+            'voided_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id,
             'type' => 'in_kind',
             'status' => 'received',
             'received_at' => now(),
@@ -59,6 +68,7 @@ class DashboardMetricsTest extends TestCase
         $response->assertOk();
         $response->assertSee('1,000.00');
         $response->assertDontSee('1,500.00');
+        $response->assertDontSee('1,200.00');
     }
 
     public function test_pending_cash_verification_counts_only_pending_cash_contributions(): void

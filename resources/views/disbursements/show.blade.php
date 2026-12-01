@@ -2,7 +2,7 @@
 
 @section('title', 'Fund Request Details')
 @section('page-title', 'Fund Requests')
-@section('page-subtitle', 'Review request details before approval or rejection.')
+@section('page-subtitle', 'Track the request from submission through payment.')
 
 @section('content')
     <div class="mx-auto w-full max-w-4xl space-y-4">
@@ -19,9 +19,9 @@
                 @php($statusLabel = $disbursement->isVoided()
                     ? 'Cancelled'
                     : ($disbursement->status === 'pending'
-                        ? 'Pending Approval'
+                        ? ($review ? 'Pending Approval' : 'Pending Admin Review')
                         : ($disbursement->status === 'approved' ? 'Approved Fund Request' : ucfirst($disbursement->status))))
-                <span class="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{{ $statusLabel }}</span>
+                <span class="w-fit rounded-full px-3 py-1 text-xs font-semibold {{ $disbursement->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $statusLabel }}</span>
                 <span class="sr-only">{{ $disbursement->status }}</span>
             </div>
 
@@ -29,7 +29,15 @@
                 <div class="flex items-center justify-between gap-3">
                     <div>
                         <h3 id="fund-request-progress-heading" class="text-sm font-semibold text-slate-950">Request progress</h3>
-                        <p class="mt-0.5 text-xs text-slate-500">{{ $workflowProgress['outcome'] === 'rejected' ? 'This request was rejected.' : ($workflowProgress['current_index'] < count($workflowProgress['steps']) ? 'Next: '.$workflowProgress['steps'][$workflowProgress['current_index']]['label'].'.' : 'All workflow steps are complete.') }}</p>
+                        @if ($workflowProgress['outcome'] === 'rejected')
+                            <p class="mt-0.5 text-xs text-slate-500">This request was rejected.</p>
+                        @elseif ($workflowProgress['outcome'] === 'cancelled')
+                            <p class="mt-0.5 text-xs text-slate-500">This request was cancelled.</p>
+                        @elseif ($workflowProgress['current_index'] < count($workflowProgress['steps']))
+                            <p class="mt-0.5 text-xs text-slate-500">Next step is {{ $workflowProgress['steps'][$workflowProgress['current_index']]['label'] }}.</p>
+                        @else
+                            <p class="mt-0.5 text-xs text-slate-500">Payment has been recorded.</p>
+                        @endif
                     </div>
                     @if ($workflowProgress['outcome'])
                         <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $workflowProgress['outcome'] === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800' }}">{{ ucfirst($workflowProgress['outcome']) }}</span>
@@ -38,18 +46,19 @@
                 <ol class="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-5" aria-label="Fund request workflow steps">
                     @foreach ($workflowProgress['steps'] as $index => $step)
                         @php($isCurrent = $workflowProgress['outcome'] === null && ! $step['done'] && $index === $workflowProgress['current_index'])
-                        @php($isCompleted = $step['done'] && ! ($workflowProgress['outcome'] === 'rejected' && $step['key'] === 'approved'))
-                        @php($stepClasses = $isCompleted ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : ($isCurrent ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-500'))
-                        <li class="min-w-0 rounded-md border px-2 py-1.5 {{ $stepClasses }}" data-progress-step="{{ $step['key'] }}" data-progress-state="{{ $isCompleted ? 'completed' : ($isCurrent ? 'current' : 'upcoming') }}">
+                        @php($isRejected = $workflowProgress['outcome'] === 'rejected' && $step['key'] === 'decision')
+                        @php($isCompleted = $step['done'] && ! $isRejected)
+                        @php($stepClasses = $isRejected ? 'border-red-200 bg-red-50 text-red-800' : ($isCompleted ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : ($isCurrent ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-500')))
+                        <li class="min-w-0 rounded-md border px-2 py-1.5 {{ $stepClasses }}" data-progress-step="{{ $step['key'] }}" data-progress-state="{{ $isRejected ? 'rejected' : ($isCompleted ? 'completed' : ($isCurrent ? 'current' : 'upcoming')) }}" @if ($isCurrent) aria-current="step" @endif>
                             <div class="flex min-w-0 items-start gap-1.5">
-                                <span class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full {{ $isCompleted ? 'bg-emerald-600 text-white' : ($isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500') }}" aria-hidden="true">
+                                <span class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full {{ $isRejected ? 'bg-red-600 text-white' : ($isCompleted ? 'bg-emerald-600 text-white' : ($isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500')) }}" aria-hidden="true">
                                     @if ($isCompleted)
                                         <svg viewBox="0 0 20 20" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 10 3 3 7-7" /></svg>
                                     @else
                                         <span class="text-[9px] font-bold">{{ $index + 1 }}</span>
                                     @endif
                                 </span>
-                                <span class="min-w-0 break-words text-[11px] font-semibold leading-4">{{ $step['label'] }}</span>
+                                <span class="min-w-0 break-words text-[11px] font-semibold leading-4">{{ $isRejected ? 'Rejected' : $step['label'] }}</span>
                             </div>
                             @if ($step['at'])
                                 <time class="mt-1 block pl-[1.375rem] text-[9px] leading-3 opacity-75" datetime="{{ $step['at']->toIso8601String() }}">{{ $step['at']->format('M d, Y h:i A') }}</time>
@@ -72,7 +81,7 @@
                 <div class="mt-4 flex flex-col gap-2 rounded-lg border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <p class="text-sm font-semibold text-blue-950">Annex 12 Disbursement Voucher</p>
-                        <p class="mt-1 text-xs text-blue-800">Staff generates and prints the Annex 12 voucher. Admin reviews the request after the DV is generated.</p>
+                        <p class="mt-1 text-xs text-blue-800">Staff generates and prints the Annex 12 voucher for signing. Admin reviews the signed DV after upload.</p>
                     </div>
                     <a href="{{ route('disbursements.voucher', $disbursement) }}" data-confirm-message="Are you sure you want to generate and download the Annex 12 Disbursement Voucher?" data-confirm-title="Generate Disbursement Voucher?" data-confirm-ok-label="Confirm &amp; Download" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">{{ filled($disbursement->dv_number) ? 'Print Annex 12 DV' : 'Generate and Print Annex 12 DV' }}</a>
                 </div>
@@ -80,9 +89,14 @@
 
             @if ($disbursement->latestVoucher || $disbursement->status === 'pending')
             <section class="mt-5 border-t border-slate-100 pt-5" aria-labelledby="signed-voucher-heading">
+                @if (auth()->user()->hasRole('admin') && ($disbursement->isPending() || $review))
+                    <h3 id="signed-voucher-heading" class="mb-3 text-base font-semibold text-slate-950">Admin Review</h3>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Signed DV and Physical Certification</p>
+                @else
+                    <h3 id="signed-voucher-heading" class="text-xs font-semibold uppercase tracking-wide text-slate-500">Signed DV and Physical Certification</h3>
+                @endif
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
-                        <h3 id="signed-voucher-heading" class="text-xs font-semibold uppercase tracking-wide text-slate-500">Signed DV and Physical Certification</h3>
                         @if ($disbursement->latestVoucher)
                             <p class="mt-1 text-sm font-medium text-slate-900">{{ $disbursement->latestVoucher->original_name }}</p>
                             <p class="mt-1 text-xs text-slate-500">{{ strtoupper(pathinfo($disbursement->latestVoucher->original_name, PATHINFO_EXTENSION)) }} · {{ $disbursement->latestVoucher->review_status === 'pending_review' ? 'Pending Admin review' : ucfirst(str_replace('_', ' ', $disbursement->latestVoucher->review_status)) }}</p>
@@ -90,17 +104,42 @@
                             <p class="mt-1 text-sm text-slate-600">No signed DV has been uploaded.</p>
                         @endif
                     </div>
-                    @if ($disbursement->latestVoucher)
-                        <button type="button" data-signed-voucher-preview data-preview-url="{{ route('disbursements.signed-voucher.preview', $disbursement) }}" data-preview-mime="{{ $disbursement->latestVoucher->mime_type }}" class="inline-flex w-fit items-center justify-center rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50" data-testid="view-signed-voucher">View Signed Voucher</button>
+                    @if ($disbursement->latestVoucher && Storage::disk($disbursement->latestVoucher->disk)->exists($disbursement->latestVoucher->path) && in_array($disbursement->latestVoucher->mime_type, ['application/pdf', 'image/jpeg', 'image/png'], true) && auth()->user()->can('viewVoucher', $disbursement))
+                        <button type="button" data-signed-voucher-preview data-preview-url="{{ route('disbursements.signed-voucher.preview', $disbursement) }}" data-preview-mime="{{ $disbursement->latestVoucher->mime_type }}" class="inline-flex w-fit items-center justify-center rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50" data-testid="view-signed-voucher">Preview Signed DV <span class="sr-only">View Signed Voucher</span></button>
+                    @elseif ($disbursement->latestVoucher)
+                        <span class="inline-flex w-fit items-center rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-500">Preview unavailable: signed DV file is missing or unsupported.</span>
                     @endif
                 </div>
+
+                @if ($review)
+                    <p class="mt-3 text-sm font-medium text-emerald-800">
+                        Reviewed by {{ $disbursement->latestVoucher?->reviewer?->name ?? 'Former user' }} on
+                        <time datetime="{{ $review->occurred_at->toIso8601String() }}">{{ $review->occurred_at->format('M d, Y h:i A') }}</time>
+                    </p>
+                @elseif (auth()->user()->hasRole('admin') && $disbursement->isPending())
+                    @can('review', $disbursement)
+                        <p class="mt-3 text-sm text-slate-600">Check the request details, the signed Annex 12 DV, and the Treasurer certification before marking this request as reviewed.</p>
+                        <form method="POST" action="{{ route('disbursements.review', $disbursement) }}" class="mt-3">
+                            @csrf @method('PATCH')
+                            <x-button>Mark as Reviewed</x-button>
+                        </form>
+                    @else
+                        <p class="mt-3 text-sm text-slate-600">
+                            @if ((int) $disbursement->requested_by === (int) auth()->id())
+                                Another Admin must review and decide this request.
+                            @else
+                                A generated DV number and an available signed DV are required for Admin review.
+                            @endif
+                        </p>
+                    @endcan
+                @endif
 
                 @can('uploadSignedVoucher', $disbursement)
                     <form method="POST" action="{{ route('disbursements.signed-voucher.upload', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4" data-testid="signed-voucher-upload-form">
                         @csrf
                         <div>
-                            <label for="signed_voucher" class="block text-sm font-semibold text-amber-950">Upload signed Annex 12 DV</label>
-                            <p class="mt-1 text-xs text-amber-800">Upload the signed document as supporting evidence for Admin review. PDF, JPG, or PNG up to 10 MB.</p>
+                            <label for="signed_voucher" class="block text-sm font-semibold text-amber-950">Upload Signed DV</label>
+                            <p class="mt-1 text-xs text-amber-800">Upload signed Annex 12 DV here as supporting evidence for Admin review. PDF, JPG, or PNG up to 10 MB.</p>
                             <input id="signed_voucher" name="signed_voucher" type="file" accept=".pdf,.jpg,.jpeg,.png" required class="mt-2 block w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900">
                             <x-form.error name="signed_voucher" />
                         </div>
@@ -116,6 +155,16 @@
                         </div>
                         <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">Submit Signed DV</button>
                     </form>
+                @elseif (auth()->user()->hasRole('staff') && $disbursement->isPending())
+                    <p class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                        @if (blank($disbursement->dv_number))
+                            Generate the DV first. The Upload Signed DV action will appear after the DV number is assigned.
+                        @elseif ($disbursement->latestVoucher && $disbursement->latestVoucher->review_status !== 'missing')
+                            The signed DV has been uploaded and is awaiting Admin review.
+                        @else
+                            Upload Signed DV is unavailable for this request. Only the Staff requester can upload a signed DV while the request is pending.
+                        @endif
+                    </p>
                 @endcan
 
             </section>
@@ -269,19 +318,21 @@
                 <h2 class="text-base font-semibold text-slate-950">Admin decision</h2>
                 <div class="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     @can('approve', $disbursement)
-                        <form method="POST" action="{{ route('disbursements.approve', $disbursement) }}" onsubmit="return confirm('Are you sure you want to approve this request?');">
+                        <form method="POST" action="{{ route('disbursements.approve', $disbursement) }}" data-confirm-submit="Are you sure you want to approve this request?">
                             @csrf @method('PATCH')
                             <x-button>Approve Request</x-button>
                         </form>
                     @endcan
 
-                    <form method="POST" action="{{ route('disbursements.reject', $disbursement) }}" class="w-full space-y-2 lg:max-w-md">
-                        @csrf @method('PATCH')
-                        <x-form.label for="rejection_reason">Rejection reason</x-form.label>
-                        <textarea id="rejection_reason" name="rejection_reason" rows="3" required class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-red-500 focus:ring-red-500">{{ old('rejection_reason') }}</textarea>
-                        <x-form.error name="rejection_reason" />
-                        <x-button class="w-full">Reject</x-button>
-                    </form>
+                    @can('reject', $disbursement)
+                        <form method="POST" action="{{ route('disbursements.reject', $disbursement) }}" class="w-full space-y-2 lg:max-w-md">
+                            @csrf @method('PATCH')
+                            <x-form.label for="rejection_reason">Rejection reason</x-form.label>
+                            <textarea id="rejection_reason" name="rejection_reason" rows="3" required maxlength="2000" class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-red-500 focus:ring-red-500">{{ old('rejection_reason') }}</textarea>
+                            <x-form.error name="rejection_reason" />
+                            <button type="submit" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800">Reject Request</button>
+                        </form>
+                    @endcan
                 </div>
             </section>
         @endcanany

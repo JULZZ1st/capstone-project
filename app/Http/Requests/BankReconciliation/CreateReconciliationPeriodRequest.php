@@ -4,6 +4,7 @@ namespace App\Http\Requests\BankReconciliation;
 
 use App\Models\BankReconciliation;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
 
 class CreateReconciliationPeriodRequest extends FormRequest
 {
@@ -46,6 +47,13 @@ class CreateReconciliationPeriodRequest extends FormRequest
     {
         $validator->after(function ($validator): void {
             if ($validator->errors()->hasAny(['bank_account', 'period_start', 'period_end', 'opening_balance'])) {
+                return;
+            }
+
+            $start = Carbon::parse($this->input('period_start'));
+            $end = Carbon::parse($this->input('period_end'));
+            if (! $start->isStartOfMonth() || ! $end->isLastOfMonth() || ! $start->isSameMonth($end)) {
+                $validator->errors()->add('period_start', 'A reconciliation period must cover the complete calendar month, from the 1st through the last day.');
                 return;
             }
 

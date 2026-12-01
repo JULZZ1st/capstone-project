@@ -79,9 +79,9 @@ class ReportGeneratorTest extends TestCase
 
     public function test_authorized_user_can_view_financial_ledgers_report(): void
     {
-        $reconciled = $this->cashContribution(['amount' => 15000, 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05', 'donor_name' => 'Dr. Manuel Co']);
+        $reconciled = $this->cashContribution(['amount' => 15000, 'status' => 'verified', 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05', 'donor_name' => 'Dr. Manuel Co']);
         $this->reconcile($reconciled);
-        $this->cashContribution(['amount' => 10000, 'payment_method' => 'gcash', 'received_at' => '2026-06-10', 'donor_name' => 'Enrique Razon']);
+        $this->cashContribution(['amount' => 10000, 'status' => 'verified', 'payment_method' => 'gcash', 'received_at' => '2026-06-10', 'donor_name' => 'Enrique Razon']);
 
         $response = $this->actingAs(User::factory()->create())
             ->get(route('reports.index', ['tab' => 'financial-ledgers', 'year' => 2026, 'month' => 6]));

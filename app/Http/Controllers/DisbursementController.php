@@ -100,33 +100,51 @@ class DisbursementController extends Controller
         Gate::authorize('view', $disbursement);
 
         $disbursement->load(['requester', 'approver', 'voider', 'treasurerCertifier', 'latestVoucher.uploader', 'latestVoucher.reviewer', 'payment.releaser']);
-        $this->attachAuditHistory($disbursement);
+        $workflowEvents = SecurityActivityEvent::query()
+            ->whereIn('action', ['disbursement_dv_generated', 'disbursement_reviewed'])
+            ->whereJsonContains('metadata->disbursement_id', $disbursement->id)
+            ->latest('occurred_at')
+            ->get();
+        $review = $workflowEvents->firstWhere('action', 'disbursement_reviewed');
 
         return view('disbursements.show', [
             'disbursement' => $disbursement,
-            'workflowProgress' => $this->workflowProgress($disbursement),
+            'workflowProgress' => $this->workflowProgress(
+                $disbursement,
+                $workflowEvents->firstWhere('action', 'disbursement_dv_generated'),
+                $review
+            ),
+            'review' => $review,
             'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
         ]);
     }
 
-    private function workflowProgress(CashDisbursement $disbursement): array
+    private function workflowProgress(
+        CashDisbursement $disbursement,
+        ?SecurityActivityEvent $dvEvent,
+        ?SecurityActivityEvent $review
+    ): array
     {
-        $dvEvent = $disbursement->auditEvents->firstWhere('action', 'disbursement_dv_generated');
-        $decisionAt = $disbursement->status === 'approved'
-            ? $disbursement->approved_at
-            : ($disbursement->status === 'rejected' ? $disbursement->rejected_at : null);
+        $decided = in_array($disbursement->status, ['approved', 'rejected'], true);
+        $decisionAt = match ($disbursement->status) {
+            'approved' => $disbursement->approved_at,
+            'rejected' => $disbursement->rejected_at,
+            default => null,
+        };
         $steps = [
             ['key' => 'submitted', 'label' => 'Request Submitted', 'done' => $disbursement->created_at !== null, 'at' => $disbursement->created_at],
             ['key' => 'dv', 'label' => 'DV Generated', 'done' => filled($disbursement->dv_number), 'at' => $dvEvent?->occurred_at],
-            ['key' => 'review', 'label' => 'For Admin Review', 'done' => $decisionAt !== null, 'at' => $decisionAt],
-            ['key' => 'decision', 'label' => 'Admin Approved or Rejected', 'done' => $decisionAt !== null, 'at' => $decisionAt],
+            ['key' => 'review', 'label' => 'For Admin Review', 'done' => $review !== null, 'at' => $review?->occurred_at],
+            ['key' => 'decision', 'label' => 'Admin Approved or Rejected', 'done' => $decided, 'at' => $decisionAt],
             ['key' => 'payment', 'label' => 'Payment Recorded', 'done' => $disbursement->payment !== null, 'at' => $disbursement->payment?->released_at ?? $disbursement->payment?->created_at],
         ];
         $outcome = match (true) {
+            $disbursement->isVoided() => 'cancelled',
             $disbursement->status === 'rejected' => 'rejected',
             default => null,
         };
-        $currentIndex = collect($steps)->search(fn (array $step): bool => ! $step['done']);
+        $currentIndex = collect($steps)->search(fn (array $step): bool => ! $step['done']
+            && (! $decided || $step['key'] === 'payment'));
         $currentIndex = $currentIndex === false ? count($steps) : $currentIndex;
         return ['steps' => $steps, 'outcome' => $outcome, 'current_index' => $currentIndex];
     }
@@ -285,17 +303,44 @@ class DisbursementController extends Controller
         return back()->with('success', 'Actual fund payment recorded.');
     }
 
+    public function review(CashDisbursement $disbursement): RedirectResponse
+    {
+        DB::transaction(function () use ($disbursement): void {
+            $disbursement = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
+            Gate::authorize('review', $disbursement);
+
+            $reviewer = request()->user();
+            $voucher = $disbursement->latestVoucher;
+            $voucher->forceFill([
+                'review_status' => 'reviewed',
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+                'review_reason' => null,
+            ])->save();
+            $disbursement->forceFill(['signed_voucher_status' => 'reviewed'])->save();
+
+            $this->audit(
+                $reviewer,
+                'disbursement_reviewed',
+                $disbursement,
+                "{$reviewer->name} reviewed fund request #{$disbursement->id}.",
+                ['voucher_id' => $voucher->id]
+            );
+        });
+
+        return redirect()->route('disbursements.show', $disbursement)->with('success', 'Fund request marked as reviewed.');
+    }
+
     public function approve(CashDisbursement $disbursement, ApproveDisbursement $approver): RedirectResponse
     {
-        Gate::authorize('approve', $disbursement);
         $approver->handle($disbursement, request()->user());
-        return redirect()->route('disbursements.index')->with('success', 'Fund request approved.');
+        return redirect()->route('disbursements.show', $disbursement)->with('success', 'Fund request approved.');
     }
 
     public function reject(RejectDisbursementRequest $request, CashDisbursement $disbursement, RejectDisbursement $rejector): RedirectResponse
     {
         $rejector->handle($disbursement, $request->validated('rejection_reason'), $request->user());
-        return redirect()->route('disbursements.index')->with('success', 'Fund request rejected.');
+        return redirect()->route('disbursements.show', $disbursement)->with('success', 'Fund request rejected.');
     }
 
     public function voidContribution(VoidContributionRequest $request, Contribution $contribution, VoidContribution $voider): RedirectResponse

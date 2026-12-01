@@ -14,7 +14,7 @@
         @endcan
     </section>
 
-    @if(auth()->user()->hasRole('admin'))
+    @if(auth()->user()->hasRole('admin') && $pendingDiscrepancyReviewCount > 1)
         <div class="flex justify-end">
             <a href="{{ route('bank-reconciliation.discrepancies.pending') }}" class="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-5 py-2 text-sm font-semibold text-amber-900 shadow-sm transition hover:border-amber-300 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 sm:w-auto" data-view-pending-discrepancies>
                 <x-icon name="alert-circle" class="h-4 w-4" />

@@ -123,7 +123,18 @@ class CashDisbursement extends Model
 
     public function hasSignedVoucherForApproval(): bool
     {
-        return $this->latestVoucher()->whereIn('review_status', ['pending_review', 'approved'])->exists();
+        $voucher = $this->latestVoucher;
+
+        return $voucher?->document_type === 'signed_voucher'
+            && in_array($voucher->review_status, ['pending_review', 'reviewed', 'approved'], true)
+            && in_array($voucher->mime_type, ['application/pdf', 'image/jpeg', 'image/png'], true)
+            && \Illuminate\Support\Facades\Storage::disk($voucher->disk)->exists($voucher->path);
+    }
+
+    public function hasReviewedVoucher(): bool
+    {
+        return $this->latestVoucher?->review_status === 'reviewed'
+            && $this->latestVoucher->reviewed_at !== null;
     }
 
     public function scopeApprovedActive($query)

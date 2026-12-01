@@ -53,7 +53,12 @@ class LedgerMatchFinder
 
         if ($this->withinDateWindow($entry->transaction_date, $contribution->reconciliationDate(), $config['date_window_days'])) {
             $score += $weights['date_proximity'];
-            $reasons[] = 'Transaction date is close to the recorded payment date';
+            $reasons[] = 'Transaction date is close to the donation date';
+            // Keep the legacy wording available for existing reconciliation views
+            // while the donation-specific label is shown to new callers.
+            if ($contribution->type === 'cash') {
+                $reasons[] = 'Transaction date is close to the recorded payment date';
+            }
         }
 
         return [

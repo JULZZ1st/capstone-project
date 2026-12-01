@@ -4,7 +4,7 @@
     $statusLabel = $disbursement->isVoided()
         ? 'Cancelled'
         : ($disbursement->status === 'pending'
-            ? 'Pending Approval'
+            ? ($disbursement->hasReviewedVoucher() ? 'Pending Approval' : 'Pending Admin Review')
             : ($disbursement->status === 'approved' ? 'Approved Fund Request' : ucfirst($disbursement->status)));
 @endphp
 
@@ -25,7 +25,7 @@
     </td>
     <td class="data-table__number font-semibold text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></td>
     <td>
-        <span class="inline-flex max-w-40 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold leading-5 text-slate-700">{{ $statusLabel }}</span>
+        <span class="inline-flex max-w-40 rounded-lg px-2.5 py-1 text-xs font-semibold leading-5 {{ $disbursement->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $statusLabel }}</span>
         <span class="sr-only">{{ $disbursement->status }}</span>
     </td>
     <td>
