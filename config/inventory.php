@@ -97,8 +97,11 @@ return [
 
     'contribution_category_map' => [
         'food' => 'food',
+        'food_relief' => 'food',
         'water' => 'water_beverages',
+        'water_beverages' => 'water_beverages',
         'medicine' => 'medical_supplies',
+        'medical_health' => 'medical_supplies',
     ],
 
     'defaults' => [

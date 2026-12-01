@@ -57,6 +57,11 @@ class InventoryManagementTest extends TestCase
             ->assertOk()
             ->assertViewHas('movements', fn ($movements) => $movements->currentPage() === 2
                 && $movements->first()->reference_number === 'HISTORY-1');
+
+        $livePage = $this->getJson(route('inventory.show', [$item, 'page' => 2]))->assertOk();
+        $this->assertStringContainsString('>0.00</td>', $livePage->json('html'));
+        $this->assertStringContainsString('page=1', $livePage->json('html'));
+        $this->assertStringNotContainsString('>26.00</td>', $livePage->json('html'));
     }
 
     public function test_inventory_search_filters_items(): void
@@ -71,6 +76,88 @@ class InventoryManagementTest extends TestCase
         $response->assertOk();
         $response->assertSee($matching->name);
         $response->assertDontSee($other->name);
+    }
+
+    public function test_movement_pages_with_equal_timestamps_keep_a_stable_newest_first_order(): void
+    {
+        $item = $this->inventoryItem();
+        $user = User::factory()->create();
+        $ids = [];
+        foreach (range(1, 26) as $quantity) {
+            $ids[] = $item->stockMovements()->create([
+                'created_by' => $user->id, 'movement_type' => 'stock_in',
+                'quantity' => 1, 'quantity_before' => $quantity - 1, 'quantity_after' => $quantity,
+                'reason' => 'correction', 'created_at' => '2026-11-20 10:00:00',
+            ])->id;
+        }
+
+        $this->actingAs($user)->get(route('inventory.show', $item))
+            ->assertOk()->assertViewHas('movements', fn ($page) => $page->pluck('id')->all() === array_slice(array_reverse($ids), 0, 25));
+        $this->get(route('inventory.show', [$item, 'page' => 2]))
+            ->assertOk()->assertViewHas('movements', fn ($page) => $page->pluck('id')->all() === [$ids[0]]);
+    }
+
+    public function test_inventory_pdf_cannot_bypass_assigned_report_permissions(): void
+    {
+        $this->inventoryItem();
+        $staff = User::factory()->create();
+        $permission = \App\Models\SecurityPermission::create([
+            'key' => 'view_reports_donations', 'name' => 'Donation reports',
+            'description' => 'Donation reports only', 'sort_order' => 1,
+        ]);
+        $staff->securityPermissions()->attach($permission);
+
+        $this->actingAs($staff)->get(route('inventory.index'))->assertOk();
+        $this->get(route('reports.inventory.pdf'))->assertForbidden();
+        $this->get(route('inventory.export.pdf'))->assertForbidden();
+
+        $inventoryPermission = \App\Models\SecurityPermission::create([
+            'key' => 'view_reports_inventory', 'name' => 'Inventory reports',
+            'description' => 'Inventory reports', 'sort_order' => 2,
+        ]);
+        $staff->securityPermissions()->attach($inventoryPermission);
+        $this->get(route('inventory.export.pdf'))->assertOk();
+    }
+
+    public function test_live_inventory_refresh_returns_filtered_current_stock(): void
+    {
+        $item = $this->inventoryItem(['name' => 'Live Rice', 'current_quantity' => 10]);
+        $this->inventoryItem(['name' => 'Blankets']);
+        $user = User::factory()->create();
+        $url = route('inventory.index', ['search' => 'Live Rice']);
+
+        $before = $this->actingAs($user)->getJson($url)->assertOk();
+        $this->assertStringContainsString('10.00', $before->json('html'));
+        $this->assertStringNotContainsString('Blankets', $before->json('html'));
+
+        $this->post(route('inventory.adjustments.store', $item), [
+            'movement_type' => 'stock_out', 'quantity' => 3, 'reason' => 'distribution',
+        ])->assertRedirect();
+
+        $after = $this->getJson($url)->assertOk();
+        $this->assertStringContainsString('7.00', $after->json('html'));
+        $this->assertStringContainsString('adjust-stock-dialog-'.$item->id, $after->json('html'));
+        $this->assertStringContainsString('no-store', $after->headers->get('Cache-Control'));
+    }
+
+    public function test_live_item_details_include_new_stock_movements(): void
+    {
+        $item = $this->inventoryItem(['name' => 'Live Stock History', 'current_quantity' => 10]);
+        $this->actingAs(User::factory()->create())->post(route('inventory.adjustments.store', $item), [
+            'movement_type' => 'stock_in', 'quantity' => 4, 'reason' => 'correction',
+        ])->assertRedirect();
+
+        $response = $this->getJson(route('inventory.show', $item))->assertOk();
+        $this->assertStringContainsString('14.00', $response->json('html'));
+        $this->assertStringContainsString('Stock In', $response->json('html'));
+        $this->assertStringContainsString('Recent Stock Movements', $response->json('html'));
+    }
+
+    public function test_guest_cannot_poll_inventory(): void
+    {
+        $item = $this->inventoryItem();
+        $this->getJson(route('inventory.index'))->assertUnauthorized();
+        $this->getJson(route('inventory.show', $item))->assertUnauthorized();
     }
 
     public function test_category_filter_limits_inventory_items(): void
@@ -256,6 +343,33 @@ class InventoryManagementTest extends TestCase
             'movement_type' => 'stock_in',
             'quantity' => 1,
         ]);
+    }
+
+    public function test_stock_movements_reject_precision_that_cannot_be_stored(): void
+    {
+        $item = $this->inventoryItem(['current_quantity' => '0.67']);
+
+        $this->actingAs(User::factory()->create())->postJson(route('inventory.adjustments.store', $item), [
+            'movement_type' => 'stock_out', 'quantity' => '0.335', 'reason' => 'distribution',
+        ])->assertUnprocessable()->assertJsonValidationErrors('quantity');
+
+        $this->assertSame('0.67', $item->fresh()->current_quantity);
+        $this->assertDatabaseCount('inventory_stock_movements', 0);
+    }
+
+    public function test_fractional_stock_movements_keep_the_balance_and_history_consistent(): void
+    {
+        $item = $this->inventoryItem(['current_quantity' => '0.10']);
+        $this->actingAs(User::factory()->create());
+
+        foreach ([['stock_in', '0.20'], ['stock_out', '0.30']] as [$type, $quantity]) {
+            $this->post(route('inventory.adjustments.store', $item), [
+                'movement_type' => $type, 'quantity' => $quantity, 'reason' => 'correction',
+            ])->assertSessionDoesntHaveErrors()->assertRedirect();
+        }
+
+        $this->assertSame('0.00', $item->fresh()->current_quantity);
+        $this->assertSame(['0.30', '0.00'], $item->stockMovements()->orderBy('id')->pluck('quantity_after')->all());
     }
 
     private function inventoryItem(array $overrides = []): InventoryItem

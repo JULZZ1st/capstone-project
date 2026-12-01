@@ -79,15 +79,17 @@ class DisbursementController extends Controller
 
     public function update(UpdateDisbursementRequest $request, CashDisbursement $disbursement, UpdateDisbursement $updater): RedirectResponse
     {
-        $updater->handle($disbursement, $request->validated());
+        DB::transaction(function () use ($request, $disbursement, $updater): void {
+            $disbursement = $updater->handle($disbursement, $request->validated());
 
-        $this->audit(
-            $request->user(),
-            'disbursement_updated',
-            $disbursement,
-            "{$request->user()->name} updated fund request #{$disbursement->id}.",
-            ['dv_number' => $disbursement->dv_number]
-        );
+            $this->audit(
+                $request->user(),
+                'disbursement_updated',
+                $disbursement,
+                "{$request->user()->name} updated fund request #{$disbursement->id}.",
+                ['dv_number' => $disbursement->dv_number]
+            );
+        });
 
         return redirect()->route('disbursements.show', $disbursement)
             ->with('success', 'Fund request updated.');

@@ -19,8 +19,7 @@ class SeededAccountLoginTest extends TestCase
     {
         return [
             'admin' => ['admin@barangay.test', 'Admin@2026_Test', 'admin'],
-            'secretary' => ['secretary@barangay.test', 'Secretary@2026_Test', 'staff'],
-            'treasurer' => ['treasurer@barangay.test', 'Treasurer@2026_Test', 'staff'],
+            'staff' => ['staff@barangay.test', 'Staff@2026_Test', 'staff'],
         ];
     }
 
@@ -28,9 +27,10 @@ class SeededAccountLoginTest extends TestCase
     public function test_seeded_account_can_log_in_and_open_the_dashboard(string $email, string $password, string $role): void
     {
         $this->seed(DatabaseSeeder::class);
-        $this->assertDatabaseCount('users', 3);
+        $this->assertDatabaseCount('users', 2);
         $this->assertDatabaseMissing('users', ['email' => 'gina@gmail.com']);
-        $this->assertDatabaseMissing('users', ['email' => 'staff@barangay.test']);
+        $this->assertDatabaseMissing('users', ['email' => 'secretary@barangay.test']);
+        $this->assertDatabaseMissing('users', ['email' => 'treasurer@barangay.test']);
         $user = User::query()->where('email', $email)->firstOrFail();
         $workspace = Workspace::query()->where('status', 'active')->orderBy('id')->firstOrFail();
 
@@ -53,8 +53,8 @@ class SeededAccountLoginTest extends TestCase
         $this->seed(DemoAccountSeeder::class);
         $this->seed(DemoAccountSeeder::class);
 
-        $this->assertDatabaseCount('users', 3);
-        $this->assertDatabaseCount('workspace_memberships', 3);
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseCount('workspace_memberships', 2);
 
         foreach (self::accounts() as [$email, $password, $role]) {
             $this->assertSame(1, User::query()->where('email', $email)->count());
@@ -73,8 +73,8 @@ class SeededAccountLoginTest extends TestCase
         $this->seed(DemoAccountSeeder::class);
 
         $this->assertDatabaseCount('workspaces', 1);
-        $this->assertDatabaseCount('users', 3);
-        $this->assertDatabaseCount('workspace_memberships', 3);
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseCount('workspace_memberships', 2);
         $workspace = Workspace::query()->sole();
 
         foreach (self::accounts() as [$email, $password]) {

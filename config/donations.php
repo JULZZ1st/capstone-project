@@ -84,6 +84,13 @@ return [
         'medicine' => 'Medicine',
     ],
 
+    // Accepted for backward-compatible direct submissions and historical records.
+    // These keys are intentionally excluded from the new-donation UI.
+    'legacy_item_main_categories' => [
+        'food_relief' => 'Food',
+        'medical_health' => 'Medicine',
+    ],
+
     // Categories for which the Add Item modal shows an Expiration Date field.
     'item_expiration_categories' => ['food', 'water', 'medicine'],
 

@@ -2,8 +2,8 @@
 ## Functional Requirements Specification
 
 **Document Type:** Official Requirements Checklist & Defense Reference
-**Status:** Living document — update the *Current Status* column as features are built or revised
-**Last Reviewed Against Codebase:** 2026-09-19
+**Status:** Living document. Update the *Current Status* column as features are built or revised.
+**Last Reviewed Against Codebase:** 2026-11-17
 
 ---
 
@@ -11,13 +11,13 @@
 
 | Field | Meaning |
 |---|---|
-| **User Role** | Which side of the system owns the requirement — `Administrator` or `Staff` |
+| **User Role** | Which side of the system owns the requirement: `Administrator` or `Staff` |
 | **Priority** | `Critical` (system cannot ship without it), `High` (core to daily operations), `Medium` (valuable but not blocking) |
 | **Current Status** | ✅ Implemented · 🟡 Partially Implemented · ⏳ Planned |
 | **Related Module(s)** | The functional area(s)/codebase module(s) the requirement belongs to |
 | **Notes** | Clarifications, scope caveats, or known limitations |
 
-> **Role mapping note:** the current codebase implements two account roles — `admin` and `staff` — enforced via the `role:admin,staff` route middleware and model policies. **Administrator** corresponds to `admin`; **Staff** combines the former Secretary and Treasurer permissions. Update this note if role names change.
+> **Role mapping note:** the current codebase implements two account roles, `admin` and `staff`, enforced via the `role:admin,staff` route middleware and model policies. **Administrator** corresponds to `admin`; **Staff** combines the former Secretary and Treasurer permissions. Update this note if role names change.
 
 > **Status accuracy:** statuses below were assessed by reviewing the current `routes/web.php`, controllers, services, models, migrations, and views. Re-verify before the defense if the codebase has changed since the review date above.
 
@@ -183,7 +183,7 @@ graph TD
 2. **Core records (done):** Donor management, donation portal (cash & in-kind receipts with verification).
 3. **Warehouse operations (done):** Inventory item management, stock-in/stock-out adjustments, live stock monitoring.
 4. **Cash oversight (done):** Fund disbursement request/approval/void workflow, incoming and outgoing bank reconciliation, reconciliation history/details, Staff dashboard action items, and financial ledger reporting (CSV export).
-5. **Administrative account control (next priority):** Full staff account lifecycle management — create, edit, deactivate accounts, and assign roles/permissions from an admin UI.
+5. **Administrative account control (done):** Admin-managed Staff account creation, editing, deactivation, workspace membership, and temporary-password changes. Admin creation is outside this workflow.
 6. **Cash bookkeeping completeness (done):** Disbursement request, approval/rejection, void/reversal, outgoing bank matching, discrepancy handling, and final reconciliation are implemented (Julius).
 7. **Reporting completeness:** PDF and CSV export are implemented for the supported report tabs, with Staff limited to authorized tabs.
 8. **Master data configurability (done):** Admin UI for managing item categories/units instead of static config.
@@ -195,6 +195,9 @@ graph TD
 - Admin-managed staff account lifecycle (create, edit, deactivate, role/permission assignment).
 - Controlled correction/reversal process for already finalized reconciliations.
 - Additional report types (e.g., donor giving summaries, inventory valuation, distribution impact reports).
+- Actual two-factor authentication with an OTP challenge and recovery flow.
+- Automatic, traceable transfer from in-kind donation items into inventory stock.
+- Login/logout audit events.
 - Notification system for low-stock alerts and pending approvals.
 
 ---
@@ -204,8 +207,8 @@ graph TD
 **System & Account Control**
 - Given valid credentials, a user can log in and is routed to the dashboard appropriate to their role.
 - Given an active session, a user can log out and is immediately denied access to protected routes.
-- Given an Administrator, they can view all staff accounts, their roles, and 2FA enforcement status.
-- Given a security-relevant action occurs (login, permission change, etc.), an audit log entry is created with actor, action, and timestamp.
+- Given an Administrator, they can view and manage Staff accounts within the active workspace, subject to role restrictions.
+- Given a covered business or account-management action, an audit log entry is created with actor, action, and timestamp. Authentication events are outside the current audit coverage.
 
 **Master Data & Cash Bookkeeping Management**
 - Given a donor's details, an Administrator can create and later update the donor record.
@@ -221,7 +224,7 @@ graph TD
 **Operations & Warehouse Execution**
 - Given a donor search term, Staff can find matching donor records.
 - Given a valid cash donation, Staff can record it and it appears pending verification.
-- Given incoming in-kind goods, Staff can record a stock-in movement that increases item quantity.
+- Given incoming in-kind goods, Staff can record inventory intake separately from the donation receipt. Logging an in-kind donation alone does not automatically increase stock.
 - Given outgoing goods for distribution, Staff can record a stock-out movement that decreases item quantity and cannot exceed available stock.
 - Given current stock levels, Staff can view items flagged as low, critical, out-of-stock, or expiring soon.
 
@@ -234,5 +237,7 @@ graph TD
 - [ ] Be ready to explain the two implementation roles (`admin`, `staff`) and how they map to the Administrator/Staff terminology used in this document.
 - [ ] Be ready to explain the supported report tabs, role-based report visibility, and remaining test-coverage limitations.
 - [ ] Be ready to explain the known gaps in Manage Staff Accounts: no role-reassignment UI, no per-user security-permission assignment UI, and the two-factor-enforcement admin view is broken (see `docs/pages-documentation/authentication-design.md`).
+- [ ] Explain current limitations accurately: password login has no OTP challenge; in-kind donation recording and inventory intake are separate operations; login/logout are not included in audit events.
+- [ ] Demonstrate implemented Staff account management and supported PDF exports rather than describing them as planned.
 - [ ] Verify test coverage referenced in `tests/Feature/` (Bank Reconciliation, Donation Management, Inventory Management, Financial Ledger Report Builder, Report Generator, System Security Administration, Registration) passes before the defense.
-- [ ] Have this document available as the panel's reference for scope — do not claim features beyond what is marked ✅ Implemented.
+- [ ] Have this document available as the panel's reference for scope. Do not claim features beyond what is marked ✅ Implemented.

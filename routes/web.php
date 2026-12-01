@@ -9,6 +9,7 @@ use App\Http\Controllers\DonationPortalController;
 use App\Http\Controllers\DonorController;
 use App\Http\Controllers\InventoryCategoryController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\InventoryDonorRecommendationController;
 use App\Http\Controllers\InventoryStockAdjustmentController;
 use App\Http\Controllers\InventorySubcategoryController;
 use App\Http\Controllers\InventoryUnitController;
@@ -86,9 +87,16 @@ Route::middleware([
     Route::patch('/inventory/units/{inventoryUnit}/reactivate', [InventoryUnitController::class, 'reactivate'])->name('inventory.units.reactivate');
 
     Route::get('/inventory/{inventoryItem}', [InventoryController::class, 'show'])->name('inventory.show');
+    Route::get('/inventory/{inventoryItem}/edit', [InventoryController::class, 'edit'])->name('inventory.edit');
     Route::patch('/inventory/{inventoryItem}', [InventoryController::class, 'update'])->name('inventory.update');
     Route::post('/inventory/{inventoryItem}/adjustments', [InventoryStockAdjustmentController::class, 'store'])
         ->name('inventory.adjustments.store');
+    Route::get('/inventory/{inventoryItem}/donor-recommendations', [InventoryDonorRecommendationController::class, 'show'])
+        ->middleware('role:admin')
+        ->name('inventory.donors.suggested');
+    Route::patch('/inventory/{inventoryItem}/donor-recommendations', [InventoryDonorRecommendationController::class, 'update'])
+        ->middleware('role:admin')
+        ->name('inventory.donors.suggested.update');
 
     Route::get('/bank-reconciliation', [BankReconciliationController::class, 'index'])->name('bank-reconciliation.index');
     Route::get('/bank-reconciliation/pending-discrepancies', [BankReconciliationController::class, 'pendingDiscrepancies'])->name('bank-reconciliation.discrepancies.pending');

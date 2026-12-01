@@ -2,12 +2,15 @@
 
 namespace App\Http\Requests\Donations;
 
+use App\Http\Requests\Concerns\ReadsScalarInput;
 use App\Support\Workspaces\WorkspaceValidationRules;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class DonationPortalIndexRequest extends FormRequest
 {
+    use ReadsScalarInput;
+
     public function authorize(): bool
     {
         return $this->user()?->can('viewAny', \App\Models\Contribution::class) ?? false;
@@ -26,7 +29,10 @@ class DonationPortalIndexRequest extends FormRequest
                 WorkspaceValidationRules::exists('donors'),
             ],
             'item' => ['nullable', 'string', 'max:255'],
-            'category' => ['nullable', Rule::in(array_keys(config('donations.item_main_categories')))],
+            'category' => ['nullable', Rule::in(array_keys(array_merge(
+                config('donations.item_main_categories'),
+                config('donations.legacy_item_main_categories', []),
+            )))],
         ];
     }
 
@@ -45,7 +51,7 @@ class DonationPortalIndexRequest extends FormRequest
 
     private function nullableTrim(string $key): ?string
     {
-        $value = trim((string) $this->input($key));
+        $value = trim((string) $this->scalarInput($key));
 
         return $value === '' ? null : $value;
     }

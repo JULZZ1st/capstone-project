@@ -105,6 +105,20 @@ class LowStockDonorRecommendationTest extends TestCase
             ->assertOk()->assertSee('No matching donor history is available');
     }
 
+    public function test_recommendation_page_is_forbidden_for_staff(): void
+    {
+        [$workspace] = $this->setupWorkspace();
+        $role = Role::query()->firstOrCreate(['name' => 'staff'], ['display_name' => 'Staff', 'description' => 'Staff']);
+        $staff = User::factory()->create(['role_id' => $role->id]);
+        $workspace->memberships()->create(['user_id' => $staff->id, 'role_id' => $role->id, 'status' => 'active']);
+        app(WorkspaceContext::class)->set($workspace);
+        $item = $this->inventory(['current_quantity' => 0, 'minimum_reserve_quantity' => 5]);
+
+        $this->actingAs($staff)->withSession(['active_workspace_id' => $workspace->id])
+            ->get(route('inventory.donors.suggested', $item))
+            ->assertForbidden();
+    }
+
     private function setupWorkspace(): array
     {
         $role = Role::query()->firstOrCreate(['name' => 'admin'], ['display_name' => 'Administrator', 'description' => 'Administrator']);

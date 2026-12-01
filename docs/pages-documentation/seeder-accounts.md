@@ -23,11 +23,11 @@ Users reference a role through `users.role_id`. Workspace access is a separate m
 
 ## Default demo accounts
 
-`DemoAccountSeeder` runs inside a database transaction. It finds the first active workspace or creates the demo workspace (`Barangay Workspace`, slug `barangay`, active). It then `updateOrCreate()`s one Admin demo account and Staff-like Secretary and Treasurer accounts, and creates or updates their active workspace memberships.
+`DemoAccountSeeder` runs inside a database transaction. It finds the first active workspace or creates the demo workspace (`Barangay Workspace`, slug `barangay`, active). It then `updateOrCreate()`s one Admin demo account and one Staff demo account, and creates or updates their active workspace memberships.
 
 The exact account identifiers and initial password literals are deliberately not repeated here. The seeded demo accounts explicitly set `must_change_password = false`; they are therefore ready for controlled demo/test use and do not force a first-login password change.
 
-The Secretary and Treasurer accounts are still application `staff` users. Their labels do not create additional runtime roles.
+The default demo setup has no Secretary or Treasurer account labels. Operational responsibilities are handled by the single application `staff` role; Treasurer certification remains a workflow action, not a separate role.
 
 `UserSeeder` is separate and is not called by the default `DatabaseSeeder` chain. It creates/updates a personal Admin account from values in source when explicitly invoked. Treat it as a controlled development/test seeder and do not run it against production without reviewing its source and configuration.
 
@@ -92,7 +92,7 @@ The main seeders are designed for repeatable setup, but repeatable does not mean
 |---|---|
 | `PSGCSeeder` | Geographic/reference records used by the application. |
 | `RoleSeeder` | The configured Admin and Staff role rows. |
-| `DemoAccountSeeder` | The demo workspace when absent, three demo users, and their active memberships. Existing matching rows are updated through `updateOrCreate()`. |
+| `DemoAccountSeeder` | The demo workspace when absent, two demo users, and their active memberships. Existing matching rows are updated through `updateOrCreate()`. |
 | `SystemSecuritySeeder` | Security permission catalog, user-permission links, and Admin authentication audit events. |
 | E2E/demo fixture seeders | Named test users/workspaces and operational or financial fixture records; inspect each before use. |
 

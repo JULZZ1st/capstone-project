@@ -22,8 +22,7 @@ class DemoAccountSeeder extends Seeder
 
             foreach ([
                 ['name' => 'Admin', 'role' => Role::ADMIN, 'email' => 'admin@barangay.test', 'password' => 'Admin@2026_Test'],
-                ['name' => 'Secretary', 'role' => Role::STAFF, 'email' => 'secretary@barangay.test', 'password' => 'Secretary@2026_Test'],
-                ['name' => 'Treasurer', 'role' => Role::STAFF, 'email' => 'treasurer@barangay.test', 'password' => 'Treasurer@2026_Test'],
+                ['name' => 'Staff', 'role' => Role::STAFF, 'email' => 'staff@barangay.test', 'password' => 'Staff@2026_Test'],
             ] as $account) {
                 $role = Role::query()->firstOrCreate(
                     ['name' => $account['role']],

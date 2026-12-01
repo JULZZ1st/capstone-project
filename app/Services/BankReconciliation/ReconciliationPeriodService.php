@@ -16,33 +16,37 @@ class ReconciliationPeriodService
 {
     public function updateBalances(BankReconciliation $period, array $data): BankReconciliation
     {
-        if ($period->isLocked()) {
-            throw ValidationException::withMessages(['period' => 'Locked reconciliation periods cannot be changed.']);
-        }
+        return DB::transaction(function () use ($period, $data) {
+            $period = BankReconciliation::query()->lockForUpdate()->findOrFail($period->id);
 
-        $previous = BankReconciliation::query()
-            ->whereIn('status', ['locked', 'approved_locked'])
-            ->where('id', '!=', $period->id)
-            ->where(function ($query) use ($period) {
-                $query->where('bank_account', $period->bank_account);
-                if ($period->bank_account === config('bank_reconciliation.bank_accounts.0')) {
-                    $query->orWhereNull('bank_account');
-                }
-            })
-            ->whereDate('period_end', '<', $period->period_start)
-            ->orderByDesc('period_end')
-            ->first();
+            if (! $period->isDraft() || $period->isLocked()) {
+                throw ValidationException::withMessages(['period' => 'Only draft reconciliation periods can be changed.']);
+            }
 
-        if ($previous !== null && bccomp((string) $data['opening_balance'], (string) $previous->bank_ending_balance, 2) !== 0) {
-            throw ValidationException::withMessages(['opening_balance' => 'The opening balance must equal the previous locked period bank ending balance.']);
-        }
+            $previous = BankReconciliation::query()
+                ->whereIn('status', ['locked', 'approved_locked'])
+                ->where('id', '!=', $period->id)
+                ->where(function ($query) use ($period) {
+                    $query->where('bank_account', $period->bank_account);
+                    if ($period->bank_account === config('bank_reconciliation.bank_accounts.0')) {
+                        $query->orWhereNull('bank_account');
+                    }
+                })
+                ->whereDate('period_end', '<', $period->period_start)
+                ->orderByDesc('period_end')
+                ->first();
 
-        $data['book_opening_balance'] = $previous === null
-            ? $data['opening_balance']
-            : ($previous->adjusted_book_balance ?? $previous->financial_ledger_ending_balance ?? $previous->bank_ending_balance);
+            if ($previous !== null && bccomp((string) $data['opening_balance'], (string) $previous->bank_ending_balance, 2) !== 0) {
+                throw ValidationException::withMessages(['opening_balance' => 'The opening balance must equal the previous locked period bank ending balance.']);
+            }
 
-        $period->forceFill($data)->save();
-        return $this->recalculate($period->fresh());
+            $data['book_opening_balance'] = $previous === null
+                ? $data['opening_balance']
+                : ($previous->adjusted_book_balance ?? $previous->financial_ledger_ending_balance ?? $previous->bank_ending_balance);
+
+            $period->forceFill($data)->save();
+            return $this->recalculate($period->fresh());
+        });
     }
 
     public function create(array $data): BankReconciliation
@@ -154,6 +158,15 @@ class ReconciliationPeriodService
 
     public function recalculate(BankReconciliation $period): BankReconciliation
     {
+        return DB::transaction(function () use ($period) {
+            $period = BankReconciliation::query()->lockForUpdate()->findOrFail($period->id);
+
+            return $this->calculateBalances($period);
+        });
+    }
+
+    private function calculateBalances(BankReconciliation $period): BankReconciliation
+    {
         if ($period->isLocked()) {
             throw ValidationException::withMessages(['period' => 'Locked reconciliation periods cannot be recalculated.']);
         }
@@ -219,6 +232,9 @@ class ReconciliationPeriodService
             ->whereIn('type', ['outstanding_check', 'deposit_in_transit', 'cash_not_deposited'])
             ->where('resolution_status', 'unresolved')
             ->whereNull('cleared_bank_ledger_entry_id')
+            ->whereNotNull('evidence_reference')
+            ->where('evidence_reference', '!=', '')
+            ->lockForUpdate()
             ->get();
 
         foreach ($items as $item) {
@@ -229,6 +245,8 @@ class ReconciliationPeriodService
                 ->whereDate('transaction_date', '<=', $end->toDateString())
                 ->where('transaction_type', $transactionType)
                 ->where('status', '!=', 'reconciled')
+                ->whereNull('matched_contribution_id')
+                ->whereDoesntHave('matchedDisbursements')
                 ->where('amount', $item->amount)
                 ->when($item->bank_ledger_entry_id, fn ($query, $entryId) => $query->where('id', '!=', $entryId))
                 ->where(function ($query) use ($item) {
@@ -236,6 +254,7 @@ class ReconciliationPeriodService
                         ->orWhere('statement_id', $item->evidence_reference);
                 })
                 ->whereDoesntHave('clearedDiscrepancy')
+                ->lockForUpdate()
                 ->first();
 
             if ($entry) {
@@ -244,18 +263,39 @@ class ReconciliationPeriodService
                     'reconciled_at' => now(),
                 ];
 
-                if ($item->system_record_type === 'contribution' && $item->system_record_id) {
-                    $contribution = Contribution::query()->find($item->system_record_id);
-                    if ($contribution
-                        && ! $contribution->ledgerEntry()->exists()
-                        && bccomp((string) $contribution->amount, (string) $entry->amount, 2) === 0) {
-                        $entryUpdates['matched_contribution_id'] = $contribution->id;
-                        $entryUpdates['matched_at'] = now();
+                $bankAccount = $entry->bank_account ?? config('bank_reconciliation.bank_accounts.0');
+                if ($item->system_record_type === 'contribution') {
+                    $contribution = Contribution::query()
+                        ->eligibleForReconciliation()
+                        ->forReconciliationBankAccount($bankAccount)
+                        ->whereKey($item->system_record_id)
+                        ->whereDate('received_at', '<=', $entry->transaction_date->toDateString())
+                        ->where('amount', $entry->amount)
+                        ->lockForUpdate()
+                        ->first();
+                    if (! $contribution || $transactionType !== 'deposit') {
+                        continue;
                     }
-                }
+                    $entryUpdates['matched_contribution_id'] = $contribution->id;
+                    $entryUpdates['matched_at'] = now();
+                } elseif ($item->system_record_type === 'cash_disbursement') {
+                    if ($transactionType !== 'withdrawal') {
+                        continue;
+                    }
 
-                if ($item->system_record_type === 'cash_disbursement' && $item->system_record_id) {
-                    $disbursement = CashDisbursement::query()->find($item->system_record_id);
+                    $disbursement = CashDisbursement::query()
+                        ->eligibleForWithdrawalMatching(
+                            throughDate: $entry->transaction_date->toDateString(),
+                            bankAccount: $bankAccount,
+                        )
+                        ->whereKey($item->system_record_id)
+                        ->where('amount', $entry->amount)
+                        ->lockForUpdate()
+                        ->first();
+                    if (! $disbursement) {
+                        continue;
+                    }
+
                     $payment = $disbursement?->payment;
                     $paymentAccountMatches = $payment
                         && ($payment->bank_account ?? config('bank_reconciliation.bank_accounts.0'))
@@ -266,18 +306,20 @@ class ReconciliationPeriodService
                         || (filled($payment?->reference_number) && filled($entry->reference_number)
                             && strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $payment->reference_number))
                                 === strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $entry->reference_number)));
-                    if ($disbursement
-                        && $payment
-                        && in_array($payment->payment_method, ['bank_transfer', 'check'], true)
-                        && $paymentAccountMatches
-                        && $paymentDateMatches
-                        && ! $disbursement->withdrawalMatch()->exists()
-                        && bccomp((string) $payment->amount, (string) $entry->amount, 2) === 0
-                        && $checkReferenceMatches) {
-                        $entry->matchedDisbursements()->syncWithoutDetaching([
-                            $disbursement->id => ['workspace_id' => $period->workspace_id],
-                        ]);
+                    if (! $payment
+                        || ! in_array($payment->payment_method, ['bank_transfer', 'check'], true)
+                        || ! $paymentAccountMatches
+                        || ! $paymentDateMatches
+                        || ! $checkReferenceMatches
+                        || $disbursement->withdrawalMatch()->exists()
+                        || bccomp((string) $payment->amount, (string) $entry->amount, 2) !== 0) {
+                        continue;
                     }
+                    $entry->matchedDisbursements()->syncWithoutDetaching([
+                        $disbursement->id => ['workspace_id' => $period->workspace_id],
+                    ]);
+                } elseif ($item->system_record_type !== null || $item->system_record_id !== null) {
+                    continue;
                 }
 
                 $entry->forceFill($entryUpdates)->save();
