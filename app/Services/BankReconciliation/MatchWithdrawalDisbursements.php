@@ -4,6 +4,7 @@ namespace App\Services\BankReconciliation;
 
 use App\Models\BankLedgerEntry;
 use App\Models\CashDisbursement;
+use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Support\Facades\DB;
@@ -33,7 +34,10 @@ class MatchWithdrawalDisbursements
                 $payment = $disbursement->payment()->lockForUpdate()->first();
                 $match = $disbursement->withdrawalMatch()->lockForUpdate()->first();
                 if ($disbursement->status !== 'approved' || $disbursement->isVoided()
-                    || ($payment && $payment->payment_method !== 'bank_transfer')
+                    || ! $payment
+                    || $payment->payment_method !== 'bank_transfer'
+                    || $payment->payment_date?->gt($withdrawal->transaction_date)
+                    || ($payment->bank_account ?? config('bank_reconciliation.bank_accounts.0')) !== ($withdrawal->bank_account ?? config('bank_reconciliation.bank_accounts.0'))
                     || ($match && (int) $match->bank_ledger_entry_id !== (int) $withdrawal->id)) {
                     $eligible = false;
                     break;
@@ -42,7 +46,7 @@ class MatchWithdrawalDisbursements
 
             if (! $eligible) {
                 throw ValidationException::withMessages([
-                    'disbursement_ids' => 'Selected requests must be approved, active, unpaid or paid by bank transfer, and not matched to another withdrawal.',
+                    'disbursement_ids' => 'Selected requests must be approved, active, have a recorded bank-transfer payment, and not be matched to another withdrawal.',
                 ]);
             }
 
@@ -75,6 +79,20 @@ class MatchWithdrawalDisbursements
             }
 
             $withdrawal->save();
+
+            if ($finalize) {
+                SecurityActivityEvent::query()->create([
+                    'actor_id' => $actor->id,
+                    'action' => 'bank_reconciliation_withdrawal_matched',
+                    'summary' => "{$actor->name} confirmed bank withdrawal #{$withdrawal->id} against ".count($ids).' fund request(s).',
+                    'metadata' => [
+                        'bank_ledger_entry_id' => $withdrawal->id,
+                        'cash_disbursement_ids' => array_values($ids),
+                        'amount' => (float) $withdrawal->amount,
+                    ],
+                    'occurred_at' => now(),
+                ]);
+            }
 
             return $withdrawal;
         });

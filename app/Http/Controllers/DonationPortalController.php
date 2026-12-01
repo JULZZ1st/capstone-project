@@ -12,11 +12,10 @@ use App\Http\Requests\Donations\UploadContributionDeedRequest;
 use App\Models\Contribution;
 use App\Models\ContributionEvidence;
 use App\Models\Donor;
-use App\Models\InventoryCategory;
-use App\Models\InventorySubcategory;
 use App\Models\SecurityActivityEvent;
 use App\Services\Contributions\LogContribution;
 use App\Services\Contributions\UploadContributionDeed;
+use App\Services\Inventory\PostContributionToInventory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -25,6 +24,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class DonationPortalController extends Controller
 {
@@ -75,10 +75,14 @@ class DonationPortalController extends Controller
                 'evidence',
             ])
             ->withCount('items')
+            ->withExists('ledgerEntry')
             ->withSum('items', 'estimated_value')
             ->search($filters['search'] ?? null)
             ->type($filters['type'] ?? null)
-            ->status($filters['status'] ?? null)
+            ->receivedBetween($filters['date_from'] ?? null, $filters['date_to'] ?? null)
+            ->donorId(isset($filters['donor_id']) ? (int) $filters['donor_id'] : null)
+            ->itemName($filters['item'] ?? null)
+            ->itemCategory($filters['category'] ?? null)
             ->latest('received_at')
             ->latest()
             ->paginate(config('donations.pagination.per_page'))
@@ -88,34 +92,25 @@ class DonationPortalController extends Controller
         return view('donations.index', [
             'contributions' => $contributions,
             'filters' => $filters,
-            'donors' => Donor::query()
+            'availableDonationTypes' => config('donations.types'),
+            'filterDonors' => Donor::query()
                 ->active()
                 ->orderBy('full_name')
-                ->get(['id', 'full_name', 'contact_number']),
-            'donorDirectory' => Donor::query()
+                ->get(['id', 'full_name']),
+            'filterCategories' => config('donations.item_main_categories'),
+        ]);
+    }
+
+    public function create(): View
+    {
+        Gate::authorize('create', Contribution::class);
+
+        return view('donations.create', [
+            'donors' => Donor::query()
+                ->active()
+                ->registered()
                 ->orderBy('full_name')
-                ->get([
-                    'id',
-                    'donor_type',
-                    'first_name',
-                    'middle_name',
-                    'last_name',
-                    'suffix',
-                    'full_name',
-                    'contact_person',
-                    'contact_number',
-                    'email',
-                    'preferred_contact_method',
-                    'tin',
-                    'address',
-                    'barangay',
-                    'barangay_area',
-                    'city_municipality',
-                    'province',
-                    'region',
-                    'notes',
-                    'status',
-                ]),
+                ->get(['id', 'full_name', 'contact_number']),
         ]);
     }
 
@@ -155,19 +150,11 @@ class DonationPortalController extends Controller
             'verifier.role',
             'certificateIssuer.role',
             'items',
+            'items.inventoryItem',
             'evidence',
         ]);
 
-        $categoryLabels = collect(config('donations.item_main_categories'))
-            ->union(InventoryCategory::query()->pluck('label', 'key'));
-        $subcategoryLabels = InventorySubcategory::query()
-            ->with('category:id,key')
-            ->get(['id', 'inventory_category_id', 'key', 'label'])
-            ->mapWithKeys(fn (InventorySubcategory $subcategory) => [
-                $subcategory->category->key.':'.$subcategory->key => $subcategory->label,
-            ]);
-
-        return view('donations.show', compact('contribution', 'categoryLabels', 'subcategoryLabels'));
+        return view('donations.show', compact('contribution'));
     }
 
     public function photo(Contribution $contribution)
@@ -207,9 +194,9 @@ class DonationPortalController extends Controller
         ]);
     }
 
-    public function update(UpdateContributionRequest $request, Contribution $contribution): RedirectResponse
+    public function update(UpdateContributionRequest $request, Contribution $contribution, PostContributionToInventory $inventoryPoster): RedirectResponse
     {
-        DB::transaction(function () use ($request, $contribution): void {
+        DB::transaction(function () use ($request, $contribution, $inventoryPoster): void {
             $contribution = Contribution::query()->lockForUpdate()->findOrFail($contribution->id);
             Gate::authorize('update', $contribution);
             $data = $request->validated();
@@ -222,6 +209,12 @@ class DonationPortalController extends Controller
             }
 
             $contribution->update($data);
+
+            // New in-kind records are posted by LogContribution. Keep direct
+            // legacy/API transitions safe and idempotent for older records.
+            if ($contribution->isInKind() && $contribution->status === 'received') {
+                $inventoryPoster->handle($contribution, $request->user());
+            }
 
             if ($contribution->isCash() && $request->user()->hasRole('admin') && $previousStatus !== $contribution->status) {
                 $this->audit($request->user(), 'cash_donation_admin_decision', $contribution, "{$request->user()->name} changed cash donation {$contribution->receipt_number} from {$previousStatus} to {$contribution->status}.");
@@ -238,6 +231,11 @@ class DonationPortalController extends Controller
         DB::transaction(function () use ($request, $contribution): void {
             $contribution = Contribution::query()->lockForUpdate()->findOrFail($contribution->id);
             Gate::authorize('verify', $contribution);
+
+            if ($errors = $contribution->verificationErrors()) {
+                throw ValidationException::withMessages($errors)
+                    ->redirectTo(route('donations.show', $contribution));
+            }
 
             $contribution->update([
                 'status' => 'verified',
@@ -281,32 +279,47 @@ class DonationPortalController extends Controller
 
     public function issueCertificate(IssueCertificateRequest $request, Contribution $contribution): RedirectResponse
     {
-        $file = $request->file('certificate_of_donation');
-        $path = Storage::disk('local')->putFile("contributions/{$contribution->id}/documents", $file);
+        $storedPath = null;
 
-        if (! is_string($path) || $path === '') {
-            throw ValidationException::withMessages([
-                'certificate_of_donation' => 'The certificate could not be stored. Please try uploading it again.',
-            ]);
+        try {
+            DB::transaction(function () use ($request, $contribution, &$storedPath): void {
+                $contribution = Contribution::query()->lockForUpdate()->findOrFail($contribution->id);
+                Gate::authorize('issueCertificate', $contribution);
+                $file = $request->file('certificate_of_donation');
+                $path = Storage::disk('local')->putFile("contributions/{$contribution->id}/documents", $file);
+
+                if (! is_string($path) || $path === '') {
+                    throw ValidationException::withMessages([
+                        'certificate_of_donation' => 'The certificate could not be stored. Please try uploading it again.',
+                    ]);
+                }
+
+                $storedPath = $path;
+                $contribution->evidence()->create([
+                    'document_type' => 'certificate_of_donation',
+                    'disk' => 'local',
+                    'path' => $path,
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                    'size' => $file->getSize(),
+                    'uploaded_by' => $request->user()->id,
+                ]);
+
+                $contribution->update([
+                    'certificate_status' => 'issued',
+                    'certificate_issued_by' => $request->user()->id,
+                    'certificate_issued_at' => now(),
+                ]);
+
+                $this->audit($request->user(), 'cash_donation_certificate_issued', $contribution, "{$request->user()->name} marked Certificate of Donation for {$contribution->receipt_number} as issued.");
+            });
+        } catch (Throwable $exception) {
+            if ($storedPath !== null) {
+                Storage::disk('local')->delete($storedPath);
+            }
+
+            throw $exception;
         }
-
-        $contribution->evidence()->create([
-            'document_type' => 'certificate_of_donation',
-            'disk' => 'local',
-            'path' => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
-            'size' => $file->getSize(),
-            'uploaded_by' => $request->user()->id,
-        ]);
-
-        $contribution->update([
-            'certificate_status' => 'issued',
-            'certificate_issued_by' => $request->user()->id,
-            'certificate_issued_at' => now(),
-        ]);
-
-        $this->audit($request->user(), 'cash_donation_certificate_issued', $contribution, "{$request->user()->name} marked Certificate of Donation for {$contribution->receipt_number} as issued.");
 
         return back()->with('success', 'Certificate of Donation marked as issued.');
     }

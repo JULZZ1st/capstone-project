@@ -19,7 +19,7 @@ class ContributionPolicy
 
     public function create(User $user): bool
     {
-        return $this->viewAny($user);
+        return $this->active($user) && $user->hasRole('staff');
     }
 
     public function update(User $user, Contribution $contribution): bool
@@ -44,7 +44,8 @@ class ContributionPolicy
             && ! $contribution->isVoided()
             && $contribution->status === 'pending'
             && $this->sameWorkspace($user, $contribution)
-            && $user->hasRole(['admin', 'staff']);
+            && $user->hasRole('admin')
+            && (int) $contribution->created_by !== (int) $user->id;
     }
 
     public function uploadDeed(User $user, Contribution $contribution): bool

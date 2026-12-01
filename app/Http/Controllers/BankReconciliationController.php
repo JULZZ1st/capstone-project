@@ -12,14 +12,17 @@ use App\Http\Requests\BankReconciliation\ResolveReconciliationDiscrepancyRequest
 use App\Http\Requests\BankReconciliation\ReconcileLedgerEntryRequest;
 use App\Http\Requests\BankReconciliation\StoreBankWithdrawalRequest;
 use App\Http\Requests\BankReconciliation\StoreWithdrawalDisbursementMatchRequest;
+use App\Http\Requests\BankReconciliation\RejectWithdrawalSuggestionRequest;
 use App\Models\BankLedgerEntry;
 use App\Models\BankReconciliation;
 use App\Models\CashDisbursement;
 use App\Models\Contribution;
 use App\Models\ReconciliationDiscrepancy;
+use App\Models\BankMatchSuggestion;
 use App\Services\BankReconciliation\ImportBankStatement;
 use App\Services\BankReconciliation\LedgerMatchFinder;
 use App\Services\BankReconciliation\MatchWithdrawalDisbursements;
+use App\Services\BankReconciliation\WithdrawalMatchSuggestionFinder;
 use App\Services\BankReconciliation\ReconcileLedgerEntry;
 use App\Services\BankReconciliation\ReconciliationPeriodService;
 use App\Services\BankReconciliation\ReconciliationPeriodGuard;
@@ -34,14 +37,40 @@ use Illuminate\View\View;
 
 class BankReconciliationController extends Controller
 {
-    public function index(LedgerMatchFinder $matchFinder): View
+    public function index(LedgerMatchFinder $matchFinder, WithdrawalMatchSuggestionFinder $withdrawalMatchFinder): View
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
 
+        if (! request()->hasAny(['period_id', 'tab'])) {
+            $reconciliationPeriods = BankReconciliation::query()
+                ->orderByDesc('period_end')
+                ->get();
+            $pendingDiscrepancyReviewCount = 0;
+
+            if (request()->user()->hasRole('admin')) {
+                $pendingDiscrepancyQuery = ReconciliationDiscrepancy::query()
+                    ->where(function ($query) {
+                        $query->whereNull('admin_review_status')
+                            ->orWhere('admin_review_status', 'pending');
+                    });
+
+                $pendingDiscrepancyReviewCount = (clone $pendingDiscrepancyQuery)->count();
+            }
+
+            return view('bank-reconciliation.index', [
+                'bankAccounts' => config('bank_reconciliation.bank_accounts', []),
+                'reconciliationPeriods' => $reconciliationPeriods,
+                'draftPeriodCount' => $reconciliationPeriods->where('status', 'draft')->count(),
+                'pendingReviewCount' => $reconciliationPeriods->where('status', 'ready_for_review')->count(),
+                'approvedPeriodCount' => $reconciliationPeriods->filter->isApproved()->count(),
+                'pendingDiscrepancyReviewCount' => $pendingDiscrepancyReviewCount,
+            ]);
+        }
+
         $selectedPeriod = request()->integer('period_id')
-            ? BankReconciliation::query()->with(['discrepancies.reporter', 'discrepancies.adminReviewer', 'discrepancies.resolver'])->findOrFail(request()->integer('period_id'))
+            ? BankReconciliation::query()->with(['discrepancies.reporter', 'discrepancies.adminReviewer', 'discrepancies.resolver', 'discrepancies.bankLedgerEntry', 'discrepancies.systemRecord'])->findOrFail(request()->integer('period_id'))
             : null;
-        $activePeriod = $selectedPeriod ?: BankReconciliation::query()->with(['discrepancies.reporter', 'discrepancies.adminReviewer', 'discrepancies.resolver'])->latest('period_end')->first();
+        $activePeriod = $selectedPeriod ?: BankReconciliation::query()->with(['discrepancies.reporter', 'discrepancies.adminReviewer', 'discrepancies.resolver', 'discrepancies.bankLedgerEntry', 'discrepancies.systemRecord'])->latest('period_end')->first();
         $confirmedPeriods = BankReconciliation::query()
             ->whereIn('status', ['locked', 'approved_locked'])
             ->whereNotNull('bank_ending_balance')
@@ -53,6 +82,9 @@ class BankReconciliationController extends Controller
         $ledgerEntries = BankLedgerEntry::query()
             ->incoming()
             ->needsReview()
+            ->when($activePeriod, fn ($query, $period) => $query
+                ->forBankAccount($period->bank_account)
+                ->whereDate('transaction_date', '<=', $period->period_end))
             ->with(['discrepancies.reporter', 'discrepancies.adminReviewer', 'discrepancies.resolver'])
             ->latest('transaction_date')
             ->limit(config('bank_reconciliation.limits.feed'))
@@ -60,19 +92,28 @@ class BankReconciliationController extends Controller
 
         $withdrawals = BankLedgerEntry::query()
             ->withdrawalsToReview()
+            ->when($activePeriod, fn ($query, $period) => $query
+                ->forBankAccount($period->bank_account)
+                ->whereDate('transaction_date', '<=', $period->period_end))
             ->with(['matchedDisbursements.requester:id,name,first_name,last_name', 'discrepancies.reporter', 'discrepancies.adminReviewer', 'discrepancies.resolver'])
             ->latest('transaction_date')
             ->limit(config('bank_reconciliation.limits.feed'))
             ->get();
 
         $eligibleDisbursements = CashDisbursement::query()
-            ->eligibleForWithdrawalMatching()
+            ->eligibleForWithdrawalMatching(
+                throughDate: $activePeriod?->period_end?->toDateString(),
+                bankAccount: $activePeriod?->bank_account,
+            )
             ->with('requester:id,name,first_name,last_name')
             ->latest('approved_at')
             ->get();
 
         $pendingReceipts = Contribution::query()
             ->eligibleForReconciliation()
+            ->when($activePeriod, fn ($query, $period) => $query
+                ->forReconciliationBankAccount($period->bank_account)
+                ->whereDate('received_at', '<=', $period->period_end))
             ->with('donor:id,full_name')
             ->latest('received_at')
             ->limit(config('bank_reconciliation.limits.pending_receipts'))
@@ -104,22 +145,44 @@ class BankReconciliationController extends Controller
         $suggestions = $ledgerEntries->mapWithKeys(
             fn (BankLedgerEntry $entry) => [$entry->id => $matchFinder->suggest($entry, $pendingReceipts)]
         );
+        $withdrawalSuggestions = $withdrawals->mapWithKeys(
+            fn (BankLedgerEntry $entry) => [$entry->id => $withdrawalMatchFinder->suggest($entry, $eligibleDisbursements)]
+        )->filter(fn ($suggestions) => $suggestions->isNotEmpty());
         $boardBankTransactions = $activePeriod
-            ? BankLedgerEntry::query()->whereDate('transaction_date', '>=', $activePeriod->period_start)->whereDate('transaction_date', '<=', $activePeriod->period_end)->with(['matchedContribution', 'matchedDisbursements'])->orderBy('transaction_date')->get()
+            ? BankLedgerEntry::query()
+                ->forBankAccount($activePeriod->bank_account)
+                ->whereDate('transaction_date', '<=', $activePeriod->period_end)
+                ->where(function ($query) use ($activePeriod) {
+                    $query->whereDate('transaction_date', '>=', $activePeriod->period_start)
+                        ->orWhere('status', '!=', 'reconciled');
+                })
+                ->with(['matchedContribution', 'matchedDisbursements'])
+                ->orderBy('transaction_date')
+                ->get()
             : collect();
-        $boardContributions = Contribution::query()->where('type', 'cash')->whereIn('payment_method', config('donations.electronic_payment_methods'))->where('status', 'verified')->whereNull('voided_at')->with(['donor:id,full_name', 'ledgerEntry'])->when($activePeriod, fn ($query) => $query->whereDate('received_at', '>=', $activePeriod->period_start)->whereDate('received_at', '<=', $activePeriod->period_end))->orderBy('received_at')->get();
+        $boardContributions = Contribution::query()->where('type', 'cash')->whereIn('payment_method', config('donations.electronic_payment_methods'))->where('status', 'verified')->whereNull('voided_at')->with(['donor:id,full_name', 'ledgerEntry'])->when($activePeriod, fn ($query, $period) => $query
+            ->forReconciliationBankAccount($period->bank_account)
+            ->whereDate('received_at', '<=', $period->period_end)
+            ->where(function ($query) use ($period) {
+                $query->whereDate('received_at', '>=', $period->period_start)
+                    ->orWhereDoesntHave('ledgerEntry');
+            }))->orderBy('received_at')->get();
         $boardDisbursements = CashDisbursement::query()
             ->approvedActive()
-            ->where(function ($query) {
-                $query->whereDoesntHave('payment')
-                    ->orWhereHas('payment', fn ($payment) => $payment->where('payment_method', 'bank_transfer'));
-            })
-            ->with(['requester:id,first_name,last_name,name', 'withdrawalMatch'])
-            ->when($activePeriod, fn ($query) => $query->whereDate('approved_at', '>=', $activePeriod->period_start)->whereDate('approved_at', '<=', $activePeriod->period_end))
+            ->whereHas('payment', fn ($payment) => $payment->where('payment_method', 'bank_transfer'))
+            ->with(['requester:id,first_name,last_name,name', 'withdrawalMatch', 'payment'])
+            ->when($activePeriod, fn ($query, $period) => $query
+                ->whereHas('payment', fn ($payment) => $payment
+                    ->forBankAccount($period->bank_account)
+                    ->whereDate('payment_date', '<=', $period->period_end))
+                ->where(function ($query) use ($period) {
+                    $query->whereHas('payment', fn ($payment) => $payment->whereDate('payment_date', '>=', $period->period_start))
+                        ->orWhereDoesntHave('withdrawalMatch');
+                }))
             ->orderBy('approved_at')
             ->get();
 
-        return view('bank-reconciliation', [
+        return view('bank-reconciliation.details', [
             'bankAccounts' => config('bank_reconciliation.bank_accounts', []),
             'latestReconciliationPeriod' => $activePeriod,
             'reconciliationPeriods' => $reconciliationPeriods,
@@ -127,6 +190,7 @@ class BankReconciliationController extends Controller
             'ledgerEntries' => $ledgerEntries,
             'pendingReceipts' => $pendingReceipts,
             'suggestions' => $suggestions,
+            'withdrawalSuggestions' => $withdrawalSuggestions,
             'unreconciledFeedCount' => BankLedgerEntry::query()->incoming()->needsReview()->count(),
             'pendingReceiptsCount' => Contribution::query()->eligibleForReconciliation()->count(),
             'withdrawals' => $withdrawals,
@@ -138,6 +202,49 @@ class BankReconciliationController extends Controller
             'boardContributions' => $boardContributions,
             'boardDisbursements' => $boardDisbursements,
         ]);
+    }
+
+    public function pendingDiscrepancies(): View
+    {
+        Gate::authorize('viewAny', BankLedgerEntry::class);
+        abort_unless(request()->user()->hasRole('admin'), 403);
+
+        $pendingDiscrepancyReviews = ReconciliationDiscrepancy::query()
+            ->where(function ($query) {
+                $query->whereNull('admin_review_status')
+                    ->orWhere('admin_review_status', 'pending');
+            })
+            ->with(['period', 'bankLedgerEntry', 'systemRecord'])
+            ->latest('id')
+            ->paginate(15);
+
+        return view('bank-reconciliation.pending-discrepancies', [
+            'pendingDiscrepancyReviews' => $pendingDiscrepancyReviews,
+            'pendingDiscrepancyReviewCount' => $pendingDiscrepancyReviews->total(),
+        ]);
+    }
+
+    public function reviewPendingDiscrepancy(ReconciliationDiscrepancy $discrepancy): View
+    {
+        Gate::authorize('viewAny', BankLedgerEntry::class);
+        abort_unless(request()->user()->hasRole('admin'), 403);
+
+        $discrepancy->load(['period', 'reporter', 'bankLedgerEntry', 'systemRecord']);
+        $period = $discrepancy->period;
+        abort_unless($period && request()->user()->can('reviewDiscrepancy', $period), 403);
+        abort_unless(! in_array($discrepancy->admin_review_status, ['accepted', 'correction_requested'], true), 404);
+
+        return view('bank-reconciliation.review-pending-discrepancy', [
+            'discrepancy' => $discrepancy,
+            'period' => $period,
+        ]);
+    }
+
+    public function details(BankReconciliation $period, LedgerMatchFinder $matchFinder, WithdrawalMatchSuggestionFinder $withdrawalMatchFinder): View
+    {
+        request()->merge(['period_id' => $period->getKey()]);
+
+        return $this->index($matchFinder, $withdrawalMatchFinder);
     }
 
     public function createPeriod(CreateReconciliationPeriodRequest $request, ReconciliationPeriodService $periods): RedirectResponse
@@ -231,7 +338,7 @@ class BankReconciliationController extends Controller
         if ($request->hasFile('supporting_evidence')) $data['evidence_path'] = $request->file('supporting_evidence')->store('bank-reconciliation/discrepancies/'.$period->id);
         unset($data['supporting_evidence'], $data['bank_ledger_entry_id'], $data['system_record_type'], $data['system_record_id']);
         $discrepancies->update($period, $discrepancy, $data, $request->user());
-        return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id])->with('success', 'Discrepancy report updated.');
+        return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id, 'section' => 'discrepancies'])->with('success', 'Discrepancy report updated and resubmitted for Admin review.');
     }
 
     public function reviewDiscrepancy(ReviewReconciliationDiscrepancyRequest $request, BankReconciliation $period, ReconciliationDiscrepancy $discrepancy, string $decision, ReconciliationDiscrepancyService $discrepancies): RedirectResponse
@@ -240,6 +347,11 @@ class BankReconciliationController extends Controller
         abort_unless((int) $period->workspace_id === (int) app(WorkspaceContext::class)->requireId(), 404);
 
         $discrepancies->review($period, $discrepancy, $decision, $request->validated('note'), $request->user());
+
+        if ($request->validated('return_to') === 'pending_discrepancies') {
+            return redirect()->route('bank-reconciliation.discrepancies.pending')
+                ->with('success', $decision === 'accepted' ? 'Discrepancy explanation accepted.' : 'Correction requested from Staff.');
+        }
 
         return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id])
             ->with('success', $decision === 'accepted' ? 'Discrepancy explanation accepted for Admin review.' : 'Correction requested from Staff for this discrepancy.');
@@ -264,6 +376,16 @@ class BankReconciliationController extends Controller
         $storage = Storage::disk('local');
         abort_unless($storage->exists($discrepancy->resolution_evidence_path), 404);
         return $storage->response($discrepancy->resolution_evidence_path);
+    }
+
+    public function discrepancyEvidence(BankReconciliation $period, ReconciliationDiscrepancy $discrepancy)
+    {
+        Gate::authorize('viewAny', BankLedgerEntry::class);
+        abort_unless((int) $discrepancy->bank_reconciliation_id === (int) $period->id && filled($discrepancy->evidence_path), 404);
+        $storage = Storage::disk(config('filesystems.default'));
+        abort_unless($storage->exists($discrepancy->evidence_path), 404);
+
+        return $storage->response($discrepancy->evidence_path);
     }
 
     public function withdrawalDetails(BankLedgerEntry $withdrawal): View
@@ -310,6 +432,7 @@ class BankReconciliationController extends Controller
         $periodGuard->assertMutableDate($data['transaction_date']);
 
         BankLedgerEntry::query()->create([
+            'bank_account' => $data['bank_account'] ?? config('bank_reconciliation.bank_accounts.0'),
             'statement_id' => $this->withdrawalStatementId($data),
             'description' => $data['description'],
             'reference_number' => $data['reference_number'],
@@ -332,6 +455,25 @@ class BankReconciliationController extends Controller
         return redirect()
             ->route('bank-reconciliation.index', ['tab' => 'outgoing'])
             ->with('success', 'Withdrawal match selection updated.');
+    }
+
+    public function rejectWithdrawalSuggestion(RejectWithdrawalSuggestionRequest $request, BankLedgerEntry $withdrawal): RedirectResponse
+    {
+        $id = (int) $request->validated('cash_disbursement_id');
+        BankMatchSuggestion::query()->updateOrCreate(
+            ['bank_ledger_entry_id' => $withdrawal->id, 'cash_disbursement_id' => $id],
+            ['status' => 'rejected', 'score' => 0, 'match_reasons' => [], 'reviewed_by' => $request->user()->id, 'reviewed_at' => now()],
+        );
+
+        \App\Models\SecurityActivityEvent::query()->create([
+            'actor_id' => $request->user()->id,
+            'action' => 'bank_reconciliation_suggestion_rejected',
+            'summary' => "{$request->user()->name} rejected a suggested fund-request match for bank ledger entry #{$withdrawal->id}.",
+            'metadata' => ['bank_ledger_entry_id' => $withdrawal->id, 'cash_disbursement_id' => $id],
+            'occurred_at' => now(),
+        ]);
+
+        return back()->with('success', 'Suggestion rejected. The bank transaction remains unreconciled.');
     }
 
     public function finalizeWithdrawal(StoreWithdrawalDisbursementMatchRequest $request, BankLedgerEntry $withdrawal, MatchWithdrawalDisbursements $matcher): RedirectResponse

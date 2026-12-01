@@ -22,6 +22,7 @@ use App\Services\Disbursements\RecordDisbursementPayment;
 use App\Services\Disbursements\VoidContribution;
 use App\Services\Disbursements\VoidDisbursement;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -30,6 +31,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Schoolees\Psgc\Models\Province;
+use Throwable;
 
 class DisbursementController extends Controller
 {
@@ -45,7 +47,7 @@ class DisbursementController extends Controller
 
         $disbursements->getCollection()->each(fn (CashDisbursement $disbursement) => $this->attachAuditHistory($disbursement));
 
-        return view('disbursements.index', [
+        return view('disbursements.list', [
             'disbursements' => $disbursements,
             'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
             'fundRequestLocationDefaults' => [
@@ -62,6 +64,20 @@ class DisbursementController extends Controller
         return redirect()->route('disbursements.index')->with('success', 'Fund request submitted.');
     }
 
+    public function create(): View
+    {
+        Gate::authorize('create', CashDisbursement::class);
+
+        return view('disbursements.create', [
+            'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
+            'fundRequestLocationDefaults' => [
+                'province' => old('province', config('disbursements.barangay.province') ?: 'Cebu'),
+                'city_municipality' => old('city_municipality', config('disbursements.barangay.city_municipality')),
+                'barangay' => old('barangay', config('disbursements.barangay.location_barangay')),
+            ],
+        ]);
+    }
+
     public function update(UpdateDisbursementRequest $request, CashDisbursement $disbursement, UpdateDisbursement $updater): RedirectResponse
     {
         $updater->handle($disbursement, $request->validated());
@@ -74,7 +90,8 @@ class DisbursementController extends Controller
             ['dv_number' => $disbursement->dv_number]
         );
 
-        return back()->with('success', 'Fund request updated.');
+        return redirect()->route('disbursements.show', $disbursement)
+            ->with('success', 'Fund request updated.');
     }
 
     public function show(CashDisbursement $disbursement): View
@@ -84,7 +101,7 @@ class DisbursementController extends Controller
         $disbursement->load(['requester', 'approver', 'voider', 'treasurerCertifier', 'latestVoucher.uploader', 'latestVoucher.reviewer', 'payment.releaser']);
         $this->attachAuditHistory($disbursement);
 
-        return view('disbursements.show-modal', [
+        return view('disbursements.show', [
             'disbursement' => $disbursement,
             'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
         ]);
@@ -115,40 +132,55 @@ class DisbursementController extends Controller
 
     public function uploadSignedVoucher(UploadSignedVoucherRequest $request, CashDisbursement $disbursement): RedirectResponse
     {
-        $file = $request->file('signed_voucher');
-        $path = Storage::disk('local')->putFile("disbursements/{$disbursement->id}/signed-vouchers", $file);
+        $storedPath = null;
 
-        if (! is_string($path) || $path === '') {
-            throw ValidationException::withMessages([
-                'signed_voucher' => 'The signed voucher could not be stored. Please try uploading it again.',
-            ]);
+        try {
+            DB::transaction(function () use ($request, $disbursement, &$storedPath): void {
+                $disbursement = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
+                Gate::authorize('uploadSignedVoucher', $disbursement);
+                $file = $request->file('signed_voucher');
+                $path = Storage::disk('local')->putFile("disbursements/{$disbursement->id}/signed-vouchers", $file);
+
+                if (! is_string($path) || $path === '') {
+                    throw ValidationException::withMessages([
+                        'signed_voucher' => 'The signed voucher could not be stored. Please try uploading it again.',
+                    ]);
+                }
+
+                $storedPath = $path;
+                $document = $disbursement->vouchers()->create([
+                    'document_type' => 'signed_voucher',
+                    'review_status' => 'pending_review',
+                    'disk' => 'local',
+                    'path' => $path,
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                    'size' => $file->getSize(),
+                    'uploaded_by' => $request->user()->id,
+                ]);
+
+                $disbursement->forceFill([
+                    'signed_voucher_status' => 'pending_review',
+                    'signed_voucher_request_reason' => null,
+                    'signed_voucher_requested_by' => null,
+                    'signed_voucher_requested_at' => null,
+                ])->save();
+
+                $this->audit(
+                    $request->user(),
+                    'disbursement_signed_voucher_uploaded',
+                    $disbursement,
+                    "{$request->user()->name} uploaded signed voucher for fund request #{$disbursement->id}.",
+                    ['voucher_id' => $document->id, 'original_name' => $document->original_name, 'mime_type' => $document->mime_type]
+                );
+            });
+        } catch (Throwable $exception) {
+            if ($storedPath !== null) {
+                Storage::disk('local')->delete($storedPath);
+            }
+
+            throw $exception;
         }
-
-        $document = $disbursement->vouchers()->create([
-            'document_type' => 'signed_voucher',
-            'review_status' => 'pending_review',
-            'disk' => 'local',
-            'path' => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
-            'size' => $file->getSize(),
-            'uploaded_by' => $request->user()->id,
-        ]);
-
-        $disbursement->forceFill([
-            'signed_voucher_status' => 'pending_review',
-            'signed_voucher_request_reason' => null,
-            'signed_voucher_requested_by' => null,
-            'signed_voucher_requested_at' => null,
-        ])->save();
-
-        $this->audit(
-            $request->user(),
-            'disbursement_signed_voucher_uploaded',
-            $disbursement,
-            "{$request->user()->name} uploaded signed voucher for fund request #{$disbursement->id}.",
-            ['voucher_id' => $document->id, 'original_name' => $document->original_name, 'mime_type' => $document->mime_type]
-        );
 
         return back()->with('success', 'Signed voucher uploaded and submitted for Admin review.');
     }

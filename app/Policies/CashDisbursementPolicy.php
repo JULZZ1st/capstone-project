@@ -14,7 +14,11 @@ class CashDisbursementPolicy
 
     public function create(User $user): bool
     {
-        return $this->viewAny($user) && ($user->hasRole('admin') || $user->hasSecurityPermission('submit_fund_requests'));
+        return $this->viewAny($user) && (
+            $user->hasRole('admin')
+            || $user->hasSecurityPermission('submit_fund_requests')
+            || ($user->hasRole('staff') && ! $user->securityPermissions()->exists())
+        );
     }
 
     public function update(User $user, CashDisbursement $disbursement): bool
@@ -33,6 +37,7 @@ class CashDisbursementPolicy
     public function uploadSignedVoucher(User $user, CashDisbursement $disbursement): bool
     {
         return $this->sameWorkspace($user, $disbursement)
+            && ! $disbursement->isVoided()
             && $user->hasRole('staff')
             && (int) $disbursement->requested_by === (int) $user->id
             && in_array($disbursement->status, ['pending', 'approved'], true);

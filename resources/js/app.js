@@ -1,11 +1,5 @@
 import './bootstrap';
 
-if (document.querySelector('[data-chart]')) {
-    import('./charts').then(({ initCharts }) => initCharts()).catch((error) => {
-        console.error('Unable to load charts.', error);
-    });
-}
-
 const donorSearchTimers = new WeakMap();
 const donorSearchRequests = new WeakMap();
 const donationFilterTimers = new WeakMap();
@@ -479,6 +473,9 @@ document.addEventListener('click', (event) => {
 });
 
 const loadDocumentPreview = async (dialog, trigger) => {
+    dialog.__previewController?.abort();
+    const controller = new AbortController();
+    dialog.__previewController = controller;
     const loading = dialog.querySelector('[data-preview-loading]');
     const pdf = dialog.querySelector('[data-preview-pdf]');
     const image = dialog.querySelector('[data-preview-image]');
@@ -500,9 +497,10 @@ const loadDocumentPreview = async (dialog, trigger) => {
             throw new Error('This document type is not supported for preview.');
         }
 
-        const response = await fetch(trigger.dataset.previewUrl, { headers: { Accept: mime } });
+        const response = await fetch(trigger.dataset.previewUrl, { headers: { Accept: mime }, signal: controller.signal });
         if (! response.ok) throw new Error('The document could not be opened. It may be missing or no longer available.');
         const blob = await response.blob();
+        if (controller.signal.aborted || ! dialog.open) return;
         if (! blob.type.startsWith('application/pdf') && ! blob.type.startsWith('image/')) {
             throw new Error('The uploaded file is not a supported PDF or image.');
         }
@@ -520,6 +518,7 @@ const loadDocumentPreview = async (dialog, trigger) => {
             image.classList.remove('hidden');
         }
     } catch (previewError) {
+        if (controller.signal.aborted) return;
         loading.classList.add('hidden');
         error.textContent = previewError.message || 'Unable to preview this document.';
         error.classList.remove('hidden');
@@ -529,6 +528,8 @@ const loadDocumentPreview = async (dialog, trigger) => {
 
 document.querySelectorAll('[data-document-preview-dialog]').forEach((dialog) => {
     dialog.addEventListener('close', () => {
+        dialog.__previewController?.abort();
+        dialog.__previewController = null;
         const returnScrollPositions = dialog.__returnScrollPositions;
         const returnFocus = dialog.__returnFocus;
         dialog.__returnFocus = null;
@@ -557,11 +558,24 @@ document.addEventListener('close', (event) => {
     if (returnFocus instanceof HTMLElement && document.contains(returnFocus)) {
         window.setTimeout(() => returnFocus.focus(), 0);
     }
+}, true);
+
+// Server validation may mark a dialog open. Restore it to the modal top layer.
+document.querySelectorAll('dialog[open], dialog[data-reopen="true"]').forEach((dialog) => {
+    if (dialog.open) dialog.close();
+    dialog.showModal();
 });
+
+document.querySelector('[data-validation-summary]')?.focus();
 
 document.addEventListener('cancel', (event) => {
     if (event.target instanceof HTMLDialogElement) {
-        event.target.close();
+        if (event.target.dataset.dialogReturnUrl) {
+            event.preventDefault();
+            window.location.assign(event.target.dataset.dialogReturnUrl);
+        } else {
+            event.target.close();
+        }
     }
 }, true);
 
@@ -1032,6 +1046,7 @@ const initializeEvidenceUploader = (uploader) => {
 };
 
 const updateReferenceRequirement = (form) => {
+    const isCash = form.querySelector('[data-contribution-type]')?.value === 'cash';
     const method = form.querySelector('[data-payment-method]')?.value;
     const reference = form.querySelector('[data-reference-number]');
     const referenceField = form.querySelector('[data-reference-field]');
@@ -1041,7 +1056,7 @@ const updateReferenceRequirement = (form) => {
 
     form.querySelectorAll('[data-payment-method-field]').forEach((field) => {
         const methods = (field.dataset.paymentMethodField || '').split(',').map((value) => value.trim());
-        const active = methods.includes(method);
+        const active = isCash && methods.includes(method);
         const input = field.querySelector('input, select, textarea');
 
         field.hidden = ! active;
@@ -1049,18 +1064,18 @@ const updateReferenceRequirement = (form) => {
             input.disabled = ! active;
             input.required = active && ['check_number', 'bank_name', 'registered_bank_account'].includes(input.name);
 
-            if (! active) input.value = '';
+            if (! active && isCash) input.value = '';
         }
     });
 
     if (methodName && methodNameField) {
-        const isOther = method === 'other';
+        const isOther = isCash && method === 'other';
 
         methodNameField.hidden = ! isOther;
         methodName.disabled = ! isOther;
         methodName.required = isOther;
 
-        if (! isOther) {
+        if (! isOther && isCash) {
             methodName.value = '';
         }
     }
@@ -1069,19 +1084,19 @@ const updateReferenceRequirement = (form) => {
         const bankProofSection = form.querySelector('[data-bank-proof-section]');
         const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
 
-        if (bankProofSection) bankProofSection.hidden = method !== 'bank_transfer';
-        if (bankProofInput) bankProofInput.disabled = method !== 'bank_transfer';
+        if (bankProofSection) bankProofSection.hidden = ! isCash || method !== 'bank_transfer';
+        if (bankProofInput) bankProofInput.disabled = ! isCash || method !== 'bank_transfer';
         return;
     }
 
-    const isBankTransfer = method === 'bank_transfer';
+    const isBankTransfer = isCash && method === 'bank_transfer';
     referenceField.hidden = ! isBankTransfer;
     reference.disabled = ! isBankTransfer;
     reference.required = isBankTransfer;
     referenceLabel.textContent = 'Bank Reference Number';
     reference.placeholder = 'Enter bank reference number';
 
-    if (! isBankTransfer) reference.value = '';
+    if (! isBankTransfer && isCash) reference.value = '';
 
     const bankProofSection = form.querySelector('[data-bank-proof-section]');
     const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
@@ -1090,17 +1105,18 @@ const updateReferenceRequirement = (form) => {
 };
 
 const updateCashPurposeFields = (form) => {
+    const isCash = form.querySelector('[data-contribution-type]')?.value === 'cash';
     const purpose = form.querySelector('[data-donation-purpose]')?.value;
     const purposeField = form.querySelector('[data-purpose-name-field]');
     const purposeName = purposeField?.querySelector('[name="purpose_name"]');
-    const requested = form.querySelector('[name="certificate_requested"]:checked')?.value === '1';
+    const requested = isCash && form.querySelector('[name="certificate_requested"]:checked')?.value === '1';
     const tinField = form.querySelector('[data-certificate-tin-field]');
     const tin = tinField?.querySelector('[name="donor_tin"]');
 
     if (purposeField && purposeName) {
-        purposeField.hidden = purpose !== 'specific';
-        purposeName.disabled = purpose !== 'specific';
-        purposeName.required = purpose === 'specific';
+        purposeField.hidden = ! isCash || purpose !== 'specific';
+        purposeName.disabled = ! isCash || purpose !== 'specific';
+        purposeName.required = isCash && purpose === 'specific';
         if (purpose !== 'specific') purposeName.value = '';
     }
 
@@ -1114,19 +1130,20 @@ const updateCashPurposeFields = (form) => {
 const updateCashDocumentRequirements = (form) => {
     const cashSection = form?.querySelector('[data-cash-fields]');
     if (! cashSection) return;
+    const isCash = form.querySelector('[data-contribution-type]')?.value === 'cash';
 
     const amount = Number.parseFloat(cashSection.querySelector('[name="amount"]')?.value || '0');
     const deedExceptionSection = cashSection.querySelector('[data-deed-exception-section]');
     const deedDeclined = cashSection.querySelector('[name="deed_declined"]')?.checked === true;
     const deedExceptionReasonField = cashSection.querySelector('[data-deed-exception-reason]');
     const deedExceptionReason = cashSection.querySelector('[name="deed_decline_reason"]');
-    const deedRequired = amount >= 5000 && ! deedDeclined;
+    const deedRequired = isCash && amount >= 5000 && ! deedDeclined;
 
     if (deedExceptionSection) deedExceptionSection.hidden = amount < 5000;
     if (deedExceptionReasonField) deedExceptionReasonField.hidden = ! deedDeclined || amount < 5000;
     if (deedExceptionReason) {
-        deedExceptionReason.disabled = amount < 5000 || ! deedDeclined;
-        deedExceptionReason.required = amount >= 5000 && deedDeclined;
+        deedExceptionReason.disabled = ! isCash || amount < 5000 || ! deedDeclined;
+        deedExceptionReason.required = isCash && amount >= 5000 && deedDeclined;
         if (amount < 5000 || ! deedDeclined) deedExceptionReason.value = '';
     }
 
@@ -1646,6 +1663,8 @@ document.addEventListener('click', (event) => {
     updateContributionTabs(form);
     updateContributionSections(form);
     updateReferenceRequirement(form);
+    updateCashPurposeFields(form);
+    updateCashDocumentRequirements(form);
 });
 
 document.addEventListener('click', (event) => {
@@ -1845,9 +1864,14 @@ const refreshContributionDonorOptions = (donor) => {
             select.add(new Option(donor.label, donor.id));
         }
 
+        select.disabled = false;
         select.value = String(donor.id);
         select.dispatchEvent(new Event('change', { bubbles: true }));
         refreshCustomSelect(select);
+    });
+
+    document.querySelectorAll('[data-contribution-submit]').forEach((submit) => {
+        submit.disabled = false;
     });
 };
 
@@ -1975,3 +1999,117 @@ if (sidebar && sidebarToggle && !sidebar.dataset.sidebarControllerInitialized) {
     // State is now hydrated; allow the existing toggle transitions for explicit user actions.
     document.documentElement.classList.remove('sidebar-preload');
 }
+
+{
+    const FOCUS_KEY = 'inventory-search-focus';
+    const searchField = document.querySelector('[data-inventory-autosearch]');
+
+    const storedPosition = sessionStorage.getItem(FOCUS_KEY);
+    if (searchField instanceof HTMLInputElement && storedPosition !== null) {
+        sessionStorage.removeItem(FOCUS_KEY);
+        const position = Math.min(Number(storedPosition) || searchField.value.length, searchField.value.length);
+        searchField.focus();
+        searchField.setSelectionRange(position, position);
+    }
+
+    let searchDebounce = null;
+
+    document.addEventListener('input', (event) => {
+        const field = event.target.closest('[data-inventory-autosearch]');
+        if (!(field instanceof HTMLInputElement)) return;
+
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => {
+            sessionStorage.setItem(FOCUS_KEY, String(field.selectionStart ?? field.value.length));
+            field.form?.requestSubmit();
+        }, 450);
+    });
+
+    document.addEventListener('change', (event) => {
+        const field = event.target.closest('[data-inventory-autosubmit]');
+        if (field) field.form?.requestSubmit();
+    });
+}
+
+document.querySelectorAll('[data-inventory-reference-tabs]').forEach((tabs) => {
+    const buttons = Array.from(tabs.querySelectorAll('[data-reference-tab]'));
+    const panels = Array.from(tabs.querySelectorAll('[data-reference-panel]'));
+    const storageKey = 'inventory-reference-tab';
+
+    const selectTab = (name, focus = false) => {
+        if (! buttons.some((button) => button.dataset.referenceTab === name)) name = 'categories';
+
+        buttons.forEach((button) => {
+            const active = button.dataset.referenceTab === name;
+            button.setAttribute('aria-selected', String(active));
+            button.classList.toggle('border-blue-600', active);
+            button.classList.toggle('text-blue-700', active);
+            button.classList.toggle('border-transparent', ! active);
+            button.classList.toggle('text-slate-500', ! active);
+            if (active && focus) button.focus();
+        });
+        panels.forEach((panel) => { panel.hidden = panel.dataset.referencePanel !== name; });
+        try { sessionStorage.setItem(storageKey, name); } catch {}
+    };
+
+    buttons.forEach((button, index) => {
+        button.addEventListener('click', () => selectTab(button.dataset.referenceTab));
+        button.addEventListener('keydown', (event) => {
+            if (! ['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            const offset = event.key === 'ArrowRight' ? 1 : -1;
+            selectTab(buttons[(index + offset + buttons.length) % buttons.length].dataset.referenceTab, true);
+        });
+    });
+
+    let initial = 'categories';
+    try { initial = sessionStorage.getItem(storageKey) || initial; } catch {}
+    selectTab(initial);
+});
+
+{
+    const search = document.querySelector('[data-staff-account-search]');
+    let timer = null;
+    search?.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => search.form?.requestSubmit(), 350);
+    });
+
+    document.querySelectorAll('[data-staff-account-filter]').forEach((filter) => {
+        filter.addEventListener('change', () => filter.form?.requestSubmit());
+    });
+}
+
+document.querySelectorAll('[data-account-actions]').forEach((menu) => {
+    menu.addEventListener('toggle', () => {
+        const panel = menu.querySelector(':scope > div');
+        const trigger = menu.querySelector('summary');
+        if (! panel || ! trigger || ! menu.open) {
+            panel?.removeAttribute('style');
+            return;
+        }
+
+        const triggerRect = trigger.getBoundingClientRect();
+        const panelHeight = panel.offsetHeight;
+        const top = triggerRect.bottom + 4 + panelHeight > window.innerHeight
+            ? Math.max(8, triggerRect.top - panelHeight - 4)
+            : triggerRect.bottom + 4;
+        panel.style.position = 'fixed';
+        panel.style.top = `${top}px`;
+        panel.style.right = `${Math.max(8, window.innerWidth - triggerRect.right)}px`;
+        panel.style.marginTop = '0';
+    });
+});
+document.addEventListener('change', (event) => {
+    const control = event.target.closest('[data-report-autosubmit]');
+    if (control) control.form?.requestSubmit();
+});
+
+let reportSearchTimer;
+document.addEventListener('input', (event) => {
+    const search = event.target.closest('[data-report-search]');
+    if (! search) return;
+
+    window.clearTimeout(reportSearchTimer);
+    reportSearchTimer = window.setTimeout(() => search.form?.requestSubmit(), 350);
+});
