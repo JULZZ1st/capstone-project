@@ -382,24 +382,32 @@ if (successToast) {
 const appConfirmDialog = document.getElementById('app-confirm-dialog');
 let pendingConfirmAction = null;
 
-const openAppConfirm = (message, action, title = 'Please confirm') => {
+const openAppConfirm = (message, action, title = 'Please confirm', okLabel = 'OK') => {
     if (!(appConfirmDialog instanceof HTMLDialogElement)) return;
     pendingConfirmAction = action;
     appConfirmDialog.querySelector('#app-confirm-title').textContent = title;
     appConfirmDialog.querySelector('[data-confirm-message]').textContent = message || 'Are you sure you want to continue?';
+    appConfirmDialog.querySelector('[data-confirm-ok]').textContent = okLabel;
     appConfirmDialog.showModal();
 };
 
 document.addEventListener('click', (event) => {
-    const target = event.target.closest('[onclick*="confirm"]');
-    if (!target || !target.getAttribute('onclick')) return;
+    const target = event.target.closest('[data-confirm-title], [data-confirm-message], [onclick*="confirm"]');
+    if (!target) return;
 
-    const match = target.getAttribute('onclick').match(/confirm\(['"]([^'"]+)['"]\)/);
-    if (!match) return;
+    const inlineConfirm = target.getAttribute('onclick') || '';
+    const match = inlineConfirm.match(/confirm\(['"]([^'"]+)['"]\)/);
+    const message = target.dataset.confirmMessage || match?.[1];
+    if (!message) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
-    openAppConfirm(match[1], { type: 'link', element: target });
+    openAppConfirm(
+        message,
+        { type: 'link', element: target },
+        target.dataset.confirmTitle || 'Please confirm',
+        target.dataset.confirmOkLabel || 'OK',
+    );
 }, true);
 
 document.addEventListener('submit', (event) => {
@@ -434,6 +442,9 @@ appConfirmDialog?.addEventListener('click', (event) => {
 
         if (action.type === 'link') {
             action.element.removeAttribute('onclick');
+            action.element.removeAttribute('data-confirm-message');
+            action.element.removeAttribute('data-confirm-title');
+            action.element.removeAttribute('data-confirm-ok-label');
             action.element.click();
         } else {
             action.element.__confirmBypass = true;

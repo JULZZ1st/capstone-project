@@ -35,26 +35,26 @@
                         <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $workflowProgress['outcome'] === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800' }}">{{ ucfirst($workflowProgress['outcome']) }}</span>
                     @endif
                 </div>
-                <ol class="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Fund request workflow steps">
+                <ol class="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-5" aria-label="Fund request workflow steps">
                     @foreach ($workflowProgress['steps'] as $index => $step)
                         @php($isCurrent = $workflowProgress['outcome'] === null && ! $step['done'] && $index === $workflowProgress['current_index'])
                         @php($isCompleted = $step['done'] && ! ($workflowProgress['outcome'] === 'rejected' && $step['key'] === 'approved'))
                         @php($stepClasses = $isCompleted ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : ($isCurrent ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-500'))
-                        <li class="min-w-[10.5rem] flex-1 rounded-md border px-3 py-2 {{ $stepClasses }}" data-progress-step="{{ $step['key'] }}" data-progress-state="{{ $isCompleted ? 'completed' : ($isCurrent ? 'current' : 'upcoming') }}">
-                            <div class="flex items-start gap-2">
-                                <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full {{ $isCompleted ? 'bg-emerald-600 text-white' : ($isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500') }}" aria-hidden="true">
+                        <li class="min-w-0 rounded-md border px-2 py-1.5 {{ $stepClasses }}" data-progress-step="{{ $step['key'] }}" data-progress-state="{{ $isCompleted ? 'completed' : ($isCurrent ? 'current' : 'upcoming') }}">
+                            <div class="flex min-w-0 items-start gap-1.5">
+                                <span class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full {{ $isCompleted ? 'bg-emerald-600 text-white' : ($isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500') }}" aria-hidden="true">
                                     @if ($isCompleted)
-                                        <svg viewBox="0 0 20 20" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 10 3 3 7-7" /></svg>
+                                        <svg viewBox="0 0 20 20" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 10 3 3 7-7" /></svg>
                                     @else
-                                        <span class="text-[10px] font-bold">{{ $index + 1 }}</span>
+                                        <span class="text-[9px] font-bold">{{ $index + 1 }}</span>
                                     @endif
                                 </span>
-                                <span class="text-xs font-semibold leading-4">{{ $step['label'] }}</span>
+                                <span class="min-w-0 break-words text-[11px] font-semibold leading-4">{{ $step['label'] }}</span>
                             </div>
                             @if ($step['at'])
-                                <time class="mt-1 block pl-7 text-[10px] opacity-75" datetime="{{ $step['at']->toIso8601String() }}">{{ $step['at']->format('M d, Y h:i A') }}</time>
+                                <time class="mt-1 block pl-[1.375rem] text-[9px] leading-3 opacity-75" datetime="{{ $step['at']->toIso8601String() }}">{{ $step['at']->format('M d, Y h:i A') }}</time>
                             @elseif ($isCurrent)
-                                <span class="mt-1 block pl-7 text-[10px] font-medium">Action needed</span>
+                                <span class="mt-1 block pl-[1.375rem] text-[9px] font-medium leading-3">Action needed</span>
                             @endif
                         </li>
                     @endforeach
@@ -74,7 +74,7 @@
                         <p class="text-sm font-semibold text-blue-950">Annex 12 Disbursement Voucher</p>
                         <p class="mt-1 text-xs text-blue-800">Staff generates and prints the Annex 12 voucher. Admin reviews the request after the DV is generated.</p>
                     </div>
-                    <a href="{{ route('disbursements.voucher', $disbursement) }}" onclick="return confirm('Do you want to download this voucher?');" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">{{ filled($disbursement->dv_number) ? 'Print Annex 12 DV' : 'Generate and Print Annex 12 DV' }}</a>
+                    <a href="{{ route('disbursements.voucher', $disbursement) }}" data-confirm-message="Are you sure you want to generate and download the Annex 12 Disbursement Voucher?" data-confirm-title="Generate Disbursement Voucher?" data-confirm-ok-label="Confirm &amp; Download" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">{{ filled($disbursement->dv_number) ? 'Print Annex 12 DV' : 'Generate and Print Annex 12 DV' }}</a>
                 </div>
             @endcanany
 
