@@ -1,5 +1,7 @@
 # Capstone Adviser Review — Barangay Donation Management System
 
+> Historical review from September 2026. Its feature statuses, test counts, registration notes, and donation-to-inventory flow are not current. Use `PROJECT_REQUIREMENTS.md`, reviewed on 2026-11-17, for the current functional scope and limitations.
+
 **Prepared:** 2026-09-10
 **Method:** Written from direct inspection of the current codebase (routes, controllers, policies, models, migrations, views, tests) — **not** from trusting `PROJECT_REQUIREMENTS.md` / `TEAM_TASK_ASSIGNMENT.md` status columns at face value. Those two documents are cross-referenced throughout and several of their "Planned"/"outstanding" markings are now out of date relative to the code. Treat *this* document as the current source of truth for the adviser meeting, and update the older docs afterward.
 

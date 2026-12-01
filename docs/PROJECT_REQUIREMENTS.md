@@ -2,8 +2,8 @@
 ## Functional Requirements Specification
 
 **Document Type:** Official Requirements Checklist & Defense Reference
-**Status:** Living document — update the *Current Status* column as features are built or revised
-**Last Reviewed Against Codebase:** 2026-09-19
+**Status:** Living document. Update the *Current Status* column as features are built or revised.
+**Last Reviewed Against Codebase:** 2026-11-17
 
 ---
 
@@ -11,13 +11,13 @@
 
 | Field | Meaning |
 |---|---|
-| **User Role** | Which side of the system owns the requirement — `Administrator` or `Staff` |
+| **User Role** | Which side of the system owns the requirement: `Administrator` or `Staff` |
 | **Priority** | `Critical` (system cannot ship without it), `High` (core to daily operations), `Medium` (valuable but not blocking) |
 | **Current Status** | ✅ Implemented · 🟡 Partially Implemented · ⏳ Planned |
 | **Related Module(s)** | The functional area(s)/codebase module(s) the requirement belongs to |
 | **Notes** | Clarifications, scope caveats, or known limitations |
 
-> **Role mapping note:** the current codebase implements two account roles — `admin` and `staff` — enforced via the `role:admin,staff` route middleware and model policies. **Administrator** corresponds to `admin`; **Staff** combines the former Secretary and Treasurer permissions. Update this note if role names change.
+> **Role mapping note:** the current codebase implements two account roles, `admin` and `staff`, enforced via the `role:admin,staff` route middleware and model policies. **Administrator** corresponds to `admin`; **Staff** combines the former Secretary and Treasurer permissions. Update this note if role names change.
 
 > **Status accuracy:** statuses below were assessed by reviewing the current `routes/web.php`, controllers, services, models, migrations, and views. Re-verify before the defense if the codebase has changed since the review date above.
 
@@ -31,8 +31,8 @@
 |---|---|---|---|---|---|---|
 | Log In | Authenticate with email and password to access the system. | Administrator | Critical | ✅ Implemented | Authentication (`AuthenticatedSessionController`) | Shared login flow for all roles; redirects by role after success. |
 | Log Out | Terminate the active session securely. | Administrator | Critical | ✅ Implemented | Authentication (`AuthenticatedSessionController`) | Single shared logout route (`POST /logout`) for all authenticated roles. |
-| Manage Staff Accounts | Create, view, edit, and deactivate Staff accounts, and manage per-user security settings. | Administrator | High | 🟡 Partially Implemented | System Security (`SystemSecurityController`, `SystemSecurityDashboardQuery`) | Admin can currently **view** personnel and **toggle two-factor enforcement** per user. Account creation, editing, and deactivation from an admin UI were not found (only self-service `/register`). |
-| Audit System Logs | View a searchable, filterable log of security-relevant actions across the system (logins, permission changes, etc.). | Administrator | High | ✅ Implemented | System Security (`SecurityActivityEvent`) | Includes action-type filter and free-text search, with actor/user attribution and IP address capture. |
+| Manage Staff Accounts | Create, view, edit, and deactivate Staff accounts. | Administrator | High | ✅ Implemented | System Security (`StaffAccountController`, staff account services) | Admins manage Staff accounts within the active workspace. They cannot create or modify another Admin through this workflow. New staff must change their temporary password. Public registration is disabled. |
+| Audit System Logs | View a searchable, filterable log of recorded business and account-management actions. | Administrator | High | ✅ Implemented | System Security (`SecurityActivityEvent`) | Includes action-type filter, search, actor attribution, and timestamps. Login/logout events are not currently recorded. Stored two-factor status is not an OTP login challenge. |
 
 ### 2. Master Data & Cash Bookkeeping Management
 
@@ -49,8 +49,8 @@
 | Feature Name | Description | User Role | Priority | Current Status | Related Module(s) | Notes |
 |---|---|---|---|---|---|---|
 | Access Main Dashboard | View a summary dashboard of key donation, inventory, and cash metrics. | Administrator | High | ✅ Implemented | Dashboard (`DashboardController`) | Includes stat summaries, activity list, and panel components. |
-| Generate Financial Reports | Produce structured financial reports (currently: Financial Ledgers) filterable by year/month. | Administrator | Critical | ✅ Implemented | Report Generator (`ReportController`, `FinancialLedgerReportBuilder`) | Financial Ledgers report is live. Additional report types (e.g., inventory valuation, donor giving summaries) are not yet built. |
-| Export PDF Files | Export any generated report as a downloadable PDF document. | Administrator | Medium | ⏳ Planned | Report Generator | Only **CSV** export exists today (`reports.financial-ledgers.csv`). No PDF rendering library (e.g., dompdf) is present in `composer.json`. |
+| Generate Financial Reports | Produce financial ledger, inventory, audit, donor giving, in-kind movement, and reconciliation reports. | Administrator | Critical | ✅ Implemented | Report Generator (`ReportController`, report builders) | Date and period filters depend on the report. Approved requests and actual payments are distinct; explain the metric shown instead of describing every approved amount as a completed payment. |
+| Export PDF Files | Export supported reports as downloadable PDF documents. | Administrator | Medium | ✅ Implemented | Report Generator, `barryvdh/laravel-dompdf` | Financial ledger, inventory, audit, philanthropy roster, in-kind audit, and reconciliation PDF routes are implemented. CSV exports are available for the ledger, inventory, audit, in-kind audit, and reconciliation. |
 
 ---
 
@@ -86,7 +86,7 @@
 |---|---|---|---|---|---|---|
 | View Cash Ledger Logs | View recorded cash transactions and financial ledger entries (read-only). | Staff | Medium | ✅ Implemented | Report Generator / Bank Reconciliation | Available through the Financial Ledgers report view and bank ledger entry listings. |
 | View Inventory Logs | View the history of stock movements for an inventory item. | Staff | Medium | ✅ Implemented | Inventory Management (`InventoryStockMovement`) | Displayed on the inventory item detail page. |
-| Download PDF Reports | Download any viewable report as a PDF file. | Staff | Medium | ⏳ Planned | Report Generator | Depends on the same PDF export capability listed under Administrator → Export PDF Files. |
+| Download PDF Reports | Download supported reports as PDF files. | Staff | Medium | ✅ Implemented | Report Generator | Staff can download the same supported operational report PDFs within their active workspace. System Security and category management remain Admin-only. |
 
 ---
 
@@ -96,7 +96,7 @@
 |---|---|---|---|---|
 | A1 | Log In | Administrator | Critical | ✅ |
 | A2 | Log Out | Administrator | Critical | ✅ |
-| A3 | Manage Staff Accounts | Administrator | High | 🟡 |
+| A3 | Manage Staff Accounts | Administrator | High | ✅ |
 | A4 | Audit System Logs | Administrator | High | ✅ |
 | A5 | Manage Donor Records | Administrator | Critical | ✅ |
 | A6 | Configure Item Categories | Administrator | Medium | ✅ |
@@ -105,7 +105,7 @@
 | A9 | Void Cash Transactions | Administrator | High | ✅ |
 | A10 | Access Main Dashboard | Administrator | High | ✅ |
 | A11 | Generate Financial Reports | Administrator | Critical | ✅ |
-| A12 | Export PDF Files | Administrator | Medium | ⏳ |
+| A12 | Export PDF Files | Administrator | Medium | ✅ |
 | S1 | Log In | Staff | Critical | ✅ |
 | S2 | Log Out | Staff | Critical | ✅ |
 | S3 | Search Donor Database | Staff | High | ✅ |
@@ -117,9 +117,9 @@
 | S9 | Monitor Live Stock | Staff | High | ✅ |
 | S10 | View Cash Ledger Logs | Staff | Medium | ✅ |
 | S11 | View Inventory Logs | Staff | Medium | ✅ |
-| S12 | Download PDF Reports | Staff | Medium | ⏳ |
+| S12 | Download PDF Reports | Staff | Medium | ✅ |
 
-**Totals:** 24 requirements — 21 ✅ Implemented, 1 🟡 Partially Implemented, 2 ⏳ Planned.
+**Totals:** The 24 listed functional requirements have implementations. This does not imply that future capabilities such as OTP authentication or automatic donation-to-stock posting are implemented.
 
 ---
 
@@ -127,18 +127,18 @@
 
 | Module | Implemented | Partially Implemented | Planned |
 |---|---|---|---|
-| System & Account Control | Log In, Log Out, Audit System Logs | Manage Staff Accounts | — |
-| Master Data & Cash Bookkeeping Management | Manage Donor Records, Reconcile Cash Ledger, Configure Item Categories, Approve Fund Disbursements, Void Cash Transactions | — | — |
-| Intelligence & Reporting | Access Main Dashboard, Generate Financial Reports | — | Export PDF Files |
+| System & Account Control | Log In, Log Out, Audit System Logs, Manage Staff Accounts | None | None |
+| Master Data & Cash Bookkeeping Management | Manage Donor Records, Reconcile Cash Ledger, Configure Item Categories, Approve Fund Disbursements, Void Cash Transactions | None | None |
+| Intelligence & Reporting | Access Main Dashboard, Generate Financial Reports, Export PDF Files | None | None |
 
 ## Staff Feature Matrix
 
 | Module | Implemented | Partially Implemented | Planned |
 |---|---|---|---|
-| Session Management | Log In, Log Out | — | — |
-| Operations & Cash Bookkeeping Entry | Search Donor Database, View Donor Profiles, Record Cash Receipts, Record Cash Disbursements | — | — |
-| Warehouse & Distribution Execution | Process Stock-In, Process Stock-Out, Monitor Live Stock | — | — |
-| Basic Reporting & Bookkeeping View | View Cash Ledger Logs, View Inventory Logs | — | Download PDF Reports |
+| Session Management | Log In, Log Out | None | None |
+| Operations & Cash Bookkeeping Entry | Search Donor Database, View Donor Profiles, Record Cash Receipts, Record Cash Disbursements | None | None |
+| Warehouse & Distribution Execution | Process Stock-In, Process Stock-Out, Monitor Live Stock | None | None |
+| Basic Reporting & Bookkeeping View | View Cash Ledger Logs, View Inventory Logs, Download PDF Reports | None | None |
 
 ---
 
@@ -183,19 +183,19 @@ graph TD
 2. **Core records (done):** Donor management, donation portal (cash & in-kind receipts with verification).
 3. **Warehouse operations (done):** Inventory item management, stock-in/stock-out adjustments, live stock monitoring.
 4. **Cash oversight (done):** Fund disbursement request/approval/void workflow, incoming and outgoing bank reconciliation, reconciliation history/details, Staff dashboard action items, and financial ledger reporting (CSV export).
-5. **Administrative account control (next priority):** Full staff account lifecycle management — create, edit, deactivate accounts, and assign roles/permissions from an admin UI.
+5. **Administrative account control (done):** Admin-managed Staff account creation, editing, deactivation, workspace membership, and temporary-password changes. Admin creation is outside this workflow.
 6. **Cash bookkeeping completeness (done):** Disbursement request, approval/rejection, void/reversal, outgoing bank matching, discrepancy handling, and final reconciliation are implemented (Julius).
-7. **Reporting completeness:** PDF export for all report types and downloadable PDF reports for Staff.
+7. **Reporting completeness (done for supported report types):** PDF export for Administrator and Staff users, with CSV exports where supported.
 8. **Master data configurability (done):** Admin UI for managing item categories/units instead of static config.
 
 ---
 
 ## Future Enhancements
 
-- PDF export/download for all reports (Financial Ledgers and future report types).
-- Admin-managed staff account lifecycle (create, edit, deactivate, role/permission assignment).
-- Controlled correction/reversal process for already finalized reconciliations.
-- Additional report types (e.g., donor giving summaries, inventory valuation, distribution impact reports).
+- Actual two-factor authentication with an OTP challenge and recovery flow.
+- Automatic, traceable transfer from in-kind donation items into inventory stock.
+- Login/logout audit events.
+- Additional reporting beyond the currently supported report types.
 - Notification system for low-stock alerts and pending approvals.
 
 ---
@@ -205,8 +205,8 @@ graph TD
 **System & Account Control**
 - Given valid credentials, a user can log in and is routed to the dashboard appropriate to their role.
 - Given an active session, a user can log out and is immediately denied access to protected routes.
-- Given an Administrator, they can view all staff accounts, their roles, and 2FA enforcement status.
-- Given a security-relevant action occurs (login, permission change, etc.), an audit log entry is created with actor, action, and timestamp.
+- Given an Administrator, they can view and manage Staff accounts within the active workspace, subject to role restrictions.
+- Given a covered business or account-management action, an audit log entry is created with actor, action, and timestamp. Authentication events are outside the current audit coverage.
 
 **Master Data & Cash Bookkeeping Management**
 - Given a donor's details, an Administrator can create and later update the donor record.
@@ -217,12 +217,12 @@ graph TD
 **Intelligence & Reporting**
 - Given a selected month/year, the system generates a Financial Ledgers report showing all matching transactions.
 - Given a generated report, a user can export it as CSV.
-- *(Planned)* Given a generated report, a user can export/download it as PDF.
+- Given a supported generated report, an authorized user can export/download it as PDF.
 
 **Operations & Warehouse Execution**
 - Given a donor search term, Staff can find matching donor records.
 - Given a valid cash donation, Staff can record it and it appears pending verification.
-- Given incoming in-kind goods, Staff can record a stock-in movement that increases item quantity.
+- Given incoming in-kind goods, Staff can record inventory intake separately from the donation receipt. Logging an in-kind donation alone does not automatically increase stock.
 - Given outgoing goods for distribution, Staff can record a stock-out movement that decreases item quantity and cannot exceed available stock.
 - Given current stock levels, Staff can view items flagged as low, critical, out-of-stock, or expiring soon.
 
@@ -233,7 +233,7 @@ graph TD
 - [ ] Confirm the *Current Status* column above still matches the deployed codebase (re-run through routes/controllers if time has passed since last review).
 - [ ] Prepare a live demo path: Log in → Dashboard → Record a donation → Verify it → Stock-in/stock-out an item → Reconcile a ledger entry → Generate a Financial Ledgers report → Export CSV.
 - [ ] Be ready to explain the two implementation roles (`admin`, `staff`) and how they map to the Administrator/Staff terminology used in this document.
-- [ ] Be ready to explicitly state which requirements are **Planned**, and why (scope prioritization, time constraints): PDF export (both roles).
-- [ ] Be ready to explain the **Partially Implemented** item: Manage Staff Accounts (view + 2FA toggle only, no full CRUD).
+- [ ] Explain current limitations accurately: password login has no OTP challenge; in-kind donation recording and inventory intake are separate operations; login/logout are not included in audit events.
+- [ ] Demonstrate implemented Staff account management and supported PDF exports rather than describing them as planned.
 - [ ] Verify test coverage referenced in `tests/Feature/` (Bank Reconciliation, Donation Management, Inventory Management, Financial Ledger Report Builder, Report Generator, System Security Administration, Registration) passes before the defense.
-- [ ] Have this document available as the panel's reference for scope — do not claim features beyond what is marked ✅ Implemented.
+- [ ] Have this document available as the panel's reference for scope. Do not claim features beyond what is marked ✅ Implemented.
