@@ -94,6 +94,7 @@
             <option value="">All statuses</option>
 
             @foreach ($statuses as $value => $status)
+                @continue($value === 'received')
                 <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>
                     {{ $status['label'] }}
                 </option>
