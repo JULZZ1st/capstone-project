@@ -364,15 +364,15 @@
                     }
 
                     const isPending = row.dataset.status === 'pending';
-                    const canApprove = row.dataset.canApprove === 'true' && row.dataset.treasurerCertified === 'true';
-                    const approvalReadyNotice = row.dataset.canApprove === 'true' && ! canApprove;
+                    const canApprove = row.dataset.canApprove === 'true';
+                    const approvalReadyNotice = false;
                      if (approvalActions) {
                          approvalActions.classList.toggle('hidden', ! isPending);
                          approvalActions.classList.toggle('flex', isPending);
                          approvalButton.classList.toggle('hidden', ! canApprove);
                          rejectionButton.classList.toggle('hidden', ! canApprove);
                          rejectionField.classList.toggle('hidden', ! canApprove);
-                         approvalNotice.textContent = approvalReadyNotice ? "Staff must record the Treasurer's physical Box B certification before approval." : 'Only a different administrator can approve this pending request.';
+                         approvalNotice.textContent = approvalReadyNotice ? 'The request is not yet ready for Admin review.' : 'Only a different administrator can approve this pending request.';
                          approvalNotice.classList.toggle('hidden', ! isPending || canApprove);
                          approvalForm.action = row.dataset.approvalUrl;
                          rejectionForm.action = row.dataset.rejectionUrl;

@@ -1,6 +1,6 @@
 # Paid Fund Request reconciliation demo
 
-- Database: `barangay_donation_system`
+- Database: `C:\Users\GGGG\AppData\Local\Temp\barangay-bank-reconciliation-e2e.sqlite`
 - Workspace: `Legacy Workspace` (#1)
 - Staff requester/payment recorder: `staff@barangay.test`
 - Admin approver: `admin@barangay.test`

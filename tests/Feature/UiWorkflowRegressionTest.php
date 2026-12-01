@@ -145,26 +145,20 @@ class UiWorkflowRegressionTest extends TestCase
         $this->assertUniqueIds($xpath);
     }
 
-    public function test_failed_fund_edit_preserves_values_and_reopens_the_record_editor(): void
+    public function test_submitted_fund_request_has_no_record_editor_and_rejects_updates(): void
     {
         $staff = $this->user('staff');
         $fund = CashDisbursement::create(['amount' => 500, 'purpose' => 'Original purpose', 'recipient' => 'Original supplier',
             'requested_by' => $staff->id, 'requested_date' => now(), 'status' => 'pending',
             'payee_address' => 'Original address', 'fund_source' => config('disbursements.fund_sources')[0]]);
 
-        $page = $this->xpath($this->actingAs($staff)->get(route('disbursements.show', $fund))->assertOk()->getContent());
-        $modalKey = $page->evaluate('string(//dialog[@id="edit-fund-request-modal"]//input[@name="_modal"]/@value)');
-        $this->assertSame('edit-fund-request-'.$fund->id, $modalKey);
-
         $this->actingAs($staff)->from(route('disbursements.show', $fund))->patch(route('disbursements.update', $fund), [
-            '_modal' => $modalKey, 'amount' => 0, 'purpose' => 'Edited purpose', 'recipient' => 'Edited supplier',
+            'amount' => 0, 'purpose' => 'Edited purpose', 'recipient' => 'Edited supplier',
             'payee_address' => 'Edited address', 'fund_source' => $fund->fund_source, 'requested_date' => now()->toDateString(),
-        ])->assertRedirect(route('disbursements.show', $fund))->assertSessionHasErrors('amount');
+        ])->assertForbidden();
 
         $xpath = $this->xpath($this->get(route('disbursements.show', $fund))->assertOk()->getContent());
-        $this->assertSame('Edited supplier', $xpath->evaluate('string(//dialog[@id="edit-fund-request-modal"]//input[@name="recipient"]/@value)'));
-        $this->assertSame('0', $xpath->evaluate('string(//dialog[@id="edit-fund-request-modal"]//input[@name="amount"]/@value)'));
-        $this->assertSame(1, $xpath->query('//dialog[@id="edit-fund-request-modal"][@data-reopen="true"]')->length);
+        $this->assertSame(0, $xpath->query('//dialog[@id="edit-fund-request-modal"]')->length);
         $this->assertSame('Original supplier', $fund->fresh()->recipient);
         $this->assertUniqueIds($xpath);
     }

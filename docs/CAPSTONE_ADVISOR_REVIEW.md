@@ -92,7 +92,7 @@
 - **Access:** View — Admin and Staff (via the Reports page); reconciliation actions live in the separate Bank Reconciliation module.
 - **Main functionality:** `FinancialLedgerReportBuilder` merges contributions and disbursements into one chronological ledger with status labels (including "Voided" for voided rows, which stay visible but are excluded from totals). Filterable by year/month. Exportable as CSV and PDF.
 - **Connects to:** Reads Contributions (Donation Portal), Cash Disbursements (Disbursements module), Bank Ledger Entries (Bank Reconciliation).
-- **Status:** **Complete for the summary/CSV path; Needs Verification for the PDF path** (PDF route exists and is wired, but has no feature test — see §4).
+- **Status:** **Implemented** for the summary, CSV, and PDF paths. PDF route coverage and visual rendering still merit a fresh verification pass.
 - **Manually check before the meeting:** Generate the report for a month with known data, confirm totals match manual addition, download both the CSV and the PDF and compare row-for-row.
 - **Remaining issues:** No automated regression test yet confirms `disbursement_total` correctly excludes voided/rejected disbursements end-to-end (state transitions are tested; the report-total interaction specifically is not) — the team's own task doc flags this as outstanding.
 
@@ -160,7 +160,7 @@ Statuses below reflect **actual code**, cross-checked against `PROJECT_REQUIREME
 | A9 — Void Cash Transactions | ⚠️ Needs Verification (doc says ⏳ planned — **doc is stale**) | `VoidContribution`/`VoidDisbursement` services, `voided_at/voided_by/void_reason` columns, no hard deletes | Run the test suite; confirm voided rows still display correctly everywhere |
 | A10 — Access Main Dashboard | ✅ Complete | `DashboardController`, `DashboardMetrics`, 6 tests | Nothing significant |
 | A11 — Generate Financial Reports | ✅ Complete | `FinancialLedgerReportBuilder`, `ReportController`, 5+13 tests | Nothing significant |
-| A12 — Export PDF Files | ⚠️ Needs Verification (doc says ⏳ planned — **doc is materially stale, feature is built**) | `barryvdh/laravel-dompdf` in `composer.json`; `FinancialLedgerPdfExporter`, `DonorGivingSummaryPdfExporter`, `InventoryReportPdfExporter`; routes + Blade PDF templates all exist | Only inventory PDF export has a test — add tests for the other two, and visually verify all three render correctly |
+| A12 — Export PDF Files | ✅ Implemented (coverage review recommended) | `barryvdh/laravel-dompdf` in `composer.json`; exporter classes, routes, and Blade PDF templates exist | Expand automated coverage and visually verify representative exports |
 | S3 — Search Donor Database | ✅ Complete | `DonorController@index` search | Nothing significant |
 | S4 — View Donor Profiles | ✅ Complete | `DonorController@show`, history summary | Nothing significant |
 | S5 — Record Cash Receipts | ✅ Complete | `DonationPortalController`, `LogContribution`, 17 tests | Nothing significant |
@@ -170,7 +170,7 @@ Statuses below reflect **actual code**, cross-checked against `PROJECT_REQUIREME
 | S9 — Monitor Live Stock | ✅ Complete | `InventoryAlertQuery`, config-driven thresholds | Nothing significant |
 | S10 — View Cash Ledger Logs | ✅ Complete | Financial Ledgers report + bank ledger listings | Nothing significant |
 | S11 — View Inventory Logs | ✅ Complete | `InventoryStockMovement` displayed on item detail page | Nothing significant |
-| S12 — Download PDF Reports | ⚠️ Needs Verification (doc says ⏳ planned — **doc is stale, same caveat as A12**) | Same evidence as A12 | Same as A12 |
+| S12 — Download PDF Reports | ✅ Implemented (coverage review recommended) | Same evidence as A12, with Staff tab authorization enforced by `ReportAccess` | Same coverage and visual checks as A12 |
 
 **Bottom line:** Of the 24 requirements, the requirements doc currently shows 19 ✅ / 1 🟡 / 4 ⏳. Based on actual code, **all 24 have real implementations** — but 5 of them (A3, A7, A9, A12, S12) need a fresh test-suite run and/or a live demo check before they can be confidently claimed as "done" in front of the panel, since they were built without a local PHP environment to verify against.
 
@@ -203,7 +203,7 @@ Statuses below reflect **actual code**, cross-checked against `PROJECT_REQUIREME
 **High priority (do these first):**
 1. **Run the full automated test suite** (`php artisan test`) and confirm a clean pass — several features (disbursement approval/void, staff account CRUD, PDF export) were built and reportedly tested once, but the team's own notes say this was never re-verified after later changes were merged in. This is the single highest-value thing to do before the meeting.
 2. **Sample/demo data**: there is currently **no seeder for donors, contributions, or inventory items** — `DatabaseSeeder` only creates roles, one demo user per role (and only if an env var is set), and security permissions. **Before the meeting, either write a demo seeder or manually populate the app with realistic sample data** so the dashboard/reports/ledger aren't empty during the live demo.
-3. **PDF exports**: financial-ledger and philanthropy-roster PDF downloads have no automated test — manually download and visually inspect both (layout, totals, fonts) before relying on them live.
+3. **PDF exports**: manually download and visually inspect representative financial-ledger and philanthropy-roster PDFs (layout, totals, fonts) before relying on them live; this is a coverage recommendation, not an implementation gap.
 4. **Authentication for all roles**: manually log in as Admin, Staff, and Staff and click through every module to confirm each role sees exactly what it should (especially the System Security page, which Staff can view but not edit).
 5. **Broken routes/forms**: no dangling `route()` references were found in a code-level cross-check, but do a manual click-through of every sidebar link and form submission as a final sanity pass — automated checks don't catch UI/JS issues.
 
@@ -255,16 +255,16 @@ Statuses below reflect **actual code**, cross-checked against `PROJECT_REQUIREME
 
 **Incomplete or questionable requirements:**
 - In-Kind Audits report tab — implemented with monthly movement history and CSV/PDF export.
-- Financial-ledger and philanthropy-roster PDF export routes — implemented but untested (only inventory PDF has a test).
+- Financial-ledger and philanthropy-roster PDF export routes — implemented; broaden automated coverage beyond the currently focused tests.
 - No demo/sample-data seeder for donors, contributions, or inventory.
 - Donor module has no dedicated policy class — access control is coarser here than everywhere else.
 - No regression test confirming the Financial Ledger's `disbursement_total` correctly excludes voided/rejected disbursements end-to-end.
 - Login/logout/registration events are not written to the audit log (only business-transaction actions are).
-- Five requirements (A3, A7, A9, A12, S12) are marked "Planned"/"Partial" in `PROJECT_REQUIREMENTS.md` but are actually implemented in code — the doc itself is the thing that's incomplete, not the feature.
+- A3, A7, and A9 still warrant fresh workflow verification; A12 and S12 are implemented, with broader PDF coverage recommended.
 
 **Highest-priority items to fix/verify before the meeting:**
 1. Run the full test suite (`php artisan test`) — several features were never verified after being built.
 2. Populate the app with realistic sample data — there is currently no seeded demo data at all.
-3. Manually verify the two untested PDF export routes render correctly.
+3. Manually verify representative PDF export routes render correctly.
 4. Resolve the four Known Questions in §6 with the adviser, especially the open `/register` route and the meaning of "Reconcile Cash Ledger" — both are scope/security decisions, not bugs.
 5. Update `PROJECT_REQUIREMENTS.md`'s status column after the meeting so it stops contradicting the actual codebase.

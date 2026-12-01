@@ -42,15 +42,15 @@
     </table>
     <table>
         <tr>
-            <td style="width:30%">Barangay:<br>{{ $disbursement->barangay ?: ($barangayProfile['location_barangay'] ?? $barangayProfile['name'] ?? '') }}</td>
-            <td style="width:30%">City/Municipality:<br>{{ $disbursement->city_municipality ?: ($barangayProfile['city_municipality'] ?? '') }}</td>
-            <td style="width:15%">Date :<br>{{ ($disbursement->requested_date ?? $disbursement->created_at)?->format('m/d/Y') }}</td>
+            <td style="width:30%">Barangay:<br>{{ $disbursement->barangay ?: ($barangayProfile['location_barangay'] ?? 'Barangay Kamputhaw') }}</td>
+            <td style="width:30%">City/Municipality:<br>{{ $disbursement->city_municipality ?: ($barangayProfile['city_municipality'] ?? 'Cebu City') }}</td>
+            <td style="width:15%">DV Preparation Date:<br>{{ $dvPreparedAt?->format('m/d/Y') }}</td>
         </tr>
     </table>
     <table>
         <tr>
             <td style="width:30%">Payee:<br>{{ $disbursement->recipient }}</td>
-            <td style="width:30%">Province:<br>{{ $disbursement->province ?: ($barangayProfile['province'] ?? '') }}</td>
+            <td style="width:30%">Province:<br>{{ $disbursement->province ?: ($barangayProfile['province'] ?? 'Cebu Province') }}</td>
             <td style="width:15%">Fund:<br>{{ $disbursement->fund_source ?: '' }}</td>
         </tr>
     </table>
@@ -87,14 +87,14 @@
                 <b>B. Certified:</b>
                 <p>As to availability of funds</p>
                 <p>As to completeness and propriety of supporting documents</p>
-                <div class="signature"><span class="signature-line"> </span><br><span class="small">(Signature Over Printed Name)</span><br><br>Barangay Treasurer</div>
+                <div class="signature"><span class="signature-line"> </span><br><strong>{{ $disbursement->requester?->name ?: '' }}</strong><br><span class="small">(Signature Over Printed Name)</span><br>Barangay Treasurer</div>
                 <br>Date:_____________
             </td>
             <td>
                 <b>C. Certified:</b>
                 <p>As to validity, propriety, and legality of claim</p>
                 <p><b>Approved for Payment:</b></p>
-                <div class="signature"><span class="signature-line"> </span><br><span class="small">(Signature Over Printed Name)</span><br><br>Punong Barangay</div>
+                <div class="signature"><span class="signature-line"> </span><br><strong>{{ $barangayProfile['punong_barangay_name'] ?? '' }}</strong><br><span class="small">(Signature Over Printed Name)</span><br>Punong Barangay</div>
                 <br>Date:_____________
             </td>
         </tr>

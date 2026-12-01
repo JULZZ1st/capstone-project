@@ -38,29 +38,22 @@ class WorkflowIntegrityRegressionTest extends TestCase
         [$staff, $request] = $this->certifiedRequest();
 
         $this->actingAs($staff)->patch(route('disbursements.update', $request), $this->requestPayload(['amount' => 2500]))
-            ->assertSessionDoesntHaveErrors()->assertRedirect();
+            ->assertForbidden();
 
         $request->refresh();
-        $this->assertNull($request->treasurer_certified_at);
-        $this->assertNull($request->treasurer_certified_by);
-        $this->assertNull($request->treasurer_certification_notes);
         $this->assertSame('2026-09-0001', $request->dv_number);
-
-        $this->actingAs($this->admin())->patch(route('disbursements.approve', $request))
-            ->assertSessionHasErrors('disbursement');
+        $this->assertSame('1250.00', $request->amount);
         $this->assertSame('pending', $request->fresh()->status);
     }
 
     public function test_notes_only_changes_keep_the_existing_fund_request_certification(): void
     {
         [$staff, $request] = $this->certifiedRequest();
-        $certifiedAt = $request->treasurer_certified_at;
-
         $this->actingAs($staff)->patch(route('disbursements.update', $request), $this->requestPayload(['notes' => 'Contact payee before collection.']))
-            ->assertSessionDoesntHaveErrors()->assertRedirect();
+            ->assertForbidden();
 
         $this->assertSame($staff->id, $request->fresh()->treasurer_certified_by);
-        $this->assertTrue($certifiedAt->equalTo($request->fresh()->treasurer_certified_at));
+        $this->assertSame('Emergency supplies', $request->fresh()->purpose);
     }
 
     public function test_a_stale_pending_request_cannot_change_an_already_approved_amount(): void
@@ -187,6 +180,7 @@ class WorkflowIntegrityRegressionTest extends TestCase
 
         $this->actingAs($staff)->post(route('disbursements.signed-voucher.upload', $request), [
             'signed_voucher' => UploadedFile::fake()->create('voucher.pdf', 20, 'application/pdf'),
+            'physical_certification_confirmed' => '1',
         ])->assertSessionHasErrors('signed_voucher');
 
         $this->assertSame('missing', $request->fresh()->signed_voucher_status);
@@ -237,13 +231,13 @@ class WorkflowIntegrityRegressionTest extends TestCase
 
     private function certifiedRequest(): array
     {
-        $staff = User::factory()->create();
+        $role = Role::query()->firstOrCreate(['name' => Role::STAFF], config('auth_defaults.roles.staff'));
+        $staff = User::factory()->create(['role_id' => $role->id]);
         $request = CashDisbursement::query()->create(array_merge($this->requestPayload(), [
             'requested_by' => $staff->id, 'status' => 'pending', 'dv_number' => '2026-09-0001',
             'treasurer_certified_by' => $staff->id, 'treasurer_certified_at' => now(),
             'treasurer_certification_notes' => 'Physically certified.',
         ]));
-
         return [$staff, $request];
     }
 

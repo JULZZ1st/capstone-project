@@ -63,6 +63,7 @@ class DocumentUploadAtomicityTest extends TestCase
             $this->withoutExceptionHandling()->actingAs($staff)
                 ->post(route('disbursements.signed-voucher.upload', $fund), [
                     'signed_voucher' => UploadedFile::fake()->create('voucher.pdf', 20, 'application/pdf'),
+                    'physical_certification_confirmed' => '1',
                 ]);
             $this->fail('Voucher upload succeeded without its audit.');
         } catch (RuntimeException $exception) {
@@ -109,6 +110,7 @@ class DocumentUploadAtomicityTest extends TestCase
 
         $this->actingAs($staff)->post(route('disbursements.signed-voucher.upload', $fund), [
             'signed_voucher' => UploadedFile::fake()->create('voucher.pdf', 20, 'application/pdf'),
+            'physical_certification_confirmed' => '1',
         ])->assertForbidden();
 
         $this->assertTrue($fund->fresh()->isVoided());
@@ -150,11 +152,12 @@ class DocumentUploadAtomicityTest extends TestCase
 
     private function fundRequest(): array
     {
-        $staff = User::factory()->create();
+        $role = Role::firstOrCreate(['name' => Role::STAFF], config('auth_defaults.roles.staff'));
+        $staff = User::factory()->create(['role_id' => $role->id]);
 
         return [$staff, CashDisbursement::create([
             'requested_by' => $staff->id, 'amount' => 1250, 'purpose' => 'Medical supplies',
-            'recipient' => 'Community pharmacy', 'status' => 'approved', 'approved_at' => now(),
+            'recipient' => 'Community pharmacy', 'status' => 'pending', 'dv_number' => '2026-09-0001',
             'signed_voucher_status' => 'missing', 'signed_voucher_request_reason' => 'Missing signature',
         ])];
     }

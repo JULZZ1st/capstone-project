@@ -132,7 +132,7 @@
     </section>
 </template>
 @endif
-<div data-reconciliation-details>
+<div data-reconciliation-details class="flex min-h-full flex-1 flex-col">
     <header class="pb-4">
         <a href="{{ route('bank-reconciliation.index') }}" class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition hover:text-blue-700"><x-icon name="chevron-left" class="h-3.5 w-3.5" /> Back to Reconciliation Periods</a>
         <div class="mt-4 flex items-start justify-between gap-4">
@@ -194,7 +194,8 @@
         </div>
     <section id="transaction-needs-panel" role="tabpanel" data-transaction-view-panel="needs" data-reconciliation-board>
         <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="flex items-center gap-1" role="tablist" aria-label="Transaction direction"><button type="button" data-board-tab="deposit" aria-selected="true" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Incoming</button><button type="button" data-board-tab="withdrawal" aria-selected="false" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Outgoing</button></div>
+            <div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Transaction direction"><button type="button" data-board-tab="deposit" aria-selected="true" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Incoming</button><button type="button" data-board-tab="withdrawal" aria-selected="false" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Outgoing</button>@if($withdrawalSuggestions->flatten(1)->isNotEmpty())<button type="button" data-dialog-open="withdrawal-suggestion-modal" class="rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100">Review Suggested Matches ({{ $withdrawalSuggestions->flatten(1)->count() }})</button>@endif</div>
+            @if($withdrawals->isNotEmpty() && $withdrawalSuggestions->isEmpty())<button type="button" data-dialog-open="withdrawal-suggestion-modal" class="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Review Suggested Matches</button>@endif
             <p class="pt-2 text-xs text-slate-500">{{ $canMatchTransactions ? 'Select a bank entry and its matching system record' : 'Read-only — matching is handled by Staff while the period is in Draft.' }}</p>
         </div>
         <div class="mt-3 grid gap-3 lg:grid-cols-2">
@@ -203,6 +204,55 @@
         </div>
 <div data-board-selection-container class="hidden mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50/60 p-3"><div class="min-w-0 space-y-1"><p data-board-selection class="text-sm font-semibold text-blue-900">Select one LANDBANK transaction and its matching system record(s).</p><p data-board-amount-summary class="text-xs text-blue-800">Bank amount: PHP 0.00 · System amount: PHP 0.00 · Difference: PHP 0.00</p><p data-board-selection-help class="text-xs text-slate-600">Confirm Match is disabled until one valid bank transaction and matching system record(s) are selected.</p></div><button type="button" data-board-clear class="primary-button reconciliation-confirm-match" disabled>Confirm Match</button></div>
     </section>
+
+    <dialog id="withdrawal-suggestion-modal" class="bank-modal">
+        <div class="bank-modal-shell">
+            <header class="bank-modal-header">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">LANDBANK outgoing review</p>
+                    <h2>Review Suggested Matches</h2>
+                    <p class="mt-1 text-sm font-normal text-slate-500">Suggestions are never reconciled automatically. Select one or more requests, then confirm only when their total exactly matches the bank withdrawal.</p>
+                </div>
+                <button type="button" data-dialog-close="withdrawal-suggestion-modal" aria-label="Close">&times;</button>
+            </header>
+            <div class="bank-modal-body space-y-4">
+                @forelse($withdrawalSuggestions as $withdrawalId => $entrySuggestions)
+                    @php $suggestedEntry = $withdrawals->firstWhere('id', $withdrawalId); @endphp
+                    @if($suggestedEntry && $entrySuggestions->isNotEmpty())
+                        <section class="overflow-hidden rounded-xl border border-slate-200" aria-labelledby="suggested-withdrawal-{{ $withdrawalId }}">
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                                <div><h3 id="suggested-withdrawal-{{ $withdrawalId }}" class="font-semibold text-slate-900">{{ $suggestedEntry->description }}</h3><p class="text-xs text-slate-500">Bank withdrawal · {{ $suggestedEntry->transaction_date?->format('M d, Y') }} · PHP {{ number_format((float) $suggestedEntry->amount, 2) }} · Ref: {{ $suggestedEntry->reference_number ?: 'None' }}</p></div>
+                                <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Unreconciled</span>
+                            </div>
+                            <form method="POST" action="{{ route('bank-reconciliation.withdrawals.reconcile', $suggestedEntry) }}" class="suggestion-confirm-form">
+                                @csrf
+                                <div class="overflow-x-auto">
+                                    <table class="min-w-[58rem] w-full text-left text-sm">
+                                        <thead class="bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Bank transaction</th><th class="px-4 py-3">Suggested Fund Request</th><th class="px-4 py-3">Match reason</th><th class="px-4 py-3 text-right">Review</th></tr></thead>
+                                        <tbody class="divide-y divide-slate-100">
+                                            @foreach($entrySuggestions as $suggestion)
+                                                @php $requestRecord = $suggestion['disbursement']; $payment = $requestRecord->payment; @endphp
+                                                <tr>
+                                                    <td class="px-4 py-3 align-top"><p class="font-semibold text-slate-900">{{ $suggestedEntry->description }}</p><p class="text-xs text-slate-500">PHP {{ number_format((float) $suggestedEntry->amount, 2) }} · {{ $suggestedEntry->transaction_date?->format('M d, Y') }}</p><p class="text-xs text-slate-500">Ref: {{ $suggestedEntry->reference_number ?: 'None' }}</p></td>
+                                                    <td class="px-4 py-3 align-top"><label class="flex gap-2"><input type="checkbox" name="disbursement_ids[]" value="{{ $requestRecord->id }}" data-suggestion-amount="{{ (float) $requestRecord->amount }}" class="mt-1"><span><strong>{{ $requestRecord->purpose }}</strong><span class="block text-xs text-slate-500">{{ $requestRecord->recipient ?: 'No recipient' }} · PHP {{ number_format((float) $requestRecord->amount, 2) }} · {{ ($payment?->payment_date ?? $requestRecord->requested_date)?->format('M d, Y') ?: 'No date' }}</span><span class="block text-xs text-slate-500">Ref: {{ $payment?->reference_number ?: ($requestRecord->supporting_reference ?: ($requestRecord->obr_number ?: ($requestRecord->dv_number ?: 'None'))) }}</span></span></label></td>
+                                                    <td class="px-4 py-3 align-top text-xs text-slate-600">{{ implode(' · ', $suggestion['reasons']) }}</td>
+                                                    <td class="px-4 py-3 text-right align-top"><button type="submit" formaction="{{ route('bank-reconciliation.withdrawals.suggestions.reject', $suggestedEntry) }}" formmethod="POST" name="cash_disbursement_id" value="{{ $requestRecord->id }}" class="whitespace-nowrap rounded border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Reject Suggestion</button></td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3"><p class="text-xs text-slate-600">Multiple requests may be selected for a valid one-to-many match. The total must equal PHP {{ number_format((float) $suggestedEntry->amount, 2) }}.</p><button type="submit" class="primary-button" data-suggestion-confirm>Confirm Match</button></div>
+                            </form>
+                        </section>
+                    @endif
+                @empty
+                    <p class="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No eligible suggested matches are available. Imported service charges are reviewed separately and are never suggested as fund-request matches.</p>
+                @endforelse
+            </div>
+            <footer class="bank-modal-footer"><button type="button" data-dialog-close="withdrawal-suggestion-modal" class="secondary-button">Leave Unmatched</button></footer>
+        </div>
+    </dialog>
     <section id="transaction-all-panel" role="tabpanel" class="hidden" data-transaction-view-panel="all" data-bank-transaction-table>
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3"><button type="button" data-bank-all-filter class="hidden rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100">Show all transactions</button><div class="ml-auto flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end"><input data-bank-search aria-label="Search transactions" placeholder="Search description or reference" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm sm:w-64"><select data-bank-type aria-label="Filter transaction type" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All types</option><option value="deposit">Incoming</option><option value="withdrawal">Outgoing</option></select><select data-bank-status aria-label="Filter transaction status" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All statuses</option><option value="unmatched">Unmatched</option><option value="reconciled">Reconciled</option></select></div></div>
         <div class="min-w-0"><x-data-table caption="Bank transactions" min-width="49rem" max-height="none" title="Bank transactions">
@@ -282,9 +332,8 @@
             <div class="overflow-hidden rounded-xl border border-slate-200"><div class="overflow-x-auto"><table class="min-w-full text-left text-sm"><thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Description</th><th class="px-4 py-3">Reference</th><th class="px-4 py-3 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">@forelse($history->concat($withdrawalHistory)->unique('id') as $entry)<tr data-history-row data-history-search="{{ strtolower($entry->description.' '.$entry->reference_number) }}"><td class="whitespace-nowrap px-4 py-3">{{ $entry->transaction_date?->format('M d, Y') }}</td><td class="px-4 py-3 font-medium text-slate-900">{{ $entry->description }}</td><td class="px-4 py-3 text-slate-600">{{ $entry->reference_number ?: '-' }}</td><td class="whitespace-nowrap px-4 py-3 text-right font-medium">PHP {{ number_format((float) $entry->amount, 2) }}</td></tr>@empty<tr><td colspan="4" class="px-4 py-12 text-center text-sm text-slate-500">No reconciled transactions yet.</td></tr>@endforelse</tbody></table></div></div>
         </div>
     </section>
-    </div>
 
-    <footer data-reconciliation-actions class="sticky bottom-0 z-20 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white/95 px-1 py-2.5 shadow-[0_-8px_20px_-16px_rgba(15,23,42,0.45)] backdrop-blur supports-[backdrop-filter]:bg-white/90">
+    <footer data-reconciliation-actions class="mt-auto flex w-full shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:flex-nowrap">
         @can('viewAny', \App\Models\BankLedgerEntry::class)
             <button type="button" data-dialog-open="bank-period-modal" class="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-slate-400 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-500 hover:bg-slate-50 hover:shadow"><x-icon name="filter" class="h-4 w-4" /> Manage Period</button>
         @endcan
@@ -298,6 +347,7 @@
             @endcan
         @endif
     </footer>
+    </div>
 
     @if($activePeriod)
         @can('approve', $activePeriod)
@@ -516,7 +566,8 @@
         $transactionSuggestions = $suggestions[$entry->id] ?? collect();
         $selectedDisbursements = $entry->matchedDisbursements ?? collect();
         $candidateDisbursements = $eligibleDisbursements->concat($selectedDisbursements)->unique('id')->sortByDesc('approved_at')->values();
-        $isBankCharge = in_array(strtolower((string) $entry->payment_method), ['bank_charge', 'bank_fee', 'service_charge'], true);
+        $isBankCharge = in_array(strtolower((string) $entry->payment_method), ['bank_charge', 'bank_fee', 'service_charge'], true)
+            || preg_match('/\b(service charge|bank charge|bank fee|atm fee|transaction fee|processing fee|commission)\b/i', strtolower($entry->description.' '.$entry->reference_number)) === 1;
     @endphp
     <template id="bank-actions-{{ $entry->id }}">
         @if($entry->transaction_type === 'deposit' && $entry->status !== 'reconciled')
@@ -597,7 +648,7 @@
 </style>
 <style>.discrepancy-custom-type-wrap{display:block;margin-top:.6rem}.discrepancy-custom-type-wrap.hidden{display:none}.discrepancy-custom-type-label{display:block;color:#172033;font-size:.68rem;font-weight:800}.discrepancy-custom-type-label::after{content:' *';color:#dc2626}.discrepancy-custom-type-wrap input{display:block;width:100%;margin-top:.35rem;border:1px solid #b9c5d5;border-radius:.45rem;background:#fff;padding:.55rem .65rem;color:#172033;font-size:.75rem}.discrepancy-custom-type-wrap input:focus{border-color:#60a5fa;outline:2px solid #bfdbfe;outline-offset:0}</style>
 <style>.period-step{background:#fff;color:#475569}.period-step[aria-selected="true"]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8;box-shadow:0 0 0 1px #2563eb}.period-step-status{font-size:.68rem;color:#64748b}.period-step[aria-selected="true"] .period-step-status{color:#1d4ed8}.bank-modal-footer{flex-wrap:wrap}.bank-modal-footer form{display:flex;align-items:center;gap:.5rem}.bank-modal-footer form:first-child{margin-right:auto}</style>
-<style>.details-tab,.transaction-view{color:#64748b;transition:background-color .15s,color .15s}.details-tab:hover,.transaction-view:hover{background:#f8fafc;color:#0f172a}.details-tab[aria-selected="true"],.transaction-view[aria-selected="true"]{background:#f1f5f9;color:#0f172a}.details-tab:focus-visible,.transaction-view:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}.bank-table-footer{position:static}.bank-board-scroll{max-height:20rem;min-height:9rem}@media(max-width:640px){[data-reconciliation-details]>footer>*{flex:1}[data-reconciliation-details]>footer form button{width:100%}.bank-board-scroll{max-height:18rem;min-height:8rem}}</style>
+<style>.app-shell__main:has([data-reconciliation-details]){display:flex;flex-direction:column}.details-tab,.transaction-view{color:#64748b;transition:background-color .15s,color .15s}.details-tab:hover,.transaction-view:hover{background:#f8fafc;color:#0f172a}.details-tab[aria-selected="true"],.transaction-view[aria-selected="true"]{background:#f1f5f9;color:#0f172a}.details-tab:focus-visible,.transaction-view:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}.bank-table-footer{position:static}.bank-board-scroll{max-height:20rem;min-height:9rem}@media(max-width:640px){[data-reconciliation-details]>footer>*{flex:1}[data-reconciliation-details]>footer form button{width:100%}.bank-board-scroll{max-height:18rem;min-height:8rem}}</style>
 <script>
 const detailsTabs = [...document.querySelectorAll('[data-details-tab]')];
 const detailsPanels = [...document.querySelectorAll('[data-details-panel]')];

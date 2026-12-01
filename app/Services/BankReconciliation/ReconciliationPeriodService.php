@@ -186,7 +186,7 @@ class ReconciliationPeriodService
             ->sum('amount');
         $ledgerOut = (float) CashDisbursementPayment::query()
             ->forBankAccount($period->bank_account)
-            ->where('payment_method', 'bank_transfer')
+            ->whereIn('payment_method', ['bank_transfer', 'check'])
             ->whereBetween('payment_date', [$start->toDateString(), $end->toDateString()])
             ->whereHas('disbursement', fn ($query) => $query->where('status', 'approved')->whereNull('voided_at'))
             ->sum('amount');
@@ -279,6 +279,10 @@ class ReconciliationPeriodService
                     $entryUpdates['matched_contribution_id'] = $contribution->id;
                     $entryUpdates['matched_at'] = now();
                 } elseif ($item->system_record_type === 'cash_disbursement') {
+                    if ($transactionType !== 'withdrawal') {
+                        continue;
+                    }
+
                     $disbursement = CashDisbursement::query()
                         ->eligibleForWithdrawalMatching(
                             throughDate: $entry->transaction_date->toDateString(),
@@ -288,7 +292,27 @@ class ReconciliationPeriodService
                         ->where('amount', $entry->amount)
                         ->lockForUpdate()
                         ->first();
-                    if (! $disbursement || $transactionType !== 'withdrawal') {
+                    if (! $disbursement) {
+                        continue;
+                    }
+
+                    $payment = $disbursement?->payment;
+                    $paymentAccountMatches = $payment
+                        && ($payment->bank_account ?? config('bank_reconciliation.bank_accounts.0'))
+                            === ($entry->bank_account ?? config('bank_reconciliation.bank_accounts.0'));
+                    $paymentDateMatches = $payment
+                        && (! $payment->payment_date || ! $entry->transaction_date || $payment->payment_date->lte($entry->transaction_date));
+                    $checkReferenceMatches = $payment?->payment_method !== 'check'
+                        || (filled($payment?->reference_number) && filled($entry->reference_number)
+                            && strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $payment->reference_number))
+                                === strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $entry->reference_number)));
+                    if (! $payment
+                        || ! in_array($payment->payment_method, ['bank_transfer', 'check'], true)
+                        || ! $paymentAccountMatches
+                        || ! $paymentDateMatches
+                        || ! $checkReferenceMatches
+                        || $disbursement->withdrawalMatch()->exists()
+                        || bccomp((string) $payment->amount, (string) $entry->amount, 2) !== 0) {
                         continue;
                     }
                     $entry->matchedDisbursements()->syncWithoutDetaching([

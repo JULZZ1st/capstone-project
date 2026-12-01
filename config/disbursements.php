@@ -14,9 +14,10 @@ return [
 
     'barangay' => [
         'name' => env('BARANGAY_NAME', env('APP_NAME', 'Barangay Donation Platform')),
-        'city_municipality' => env('BARANGAY_CITY_MUNICIPALITY'),
-        'province' => env('BARANGAY_PROVINCE'),
-        'location_barangay' => env('BARANGAY_BARANGAY'),
+        'city_municipality' => env('BARANGAY_CITY_MUNICIPALITY', 'Cebu City'),
+        'province' => env('BARANGAY_PROVINCE', 'Cebu Province'),
+        'location_barangay' => env('BARANGAY_BARANGAY', 'Barangay Kamputhaw'),
+        'punong_barangay_name' => env('PUNONG_BARANGAY_NAME'),
         'tel_no' => env('BARANGAY_TEL_NO'),
     ],
 ];

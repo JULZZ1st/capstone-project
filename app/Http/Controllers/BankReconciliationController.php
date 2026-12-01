@@ -12,14 +12,17 @@ use App\Http\Requests\BankReconciliation\ResolveReconciliationDiscrepancyRequest
 use App\Http\Requests\BankReconciliation\ReconcileLedgerEntryRequest;
 use App\Http\Requests\BankReconciliation\StoreBankWithdrawalRequest;
 use App\Http\Requests\BankReconciliation\StoreWithdrawalDisbursementMatchRequest;
+use App\Http\Requests\BankReconciliation\RejectWithdrawalSuggestionRequest;
 use App\Models\BankLedgerEntry;
 use App\Models\BankReconciliation;
 use App\Models\CashDisbursement;
 use App\Models\Contribution;
 use App\Models\ReconciliationDiscrepancy;
+use App\Models\BankMatchSuggestion;
 use App\Services\BankReconciliation\ImportBankStatement;
 use App\Services\BankReconciliation\LedgerMatchFinder;
 use App\Services\BankReconciliation\MatchWithdrawalDisbursements;
+use App\Services\BankReconciliation\WithdrawalMatchSuggestionFinder;
 use App\Services\BankReconciliation\ReconcileLedgerEntry;
 use App\Services\BankReconciliation\ReconciliationPeriodService;
 use App\Services\BankReconciliation\ReconciliationPeriodGuard;
@@ -34,7 +37,7 @@ use Illuminate\View\View;
 
 class BankReconciliationController extends Controller
 {
-    public function index(LedgerMatchFinder $matchFinder): View
+    public function index(LedgerMatchFinder $matchFinder, WithdrawalMatchSuggestionFinder $withdrawalMatchFinder): View
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
 
@@ -142,6 +145,9 @@ class BankReconciliationController extends Controller
         $suggestions = $ledgerEntries->mapWithKeys(
             fn (BankLedgerEntry $entry) => [$entry->id => $matchFinder->suggest($entry, $pendingReceipts)]
         );
+        $withdrawalSuggestions = $withdrawals->mapWithKeys(
+            fn (BankLedgerEntry $entry) => [$entry->id => $withdrawalMatchFinder->suggest($entry, $eligibleDisbursements)]
+        )->filter(fn ($suggestions) => $suggestions->isNotEmpty());
         $boardBankTransactions = $activePeriod
             ? BankLedgerEntry::query()
                 ->forBankAccount($activePeriod->bank_account)
@@ -163,7 +169,7 @@ class BankReconciliationController extends Controller
             }))->orderBy('received_at')->get();
         $boardDisbursements = CashDisbursement::query()
             ->approvedActive()
-            ->whereHas('payment', fn ($payment) => $payment->where('payment_method', 'bank_transfer'))
+            ->whereHas('payment', fn ($payment) => $payment->whereIn('payment_method', ['bank_transfer', 'check']))
             ->with(['requester:id,first_name,last_name,name', 'withdrawalMatch', 'payment'])
             ->when($activePeriod, fn ($query, $period) => $query
                 ->whereHas('payment', fn ($payment) => $payment
@@ -184,6 +190,7 @@ class BankReconciliationController extends Controller
             'ledgerEntries' => $ledgerEntries,
             'pendingReceipts' => $pendingReceipts,
             'suggestions' => $suggestions,
+            'withdrawalSuggestions' => $withdrawalSuggestions,
             'unreconciledFeedCount' => BankLedgerEntry::query()->incoming()->needsReview()->count(),
             'pendingReceiptsCount' => Contribution::query()->eligibleForReconciliation()->count(),
             'withdrawals' => $withdrawals,
@@ -233,11 +240,11 @@ class BankReconciliationController extends Controller
         ]);
     }
 
-    public function details(BankReconciliation $period, LedgerMatchFinder $matchFinder): View
+    public function details(BankReconciliation $period, LedgerMatchFinder $matchFinder, WithdrawalMatchSuggestionFinder $withdrawalMatchFinder): View
     {
         request()->merge(['period_id' => $period->getKey()]);
 
-        return $this->index($matchFinder);
+        return $this->index($matchFinder, $withdrawalMatchFinder);
     }
 
     public function createPeriod(CreateReconciliationPeriodRequest $request, ReconciliationPeriodService $periods): RedirectResponse
@@ -441,6 +448,25 @@ class BankReconciliationController extends Controller
         return redirect()
             ->route('bank-reconciliation.index', ['tab' => 'outgoing'])
             ->with('success', 'Withdrawal match selection updated.');
+    }
+
+    public function rejectWithdrawalSuggestion(RejectWithdrawalSuggestionRequest $request, BankLedgerEntry $withdrawal): RedirectResponse
+    {
+        $id = (int) $request->validated('cash_disbursement_id');
+        BankMatchSuggestion::query()->updateOrCreate(
+            ['bank_ledger_entry_id' => $withdrawal->id, 'cash_disbursement_id' => $id],
+            ['status' => 'rejected', 'score' => 0, 'match_reasons' => [], 'reviewed_by' => $request->user()->id, 'reviewed_at' => now()],
+        );
+
+        \App\Models\SecurityActivityEvent::query()->create([
+            'actor_id' => $request->user()->id,
+            'action' => 'bank_reconciliation_suggestion_rejected',
+            'summary' => "{$request->user()->name} rejected a suggested fund-request match for bank ledger entry #{$withdrawal->id}.",
+            'metadata' => ['bank_ledger_entry_id' => $withdrawal->id, 'cash_disbursement_id' => $id],
+            'occurred_at' => now(),
+        ]);
+
+        return back()->with('success', 'Suggestion rejected. The bank transaction remains unreconciled.');
     }
 
     public function finalizeWithdrawal(StoreWithdrawalDisbursementMatchRequest $request, BankLedgerEntry $withdrawal, MatchWithdrawalDisbursements $matcher): RedirectResponse

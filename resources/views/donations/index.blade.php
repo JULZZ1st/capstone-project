@@ -12,7 +12,7 @@
         </x-alert>
     @endif
 
-    <div class="donations-page flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+    <div class="donations-page flex min-h-0 flex-col gap-4">
             <x-donations.filter-bar
                 :filters="$filters"
                 :types="$availableDonationTypes"
@@ -40,8 +40,8 @@
         @if ($contributions->count())
             <x-donations.table :contributions="$contributions" />
         @else
-            <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div class="p-8">
+                <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div class="px-5 py-12 sm:px-8">
                     <x-dashboard.empty-state
                         icon="cube"
                         :message="request()->hasAny(['search', 'type', 'date_from', 'date_to', 'donor_id', 'item', 'category'])

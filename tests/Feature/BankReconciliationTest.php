@@ -1649,6 +1649,82 @@ XML);
             ->assertOk()->assertSee('Verified the bank advice and documented the correction.');
     }
 
+    public function test_landbank_check_payment_can_be_explicitly_matched_and_finalized(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $check = $this->cashDisbursement(['amount' => 1250]);
+        $check->payment()->update([
+            'payment_method' => 'check',
+            'reference_number' => 'CHK-1001',
+            'bank_account' => config('bank_reconciliation.bank_accounts.0'),
+        ]);
+        $withdrawal = $this->withdrawalEntry([
+            'amount' => 1250,
+            'reference_number' => 'CHK 1001',
+            'transaction_date' => '2026-09-13',
+        ]);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.withdrawals.reconcile', $withdrawal), [
+            'disbursement_ids' => [$check->id],
+            'finalize' => 1,
+        ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+
+        $this->assertDatabaseHas('bank_ledger_entries', ['id' => $withdrawal->id, 'status' => 'reconciled']);
+        $this->assertDatabaseHas('bank_withdrawal_disbursement_matches', [
+            'bank_ledger_entry_id' => $withdrawal->id,
+            'cash_disbursement_id' => $check->id,
+        ]);
+    }
+
+    public function test_check_payment_reference_mismatch_stays_unreconciled(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $check = $this->cashDisbursement(['amount' => 1250]);
+        $check->payment()->update([
+            'payment_method' => 'check',
+            'reference_number' => 'CHK-1001',
+            'bank_account' => config('bank_reconciliation.bank_accounts.0'),
+        ]);
+        $withdrawal = $this->withdrawalEntry([
+            'amount' => 1250,
+            'reference_number' => 'CHK-9999',
+            'transaction_date' => '2026-09-13',
+        ]);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.withdrawals.reconcile', $withdrawal), [
+            'disbursement_ids' => [$check->id],
+            'finalize' => 1,
+        ])->assertSessionHasErrors('disbursement_ids');
+
+        $this->assertDatabaseHas('bank_ledger_entries', ['id' => $withdrawal->id, 'status' => 'unreconciled']);
+        $this->assertDatabaseMissing('bank_withdrawal_disbursement_matches', [
+            'bank_ledger_entry_id' => $withdrawal->id,
+            'cash_disbursement_id' => $check->id,
+        ]);
+    }
+
+    public function test_check_payments_are_included_in_financial_ledger_outflow(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $check = $this->cashDisbursement(['amount' => 1250, 'requested_date' => '2026-09-12']);
+        $check->payment()->update([
+            'payment_method' => 'check',
+            'reference_number' => 'CHK-1002',
+            'payment_date' => '2026-09-12',
+            'bank_account' => config('bank_reconciliation.bank_accounts.0'),
+        ]);
+
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-09-01',
+            'period_end' => '2026-09-30',
+            'opening_balance' => 10000,
+            'bank_ending_balance' => 8750,
+            'prepared_by' => $staff->id,
+        ]);
+
+        $this->assertSame(1250.0, (float) $period->fresh()->financial_ledger_cash_out);
+    }
+
     private function ledgerEntry(array $overrides = []): BankLedgerEntry
     {
         return BankLedgerEntry::query()->create(array_merge([

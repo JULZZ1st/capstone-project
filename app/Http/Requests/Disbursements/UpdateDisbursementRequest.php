@@ -28,7 +28,6 @@ class UpdateDisbursementRequest extends FormRequest
             'city_municipality' => ['nullable', 'string', 'max:255'],
             'barangay' => ['nullable', 'string', 'max:255'],
             'payee_tin' => ['nullable', 'string', 'max:30'],
-            'fund_source' => ['required', 'string', Rule::in(config('disbursements.fund_sources', []))],
             'obr_number' => ['nullable', 'string', 'max:255'],
             'requested_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],

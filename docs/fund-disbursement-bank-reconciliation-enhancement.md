@@ -2,6 +2,8 @@
 
 This document describes the implemented Fund Disbursement and Bank Reconciliation workflow. The focused coverage is in `tests/Feature/DisbursementWorkflowTest.php` and `tests/Feature/BankReconciliationTest.php`.
 
+> **Scope note:** this document covers the withdrawal↔disbursement matching subsystem at the individual `BankLedgerEntry` level (via `MatchWithdrawalDisbursements`), and describes the Fund Request's earlier, simpler field set (Amount/Purpose/Recipient/Date only). The broader period-based maker-checker reconciliation workflow — reconciliation periods, the discrepancy review process, submit/approve/reject/reopen, calculations, and the COA Annex 11 export — is documented in `docs/pages-documentation/bank-reconciliation-design.md`. The Fund Request module's current full field set, Annex 12 Disbursement Voucher generation, treasurer certification, signed-voucher upload, progress tracker, and payment recording are documented in `docs/pages-documentation/fund-request-design.md` and `docs/pages-documentation/fund-request-ui-guide.md`.
+
 ### 1. Staff Creates a Fund Disbursement Request
 
 The **Fund Disbursements** page accepts:

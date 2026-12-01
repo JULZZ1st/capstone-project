@@ -123,9 +123,7 @@ class CashDisbursement extends Model
 
     public function hasSignedVoucherForApproval(): bool
     {
-        return $this->signed_voucher_status === 'pending_review'
-            || $this->signed_voucher_status === 'approved'
-            || $this->latestVoucher()->whereIn('review_status', ['pending_review', 'approved'])->exists();
+        return $this->latestVoucher()->whereIn('review_status', ['pending_review', 'approved'])->exists();
     }
 
     public function scopeApprovedActive($query)
@@ -138,9 +136,7 @@ class CashDisbursement extends Model
     public function scopeEligibleForWithdrawalMatching($query, ?int $withdrawalId = null, ?string $throughDate = null, ?string $bankAccount = null)
     {
         return $query->approvedActive()
-            ->where(function ($query) {
-                $query->whereHas('payment', fn ($payment) => $payment->where('payment_method', 'bank_transfer'));
-            })
+            ->whereHas('payment', fn ($payment) => $payment->whereIn('payment_method', ['bank_transfer', 'check']))
             ->when($throughDate, fn ($query, $date) => $query->whereHas('payment', fn ($payment) => $payment->whereDate('payment_date', '<=', $date)))
             ->when($bankAccount, fn ($query, $account) => $query->whereHas('payment', fn ($payment) => $payment->forBankAccount($account)))
             ->where(function ($query) use ($withdrawalId) {

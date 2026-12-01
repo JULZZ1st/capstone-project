@@ -16,6 +16,15 @@ class UploadSignedVoucherRequest extends FormRequest
     {
         return [
             'signed_voucher' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'physical_certification_confirmed' => ['accepted'],
+            'certification_notes' => ['nullable', 'string', 'max:2000'],
         ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'certification_notes' => trim((string) $this->input('certification_notes')) ?: null,
+        ]);
     }
 }

@@ -23,8 +23,12 @@ class ApproveDisbursement
                 throw ValidationException::withMessages(['disbursement' => 'The requester cannot approve their own fund request.']);
             }
 
-            if (! $disbursement->hasTreasurerCertification()) {
-                throw ValidationException::withMessages(['disbursement' => 'The Treasurer\'s physical certification must be recorded before this fund request can be approved.']);
+            if (! filled($disbursement->dv_number)) {
+                throw ValidationException::withMessages(['disbursement' => 'The Staff requester must generate the Annex 12 DV before this fund request can be approved.']);
+            }
+
+            if (! $disbursement->hasSignedVoucherForApproval()) {
+                throw ValidationException::withMessages(['disbursement' => 'A signed DV must be uploaded before this fund request can be approved.']);
             }
 
             $disbursement->forceFill(['status' => 'approved', 'approved_by' => $approver->id, 'approved_at' => now()])->save();

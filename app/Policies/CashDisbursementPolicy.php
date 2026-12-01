@@ -23,10 +23,9 @@ class CashDisbursementPolicy
 
     public function update(User $user, CashDisbursement $disbursement): bool
     {
-        return $this->sameWorkspace($user, $disbursement)
-            && $user->hasRole('staff')
-            && $disbursement->isPending()
-            && (int) $disbursement->requested_by === (int) $user->id;
+        // Fund Requests are immutable after submission; corrections follow the
+        // controlled workflow rather than editing the submitted record.
+        return false;
     }
 
     public function view(User $user, CashDisbursement $disbursement): bool
@@ -40,25 +39,9 @@ class CashDisbursementPolicy
             && ! $disbursement->isVoided()
             && $user->hasRole('staff')
             && (int) $disbursement->requested_by === (int) $user->id
-            && in_array($disbursement->status, ['pending', 'approved'], true);
-    }
-
-    public function requestMissingSignedVoucher(User $user, CashDisbursement $disbursement): bool
-    {
-        return $this->sameWorkspace($user, $disbursement)
-            && ! $disbursement->isVoided()
-            && $user->hasRole('admin')
-            && in_array($disbursement->status, ['pending', 'approved'], true)
-            && (int) $disbursement->requested_by !== (int) $user->id;
-    }
-
-    public function recordTreasurerCertification(User $user, CashDisbursement $disbursement): bool
-    {
-        return $this->sameWorkspace($user, $disbursement)
-            && $user->hasRole('staff')
-            && $disbursement->isPending()
-            && (int) $disbursement->requested_by === (int) $user->id
-            && ! $disbursement->hasTreasurerCertification();
+            && $disbursement->status === 'pending'
+            && filled($disbursement->dv_number)
+            && (! $disbursement->latestVoucher()->exists() || $disbursement->latestVoucher()->where('review_status', 'missing')->exists());
     }
 
     public function recordPayment(User $user, CashDisbursement $disbursement): bool
@@ -76,12 +59,37 @@ class CashDisbursementPolicy
         return $this->sameWorkspace($user, $disbursement)
             && $user->hasRole('admin')
             && $disbursement->isPending()
-            && (int) $disbursement->requested_by !== (int) $user->id;
+            && (int) $disbursement->requested_by !== (int) $user->id
+            && filled($disbursement->dv_number)
+            && $disbursement->hasSignedVoucherForApproval();
     }
 
     public function reject(User $user, CashDisbursement $disbursement): bool
     {
-        return $this->approve($user, $disbursement);
+        return $this->sameWorkspace($user, $disbursement)
+            && $user->hasRole('admin')
+            && $disbursement->isPending()
+            && (int) $disbursement->requested_by !== (int) $user->id
+            && filled($disbursement->dv_number);
+    }
+
+    public function generateVoucher(User $user, CashDisbursement $disbursement): bool
+    {
+        return $this->sameWorkspace($user, $disbursement)
+            && $user->hasRole('staff')
+            && $disbursement->isPending()
+            && ! $disbursement->isVoided()
+            && (int) $disbursement->requested_by === (int) $user->id
+            && blank($disbursement->dv_number);
+    }
+
+    public function viewVoucher(User $user, CashDisbursement $disbursement): bool
+    {
+        return $this->sameWorkspace($user, $disbursement)
+            && $user->hasRole(['admin', 'staff'])
+            && filled($disbursement->dv_number)
+            && ! $disbursement->isVoided()
+            && ($user->hasRole('admin') || (int) $disbursement->requested_by === (int) $user->id);
     }
 
     public function void(User $user, CashDisbursement $disbursement): bool

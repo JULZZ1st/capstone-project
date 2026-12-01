@@ -45,7 +45,6 @@ class DisbursementWorkflowTest extends TestCase
             'recipient' => 'Juan Dela Cruz',
             'payee_address' => '123 Main Street, Poblacion',
             'payee_tin' => '123-456-789',
-            'fund_source' => 'General Fund',
             'obr_number' => 'OBR-2026-001',
             'requested_date' => '2026-09-12',
             'notes' => 'Urgent dialysis support',
@@ -63,7 +62,7 @@ class DisbursementWorkflowTest extends TestCase
             'payee_tin' => '123-456-789',
             'fund_source' => 'General Fund',
             'obr_number' => 'OBR-2026-001',
-            'dv_number' => '2026-09-0001',
+            'dv_number' => null,
         ]);
         $this->assertSame('2026-09-12', CashDisbursement::query()->firstOrFail()->requested_date->toDateString());
 
@@ -125,7 +124,7 @@ class DisbursementWorkflowTest extends TestCase
         $this->assertDatabaseCount('cash_disbursements', 0);
     }
 
-    public function test_editing_a_request_preserves_a_hidden_legacy_supporting_reference(): void
+    public function test_submitted_requests_cannot_be_edited(): void
     {
         $requester = $this->userWithRole('staff');
         $disbursement = CashDisbursement::query()->create([
@@ -149,34 +148,26 @@ class DisbursementWorkflowTest extends TestCase
                 'fund_source' => 'General Fund',
                 'requested_date' => '2026-09-12',
             ])
-            ->assertRedirect();
+            ->assertForbidden();
 
         $this->assertDatabaseHas('cash_disbursements', [
             'id' => $disbursement->id,
-            'amount' => 150,
+            'amount' => 100,
             'supporting_reference' => 'Legacy purchase request 001',
         ]);
     }
 
-    public function test_new_requests_receive_sequential_dv_numbers_once(): void
+    public function test_staff_generates_a_dv_once_and_admin_cannot_generate_for_staff_request(): void
     {
         $requester = $this->userWithRole('staff');
-        $payload = [
-            'amount' => 100,
-            'purpose' => 'Sequential DV test',
-            'recipient' => 'Test Payee',
-            'payee_address' => 'Test Address',
-            'fund_source' => 'General Fund',
-            'requested_date' => '2026-09-12',
-        ];
-
-        $this->actingAs($requester)->post(route('disbursements.store'), $payload)->assertRedirect();
-        $this->actingAs($requester)->post(route('disbursements.store'), $payload)->assertRedirect();
-
-        $this->assertSame(
-            ['2026-09-0001', '2026-09-0002'],
-            CashDisbursement::query()->orderBy('id')->pluck('dv_number')->all(),
-        );
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $this->actingAs($admin)->get(route('disbursements.voucher', $disbursement))->assertForbidden();
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement))->assertOk();
+        $firstNumber = $disbursement->fresh()->dv_number;
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement))->assertOk();
+        $this->assertSame($firstNumber, $disbursement->fresh()->dv_number);
+        $this->assertDatabaseHas('security_activity_events', ['action' => 'disbursement_dv_generated', 'actor_id' => $requester->id]);
     }
 
     public function test_requester_cannot_approve_own_disbursement(): void
@@ -198,6 +189,7 @@ class DisbursementWorkflowTest extends TestCase
 
     public function test_admin_approval_is_audited(): void
     {
+        Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
         $disbursement = CashDisbursement::query()->create([
@@ -205,9 +197,11 @@ class DisbursementWorkflowTest extends TestCase
             'purpose' => 'Emergency supplies',
             'requested_by' => $requester->id,
             'status' => 'pending',
+            'dv_number' => '2026-09-0001',
             'treasurer_certified_by' => $requester->id,
             'treasurer_certified_at' => now(),
         ]);
+        $this->signedVoucher($requester, $disbursement);
         $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))->assertRedirect();
 
         $this->assertDatabaseHas('cash_disbursements', ['id' => $disbursement->id, 'status' => 'approved', 'approved_by' => $admin->id]);
@@ -237,9 +231,41 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('PHP 1,250.00')
             ->assertDontSee('MED-001')
             ->assertSee('Prescription support')
-            ->assertDontSee('Approve')
+            ->assertDontSee(route('disbursements.approve', $disbursement), false)
+            ->assertDontSee('Reject Fund Request')
+            ->assertDontSee('Admin decision')
+            ->assertSee('Request progress')
+            ->assertSee('Request Submitted')
+            ->assertSee('DV Generated')
+            ->assertSee('For Admin Review')
+            ->assertSee('Admin Approved or Rejected')
+            ->assertSee('Action needed');
+    }
+
+    public function test_admin_sees_approve_and_reject_after_staff_generates_dv(): void
+    {
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = CashDisbursement::query()->create([
+            'amount' => 1250,
+            'purpose' => 'Certified emergency supplies',
+            'requested_by' => $requester->id,
+            'status' => 'pending',
+            'dv_number' => '2026-09-0001',
+        ]);
+        $this->signedVoucher($requester, $disbursement);
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertOk()
             ->assertSee('Admin decision')
-            ->assertSee("Staff must record the Treasurer's physical Box B certification before approval.", false);
+            ->assertSee('Approve')
+            ->assertSee('Reject')
+            ->assertSee('Admin Approved or Rejected')
+            ->assertSee('data-progress-step="review" data-progress-state="current"', false)
+            ->assertSee('Signed DV and Physical Certification')
+            ->assertSee('View Signed Voucher')
+            ->assertDontSee('Submit Signed DV');
     }
 
     public function test_admin_can_approve_another_users_pending_request_from_request_history(): void
@@ -298,14 +324,19 @@ class DisbursementWorkflowTest extends TestCase
             ->get(route('disbursements.show', $disbursement))
             ->assertOk()
             ->assertSee('Emergency supplies')
-            ->assertDontSee('Admin Review')
-            ->assertDontSee('Approve')
+            ->assertDontSee('Admin decision')
+            ->assertDontSee(route('disbursements.approve', $disbursement), false)
             ->assertDontSee('Reject Fund Request')
-            ->assertSee('Generate Disbursement Voucher')
-            ->assertSee(route('disbursements.voucher', $disbursement), false);
+            ->assertSee('Generate and Print Annex 12 DV')
+            ->assertSee(route('disbursements.voucher', $disbursement), false)
+            ->assertDontSee('Signature Pad')
+            ->assertDontSee('Awaiting Physical Signatures')
+            ->assertDontSee('Signed DV Uploaded')
+            ->assertDontSee('Upload physically signed Annex 12 DV')
+            ->assertDontSee('Missing signed DV documents requested');
     }
 
-    public function test_staff_can_download_a_disbursement_voucher_before_approval(): void
+    public function test_only_requesting_staff_can_generate_a_disbursement_voucher(): void
     {
         $requester = $this->userWithRole('staff');
         $disbursement = CashDisbursement::query()->create([
@@ -318,6 +349,7 @@ class DisbursementWorkflowTest extends TestCase
             'status' => 'pending',
         ]);
 
+        $this->actingAs($this->userWithRole('admin'))->get(route('disbursements.voucher', $disbursement))->assertForbidden();
         $response = $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
 
         $response->assertOk()
@@ -326,14 +358,39 @@ class DisbursementWorkflowTest extends TestCase
         $this->assertStringStartsWith('%PDF', $response->getContent());
     }
 
+    public function test_annex_12_prints_verified_punong_barangay_name_before_approval(): void
+    {
+        config(['disbursements.barangay.punong_barangay_name' => 'Hon. Verified Punong Barangay']);
+        $requester = $this->userWithRole('staff');
+        $disbursement = $this->pendingDisbursement($requester);
+
+        $html = view('disbursements.pdf.voucher', [
+            'disbursement' => $disbursement->load(['requester', 'approver']),
+            'barangayProfile' => config('disbursements.barangay', []),
+            'dvPreparedAt' => now(),
+        ])->render();
+        $boxC = substr($html, strpos($html, '<b>C. Certified:</b>'));
+
+        $this->assertStringContainsString('Hon. Verified Punong Barangay', $boxC);
+        $this->assertStringContainsString('class="signature-line"', $boxC);
+        $this->assertStringNotContainsString($requester->name, $boxC);
+    }
+
     public function test_staff_can_upload_a_signed_pdf_and_preview_it_inline(): void
     {
         Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $disbursement = $this->pendingDisbursement($requester);
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
+        $this->actingAs($requester)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertSee('Upload signed Annex 12 DV')
+            ->assertSee('Submit Signed DV')
+            ->assertSee('physical_certification_confirmed');
 
         $response = $this->actingAs($requester)->post(route('disbursements.signed-voucher.upload', $disbursement), [
             'signed_voucher' => UploadedFile::fake()->create('signed-voucher.pdf', 20, 'application/pdf'),
+            'physical_certification_confirmed' => '1',
         ]);
 
         $response->assertRedirect();
@@ -347,7 +404,7 @@ class DisbursementWorkflowTest extends TestCase
         $preview->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', 'inline; filename="signed-voucher.pdf"; filename*=UTF-8\'\'signed-voucher.pdf');
     }
 
-    public function test_staff_can_upload_signed_voucher_after_admin_approval(): void
+    public function test_staff_cannot_upload_signed_voucher_after_admin_approval(): void
     {
         Storage::fake('local');
         $requester = $this->userWithRole('staff');
@@ -362,13 +419,14 @@ class DisbursementWorkflowTest extends TestCase
         $this->actingAs($requester)
             ->post(route('disbursements.signed-voucher.upload', $disbursement), [
                 'signed_voucher' => UploadedFile::fake()->create('fully-signed-voucher.pdf', 20, 'application/pdf'),
+                'physical_certification_confirmed' => '1',
             ])
-            ->assertRedirect();
+            ->assertForbidden();
 
         $this->assertDatabaseHas('cash_disbursements', [
             'id' => $disbursement->id,
             'status' => 'approved',
-            'signed_voucher_status' => 'pending_review',
+            'signed_voucher_status' => 'missing',
         ]);
     }
 
@@ -377,12 +435,14 @@ class DisbursementWorkflowTest extends TestCase
         Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $disbursement = $this->pendingDisbursement($requester);
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
 
         $this->actingAs($requester)->post(route('disbursements.signed-voucher.upload', $disbursement), [
             'signed_voucher' => UploadedFile::fake()->createWithContent(
                 'signed-voucher.png',
                 base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII='),
             ),
+            'physical_certification_confirmed' => '1',
         ])->assertRedirect();
 
         $preview = $this->actingAs($requester)->get(route('disbursements.signed-voucher.preview', $disbursement));
@@ -393,37 +453,44 @@ class DisbursementWorkflowTest extends TestCase
     {
         $requester = $this->userWithRole('staff');
         $disbursement = $this->pendingDisbursement($requester);
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
 
         $this->actingAs($requester)
             ->post(route('disbursements.signed-voucher.upload', $disbursement), [
                 'signed_voucher' => UploadedFile::fake()->create('signed-voucher.txt', 20, 'text/plain'),
+                'physical_certification_confirmed' => '1',
             ])
             ->assertSessionHasErrors('signed_voucher');
 
         $this->assertDatabaseCount('disbursement_vouchers', 0);
     }
 
-    public function test_admin_can_request_missing_signed_voucher_documents_and_staff_sees_reason(): void
+    public function test_approved_request_cannot_accept_signed_voucher_upload(): void
     {
+        Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
         $disbursement = $this->pendingDisbursement($requester);
-
-        $this->actingAs($admin)
-            ->patch(route('disbursements.signed-voucher.request', $disbursement), ['reason' => 'The Treasurer signature is missing.'])
-            ->assertRedirect();
-
-        $this->assertDatabaseHas('cash_disbursements', [
-            'id' => $disbursement->id,
-            'status' => 'pending',
-            'signed_voucher_status' => 'missing',
-            'signed_voucher_request_reason' => 'The Treasurer signature is missing.',
-        ]);
-        $this->assertDatabaseHas('security_activity_events', ['action' => 'disbursement_signed_voucher_documents_requested', 'actor_id' => $admin->id]);
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
+        $disbursement->forceFill([
+            'status' => 'approved',
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+        ])->save();
 
         $this->actingAs($requester)
-            ->get(route('disbursements.show', $disbursement))
-            ->assertSee('The Treasurer signature is missing.');
+            ->post(route('disbursements.signed-voucher.upload', $disbursement), [
+                'signed_voucher' => UploadedFile::fake()->create('late-signed-voucher.pdf', 20, 'application/pdf'),
+                'physical_certification_confirmed' => '1',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('disbursement_vouchers', 0);
+        $this->assertDatabaseHas('cash_disbursements', [
+            'id' => $disbursement->id,
+            'status' => 'approved',
+            'signed_voucher_status' => 'missing',
+        ]);
     }
 
     public function test_admin_cannot_approve_pending_request_without_treasurer_certification(): void
@@ -434,42 +501,65 @@ class DisbursementWorkflowTest extends TestCase
 
         $this->actingAs($admin)
             ->patch(route('disbursements.approve', $disbursement))
-            ->assertSessionHasErrors('disbursement');
+            ->assertForbidden();
 
         $this->assertDatabaseHas('cash_disbursements', ['id' => $disbursement->id, 'status' => 'pending']);
     }
 
-    public function test_admin_can_approve_after_treasurer_certification_without_signed_voucher(): void
+    public function test_admin_cannot_approve_after_staff_generates_dv_without_signed_voucher(): void
     {
         $requester = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
         $disbursement = $this->pendingDisbursement($requester);
-        $disbursement->update([
-            'treasurer_certified_by' => $requester->id,
-            'treasurer_certified_at' => now(),
-        ]);
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
 
-        $this->actingAs($admin)
-            ->patch(route('disbursements.approve', $disbursement))
-            ->assertRedirect();
+        $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))->assertForbidden();
+
+        $this->assertDatabaseHas('cash_disbursements', [
+            'id' => $disbursement->id,
+            'status' => 'pending',
+            'approved_by' => null,
+        ]);
+    }
+
+    public function test_admin_can_approve_after_signed_dv_is_uploaded(): void
+    {
+        Storage::fake('local');
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
+        $this->actingAs($requester)->post(route('disbursements.signed-voucher.upload', $disbursement), [
+            'signed_voucher' => UploadedFile::fake()->create('signed-voucher.pdf', 20, 'application/pdf'),
+            'physical_certification_confirmed' => '1',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->patch(route('disbursements.approve', $disbursement))->assertRedirect();
 
         $this->assertDatabaseHas('cash_disbursements', [
             'id' => $disbursement->id,
             'status' => 'approved',
             'approved_by' => $admin->id,
+            'signed_voucher_status' => 'approved',
         ]);
-        $this->assertDatabaseCount('disbursement_vouchers', 0);
+        $this->assertDatabaseHas('disbursement_vouchers', [
+            'cash_disbursement_id' => $disbursement->id,
+            'review_status' => 'approved',
+            'reviewed_by' => $admin->id,
+        ]);
     }
 
-    public function test_staff_can_record_treasurer_certification_and_audit_it(): void
+    public function test_staff_upload_records_physical_treasurer_certification_and_audit_it(): void
     {
         $requester = $this->userWithRole('staff');
         $disbursement = $this->pendingDisbursement($requester);
 
+        $this->actingAs($requester)->get(route('disbursements.voucher', $disbursement));
         $this->actingAs($requester)
-            ->post(route('disbursements.treasurer-certification.store', $disbursement), [
-                'certified' => '1',
-                'notes' => 'Box B completed on the printed voucher.',
+            ->post(route('disbursements.signed-voucher.upload', $disbursement), [
+                'signed_voucher' => UploadedFile::fake()->create('signed-voucher.pdf', 20, 'application/pdf'),
+                'physical_certification_confirmed' => '1',
+                'certification_notes' => 'Box B completed on the printed voucher.',
             ])
             ->assertRedirect();
 
@@ -479,7 +569,7 @@ class DisbursementWorkflowTest extends TestCase
             'treasurer_certification_notes' => 'Box B completed on the printed voucher.',
         ]);
         $this->assertDatabaseHas('security_activity_events', [
-            'action' => 'disbursement_treasurer_certified',
+            'action' => 'disbursement_physical_certification_recorded',
             'actor_id' => $requester->id,
         ]);
     }
@@ -630,6 +720,8 @@ class DisbursementWorkflowTest extends TestCase
             'purpose' => 'Relief goods',
             'requested_by' => $requester->id,
             'status' => 'pending',
+            'treasurer_certified_by' => $requester->id,
+            'treasurer_certified_at' => now(),
         ]);
 
         $this->actingAs($requester)
@@ -641,6 +733,7 @@ class DisbursementWorkflowTest extends TestCase
 
     public function test_admin_rejection_requires_reason_and_is_audited(): void
     {
+        Storage::fake('local');
         $requester = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
         $disbursement = CashDisbursement::query()->create([
@@ -648,7 +741,11 @@ class DisbursementWorkflowTest extends TestCase
             'purpose' => 'Relief goods',
             'requested_by' => $requester->id,
             'status' => 'pending',
+            'treasurer_certified_by' => $requester->id,
+            'treasurer_certified_at' => now(),
+            'dv_number' => '2026-09-0001',
         ]);
+        $this->signedVoucher($requester, $disbursement);
 
         $this->actingAs($admin)
             ->patch(route('disbursements.reject', $disbursement), [])
@@ -715,5 +812,26 @@ class DisbursementWorkflowTest extends TestCase
             'requested_by' => $requester->id,
             'status' => 'pending',
         ]);
+    }
+
+    private function signedVoucher(User $requester, CashDisbursement $disbursement): DisbursementVoucher
+    {
+        Storage::disk('local')->put("disbursements/{$disbursement->id}/signed-vouchers/signed.pdf", '%PDF-1.4 test');
+
+        return $disbursement->vouchers()->create([
+            'document_type' => 'signed_voucher',
+            'review_status' => 'pending_review',
+            'disk' => 'local',
+            'path' => "disbursements/{$disbursement->id}/signed-vouchers/signed.pdf",
+            'original_name' => 'signed.pdf',
+            'mime_type' => 'application/pdf',
+            'size' => 12,
+            'uploaded_by' => $requester->id,
+        ]);
+    }
+
+    private function signatureData(): string
+    {
+        return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     }
 }

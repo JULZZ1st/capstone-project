@@ -5,13 +5,13 @@
 @section('page-subtitle', 'Review request details before approval or rejection.')
 
 @section('content')
-    <div class="space-y-6">
+    <div class="mx-auto w-full max-w-4xl space-y-4">
         <div>
             <a href="{{ route('disbursements.index') }}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700">Back to Fund Requests</a>
         </div>
 
-        <section class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-            <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
+        <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div class="flex flex-col gap-3 border-b border-slate-200 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
                 <div>
                     <h2 class="text-base font-semibold text-slate-950">Fund Request Details #{{ $disbursement->id }}</h2>
                     <p class="mt-1 text-sm text-slate-600">{{ $disbursement->purpose }}</p>
@@ -25,36 +25,69 @@
                 <span class="sr-only">{{ $disbursement->status }}</span>
             </div>
 
+            <section class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4" aria-labelledby="fund-request-progress-heading" data-testid="fund-request-progress">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <h3 id="fund-request-progress-heading" class="text-sm font-semibold text-slate-950">Request progress</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">{{ $workflowProgress['outcome'] === 'rejected' ? 'This request was rejected.' : ($workflowProgress['current_index'] < count($workflowProgress['steps']) ? 'Next: '.$workflowProgress['steps'][$workflowProgress['current_index']]['label'].'.' : 'All workflow steps are complete.') }}</p>
+                    </div>
+                    @if ($workflowProgress['outcome'])
+                        <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold {{ $workflowProgress['outcome'] === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800' }}">{{ ucfirst($workflowProgress['outcome']) }}</span>
+                    @endif
+                </div>
+                <ol class="mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Fund request workflow steps">
+                    @foreach ($workflowProgress['steps'] as $index => $step)
+                        @php($isCurrent = $workflowProgress['outcome'] === null && ! $step['done'] && $index === $workflowProgress['current_index'])
+                        @php($isCompleted = $step['done'] && ! ($workflowProgress['outcome'] === 'rejected' && $step['key'] === 'approved'))
+                        @php($stepClasses = $isCompleted ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : ($isCurrent ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-500'))
+                        <li class="min-w-[10.5rem] flex-1 rounded-md border px-3 py-2 {{ $stepClasses }}" data-progress-step="{{ $step['key'] }}" data-progress-state="{{ $isCompleted ? 'completed' : ($isCurrent ? 'current' : 'upcoming') }}">
+                            <div class="flex items-start gap-2">
+                                <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full {{ $isCompleted ? 'bg-emerald-600 text-white' : ($isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500') }}" aria-hidden="true">
+                                    @if ($isCompleted)
+                                        <svg viewBox="0 0 20 20" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 10 3 3 7-7" /></svg>
+                                    @else
+                                        <span class="text-[10px] font-bold">{{ $index + 1 }}</span>
+                                    @endif
+                                </span>
+                                <span class="text-xs font-semibold leading-4">{{ $step['label'] }}</span>
+                            </div>
+                            @if ($step['at'])
+                                <time class="mt-1 block pl-7 text-[10px] opacity-75" datetime="{{ $step['at']->toIso8601String() }}">{{ $step['at']->format('M d, Y h:i A') }}</time>
+                            @elseif ($isCurrent)
+                                <span class="mt-1 block pl-7 text-[10px] font-medium">Action needed</span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ol>
+            </section>
+
+            <div class="space-y-5 px-4 py-5 sm:px-6">
             @can('update', $disbursement)
-                <div class="mt-4 flex justify-end">
+                <div class="flex justify-end">
                     <button type="button" data-open-edit-fund-request class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Edit Fund Request</button>
                 </div>
             @endcan
 
-            <div class="mt-4 flex flex-col gap-2 rounded-lg border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <p class="text-sm font-semibold text-blue-950">Ready for physical signatures</p>
-                    <p class="mt-1 text-xs text-blue-800">Generate the Annex 12 voucher now. Record the Treasurer's physical certification before Admin review; signed upload and payment remain separate steps.</p>
+            @canany(['generateVoucher', 'viewVoucher'], $disbursement)
+                <div class="mt-4 flex flex-col gap-2 rounded-lg border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p class="text-sm font-semibold text-blue-950">Annex 12 Disbursement Voucher</p>
+                        <p class="mt-1 text-xs text-blue-800">Staff generates and prints the Annex 12 voucher. Admin reviews the request after the DV is generated.</p>
+                    </div>
+                    <a href="{{ route('disbursements.voucher', $disbursement) }}" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">{{ filled($disbursement->dv_number) ? 'Print Annex 12 DV' : 'Generate and Print Annex 12 DV' }}</a>
                 </div>
-                <a href="{{ route('disbursements.voucher', $disbursement) }}" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">Generate Disbursement Voucher</a>
-            </div>
+            @endcanany
 
-            @if ($disbursement->signed_voucher_status === 'missing' && $disbursement->signed_voucher_request_reason)
-                <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="signed-voucher-missing-notice">
-                    <p class="font-semibold">Admin requested a signed voucher correction</p>
-                    <p class="mt-1">{{ $disbursement->signed_voucher_request_reason }}</p>
-                </div>
-            @endif
-
+            @if ($disbursement->latestVoucher || $disbursement->status === 'pending')
             <section class="mt-5 border-t border-slate-100 pt-5" aria-labelledby="signed-voucher-heading">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
-                        <h3 id="signed-voucher-heading" class="text-xs font-semibold uppercase tracking-wide text-slate-500">Signed Voucher</h3>
+                        <h3 id="signed-voucher-heading" class="text-xs font-semibold uppercase tracking-wide text-slate-500">Signed DV and Physical Certification</h3>
                         @if ($disbursement->latestVoucher)
                             <p class="mt-1 text-sm font-medium text-slate-900">{{ $disbursement->latestVoucher->original_name }}</p>
                             <p class="mt-1 text-xs text-slate-500">{{ strtoupper(pathinfo($disbursement->latestVoucher->original_name, PATHINFO_EXTENSION)) }} · {{ $disbursement->latestVoucher->review_status === 'pending_review' ? 'Pending Admin review' : ucfirst(str_replace('_', ' ', $disbursement->latestVoucher->review_status)) }}</p>
                         @else
-                            <p class="mt-1 text-sm text-slate-600">No signed voucher has been uploaded.</p>
+                            <p class="mt-1 text-sm text-slate-600">No signed DV has been uploaded.</p>
                         @endif
                     </div>
                     @if ($disbursement->latestVoucher)
@@ -63,20 +96,32 @@
                 </div>
 
                 @can('uploadSignedVoucher', $disbursement)
-                    <form method="POST" action="{{ route('disbursements.signed-voucher.upload', $disbursement) }}" enctype="multipart/form-data" class="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4" data-testid="signed-voucher-upload-form">
+                    <form method="POST" action="{{ route('disbursements.signed-voucher.upload', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4" data-testid="signed-voucher-upload-form">
                         @csrf
-                        <label for="signed_voucher" class="block text-sm font-semibold text-slate-800">Upload Signed Voucher</label>
-                        <p class="mt-1 text-xs text-slate-500">Upload the physically signed Annex 12 voucher as PDF, JPG, or PNG. Maximum size: 10 MB.</p>
-                        <div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
-                            <input id="signed_voucher" name="signed_voucher" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700">
-                            <button type="submit" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Submit Signed Voucher</button>
+                        <div>
+                            <label for="signed_voucher" class="block text-sm font-semibold text-amber-950">Upload signed Annex 12 DV</label>
+                            <p class="mt-1 text-xs text-amber-800">Upload the signed document as supporting evidence for Admin review. PDF, JPG, or PNG up to 10 MB.</p>
+                            <input id="signed_voucher" name="signed_voucher" type="file" accept=".pdf,.jpg,.jpeg,.png" required class="mt-2 block w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900">
+                            <x-form.error name="signed_voucher" />
                         </div>
-                        <x-form.error name="signed_voucher" />
+                        <label class="flex items-start gap-2 text-sm text-amber-950">
+                            <input type="checkbox" name="physical_certification_confirmed" value="1" required class="mt-1 rounded border-amber-400">
+                            <span>I confirm the physically signed Treasurer certification is included in this document.</span>
+                        </label>
+                        <x-form.error name="physical_certification_confirmed" />
+                        <div>
+                            <label for="certification_notes" class="block text-sm font-medium text-amber-950">Supporting notes (optional)</label>
+                            <textarea id="certification_notes" name="certification_notes" rows="2" maxlength="2000" class="mt-1 block w-full rounded-lg border-amber-300 bg-white text-sm"></textarea>
+                            <x-form.error name="certification_notes" />
+                        </div>
+                        <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">Submit Signed DV</button>
                     </form>
                 @endcan
-            </section>
 
-            <div class="mt-5">
+            </section>
+            @endif
+
+            <div class="border-t border-slate-100 pt-5">
                 <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">Request Details</h3>
                 <dl class="mt-3 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <div>
@@ -119,7 +164,7 @@
                 </dl>
             </div>
 
-            <div class="mt-6 border-t border-slate-100 pt-5" data-testid="actual-payment-section">
+            <div class="border-t border-slate-100 pt-5" data-testid="actual-payment-section">
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                         <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">Actual Fund Disbursement</h3>
@@ -135,7 +180,7 @@
                         <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Method</dt><dd class="mt-1 text-sm font-medium text-slate-950">{{ match($disbursement->payment->payment_method) { 'bank_transfer' => 'Bank Transfer', 'check' => 'Check', default => 'Cash' } }}</dd></div>
                         <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reference</dt><dd class="mt-1 text-sm font-medium text-slate-950">{{ $disbursement->payment->reference_number ?: 'Not provided' }}</dd></div>
                     </dl>
-                    @if($disbursement->payment->payment_method === 'bank_transfer')<p class="mt-2 text-xs text-slate-500">Reconciliation account: {{ $disbursement->payment->bank_account ?? config('bank_reconciliation.bank_accounts.0') }}</p>@endif
+                    @if(in_array($disbursement->payment->payment_method, ['bank_transfer', 'check'], true))<p class="mt-2 text-xs text-slate-500">Reconciliation account: {{ $disbursement->payment->bank_account ?? config('bank_reconciliation.bank_accounts.0') }}</p>@endif
                     <p class="mt-3 text-xs text-slate-500">Released by {{ $disbursement->payment->releaser?->name ?? 'Unknown user' }} on {{ $disbursement->payment->released_at->format('M d, Y h:i A') }}.</p>
                 @else
                     <div class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -175,7 +220,7 @@
                                 </div>
                                 @if(count(config('bank_reconciliation.bank_accounts', [])) > 1)
                                     <div>
-                                        <label for="payment_bank_account" class="block text-sm font-medium text-slate-700">Reconciliation Bank Account <span class="font-normal text-slate-500">(Bank Transfer)</span></label>
+                                        <label for="payment_bank_account" class="block text-sm font-medium text-slate-700">Reconciliation Bank Account <span class="font-normal text-slate-500">(Check or Bank Transfer)</span></label>
                                         <select id="payment_bank_account" name="bank_account" class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
                                             @foreach(config('bank_reconciliation.bank_accounts', []) as $account)<option value="{{ $account }}" @selected(old('bank_account', config('bank_reconciliation.bank_accounts.0')) === $account)>{{ $account }}</option>@endforeach
                                         </select>
@@ -205,30 +250,6 @@
                 </dl>
             </div>
 
-            @if ($disbursement->hasTreasurerCertification())
-                <div class="mt-6 rounded-lg border border-emerald-200 bg-emerald-50 p-4" data-testid="treasurer-certification-status">
-                    <p class="text-sm font-semibold text-emerald-900">Treasurer's physical certification recorded</p>
-                    <p class="mt-1 text-xs text-emerald-800">Recorded by {{ $disbursement->treasurerCertifier?->name ?? 'Unknown user' }} on {{ $disbursement->treasurer_certified_at?->format('M d, Y h:i A') }}.</p>
-                    @if ($disbursement->treasurer_certification_notes)
-                        <p class="mt-1 text-xs text-emerald-800">{{ $disbursement->treasurer_certification_notes }}</p>
-                    @endif
-                </div>
-            @can('approve', $disbursement)
-                <p class="mt-3 text-sm text-slate-600">Treasurer certification is recorded. Admin may now review this request.</p>
-            @endcan
-            @elseif ($disbursement->status === 'pending')
-                @can('recordTreasurerCertification', $disbursement)
-                    <form method="POST" action="{{ route('disbursements.treasurer-certification.store', $disbursement) }}" class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4" data-testid="treasurer-certification-form">
-                        @csrf
-                        <h3 class="text-sm font-semibold text-amber-950">Record Treasurer's Physical Certification</h3>
-                        <p class="mt-1 text-xs text-amber-900">Confirm that the Treasurer physically completed Box B on the printed voucher. This records the certification only; it does not approve or disburse the request.</p>
-                        <label class="mt-3 flex items-start gap-2 text-sm text-amber-950"><input type="checkbox" name="certified" value="1" required class="mt-0.5 rounded border-amber-300 text-amber-700 focus:ring-amber-500"><span>I confirm the Treasurer completed the required physical certification.</span></label>
-                        <textarea name="notes" rows="2" class="mt-3 block w-full rounded-md border-amber-300 text-sm focus:border-amber-500 focus:ring-amber-500" placeholder="Optional certification note"></textarea>
-                        <button type="submit" class="mt-3 inline-flex items-center rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800">Record Certification</button>
-                    </form>
-                @endcan
-            @endif
-
             @if ($disbursement->approved_by)
                 <p class="mt-5 text-sm text-slate-600">Approved by {{ $disbursement->approver?->name ?? 'Unknown approver' }} on {{ $disbursement->approved_at?->format('M d, Y h:i A') }}.</p>
             @endif
@@ -240,21 +261,19 @@
             @if ($disbursement->isVoided())
                 <p class="mt-5 text-sm font-semibold text-red-700">Cancelled by {{ $disbursement->voider?->name ?? 'Unknown user' }}. Cancellation Reason: {{ $disbursement->void_reason }}</p>
             @endif
+            </div>
         </section>
 
-        @can('approve', $disbursement)
+        @canany(['approve', 'reject'], $disbursement)
             <section class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 class="text-base font-semibold text-slate-950">Admin decision</h2>
-                @if (! $disbursement->hasTreasurerCertification())
-                    <p class="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Staff must record the Treasurer's physical Box B certification before approval.</p>
-                @endif
                 <div class="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    @if ($disbursement->hasTreasurerCertification())
+                    @can('approve', $disbursement)
                         <form method="POST" action="{{ route('disbursements.approve', $disbursement) }}">
                             @csrf @method('PATCH')
-                            <x-button>Approve</x-button>
+                            <x-button>Approve Request</x-button>
                         </form>
-                    @endif
+                    @endcan
 
                     <form method="POST" action="{{ route('disbursements.reject', $disbursement) }}" class="w-full space-y-2 lg:max-w-md">
                         @csrf @method('PATCH')
@@ -264,21 +283,8 @@
                         <x-button class="w-full">Reject</x-button>
                     </form>
                 </div>
-                @can('requestMissingSignedVoucher', $disbursement)
-                    <div class="mt-5 border-t border-slate-100 pt-4">
-                        <h3 class="text-sm font-semibold text-slate-900">Request Missing Documents</h3>
-                        <p class="mt-1 text-xs text-slate-500">Use this when a required voucher or certification document is missing or needs correction.</p>
-                        <form method="POST" action="{{ route('disbursements.signed-voucher.request', $disbursement) }}" class="mt-3 space-y-2">
-                            @csrf @method('PATCH')
-                            <label for="signed_voucher_request_reason" class="sr-only">Reason for requesting documents</label>
-                            <textarea id="signed_voucher_request_reason" name="reason" rows="3" required placeholder="Tell Staff which signed voucher document is missing or needs correction" class="block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"></textarea>
-                            <x-form.error name="reason" />
-                            <x-button>Request Missing Documents</x-button>
-                        </form>
-                    </div>
-                @endcan
             </section>
-        @endcan
+        @endcanany
     </div>
 
     @if ($disbursement->latestVoucher)

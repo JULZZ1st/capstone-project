@@ -35,7 +35,7 @@ class RecordDisbursementPayment
             }
 
             $payment = $disbursement->payment()->create([
-                'bank_account' => $data['payment_method'] === 'bank_transfer'
+                'bank_account' => in_array($data['payment_method'], ['bank_transfer', 'check'], true)
                     ? ($data['bank_account'] ?? config('bank_reconciliation.bank_accounts.0'))
                     : null,
                 'payment_date' => $data['payment_date'],
