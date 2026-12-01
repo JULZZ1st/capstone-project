@@ -3,6 +3,7 @@
     'name',
     'placeholder' => 'Select an option',
     'searchable' => false,
+    'compact' => false,
 ])
 
 <div class="relative min-w-0" data-custom-select data-custom-select-placeholder="{{ $placeholder }}" @if($searchable) data-custom-select-searchable @endif>
@@ -33,7 +34,7 @@
 
     <div
         id="{{ $id }}-menu"
-        class="fixed z-[200] hidden box-border max-h-60 max-w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-950/5"
+        class="fixed z-[200] hidden box-border {{ $compact ? 'max-h-48' : 'max-h-60' }} max-w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-950/5"
         role="listbox"
         aria-labelledby="{{ $id }}-trigger"
         data-custom-select-menu

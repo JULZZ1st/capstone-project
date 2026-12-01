@@ -166,51 +166,57 @@
         <p class="mt-1 text-sm text-slate-500">Select the donor's Cebu city or municipality and barangay. Street / Purok / House No. is optional.</p>
         <input type="hidden" id="{{ $prefix }}region" name="region" value="{{ $selectedRegionName }}" data-code="{{ $addressOptions['region']?->code }}">
         <div class="mt-3 grid gap-x-4 gap-y-4 sm:grid-cols-2">
-            <div>
+            <div class="min-w-0">
                 <label class="block text-sm font-medium text-slate-700">Region</label>
                 <div class="mt-1.5 flex h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">{{ $selectedRegionName === $centralVisayasName ? 'Central Visayas' : ($selectedRegionName ?: 'Not specified') }}</div>
             </div>
 
-            <div>
+            <div class="min-w-0">
                 <label for="{{ $prefix }}province" class="block text-sm font-medium text-slate-700">Province</label>
-                <select id="{{ $prefix }}province" name="province" data-address-province class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 px-3 pr-10 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100" @disabled(! $addressOptions['region'] && blank($selectedProvinceName))>
-                    <option value="" @selected(blank($selectedProvinceName) && ! $provinceIsNoneApplicable)>Select Province</option>
-                    <option value="" data-none-province @selected($provinceIsNoneApplicable)>Not Applicable (Independent City)</option>
-                    @if (filled($selectedProvinceName) && ! $addressOptions['province'])
-                        <option value="{{ $selectedProvinceName }}" selected>{{ $selectedProvinceName }}</option>
-                    @endif
-                    @foreach ($addressOptions['provinces'] as $province)
-                        <option value="{{ $province->name }}" data-code="{{ $province->code }}" @selected($addressOptions['province']?->code === $province->code)>{{ $province->name }}</option>
-                    @endforeach
-                </select>
+                <div class="mt-1.5 min-w-0">
+                    <x-form.custom-select id="{{ $prefix }}province" name="province" placeholder="Select Province" compact data-address-province aria-label="Province" :disabled="! $addressOptions['region'] && blank($selectedProvinceName)">
+                        <option value="" @selected(blank($selectedProvinceName) && ! $provinceIsNoneApplicable)>Select Province</option>
+                        <option value="" data-none-province @selected($provinceIsNoneApplicable)>Not Applicable (Independent City)</option>
+                        @if (filled($selectedProvinceName) && ! $addressOptions['province'])
+                            <option value="{{ $selectedProvinceName }}" selected>{{ $selectedProvinceName }}</option>
+                        @endif
+                        @foreach ($addressOptions['provinces'] as $province)
+                            <option value="{{ $province->name }}" data-code="{{ $province->code }}" @selected($addressOptions['province']?->code === $province->code)>{{ $province->name }}</option>
+                        @endforeach
+                    </x-form.custom-select>
+                </div>
                 <x-form.error name="province" />
             </div>
 
-            <div>
+            <div class="min-w-0">
                 <label for="{{ $prefix }}city_municipality" class="block text-sm font-medium text-slate-700">City / Municipality</label>
-                <select id="{{ $prefix }}city_municipality" name="city_municipality" data-address-city class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 px-3 pr-10 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100" @disabled(! $addressOptions['region'] && blank($selectedCityName))>
-                    <option value="" @selected(blank($selectedCityName))>Select City / Municipality</option>
-                    @if (filled($selectedCityName) && ! $addressOptions['city'])
-                        <option value="{{ $selectedCityName }}" selected>{{ $selectedCityName }}</option>
-                    @endif
-                    @foreach ($addressOptions['cities'] as $city)
-                        <option value="{{ $city->name }}" data-code="{{ $city->code }}" @selected($addressOptions['city']?->code === $city->code)>{{ $city->name }}</option>
-                    @endforeach
-                </select>
+                <div class="mt-1.5 min-w-0">
+                    <x-form.custom-select id="{{ $prefix }}city_municipality" name="city_municipality" placeholder="Select City / Municipality" compact data-address-city aria-label="City or Municipality" :disabled="! $addressOptions['region'] && blank($selectedCityName)">
+                        <option value="" @selected(blank($selectedCityName))>Select City / Municipality</option>
+                        @if (filled($selectedCityName) && ! $addressOptions['city'])
+                            <option value="{{ $selectedCityName }}" selected>{{ $selectedCityName }}</option>
+                        @endif
+                        @foreach ($addressOptions['cities'] as $city)
+                            <option value="{{ $city->name }}" data-code="{{ $city->code }}" @selected($addressOptions['city']?->code === $city->code)>{{ $city->name }}</option>
+                        @endforeach
+                    </x-form.custom-select>
+                </div>
                 <x-form.error name="city_municipality" />
             </div>
 
-            <div>
+            <div class="min-w-0">
                 <label for="{{ $prefix }}barangay" class="block text-sm font-medium text-slate-700">Barangay</label>
-                <select id="{{ $prefix }}barangay" name="barangay" data-address-barangay class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 px-3 pr-10 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100" @disabled(! $addressOptions['city'] && blank($selectedBarangayName))>
-                    <option value="" @selected(blank($selectedBarangayName))>Select Barangay</option>
-                    @if (filled($selectedBarangayName) && ! $addressOptions['barangay'])
-                        <option value="{{ $selectedBarangayName }}" selected>{{ $selectedBarangayName }}</option>
-                    @endif
-                    @foreach ($addressOptions['barangays'] as $barangayOption)
-                        <option value="{{ $barangayOption->name }}" data-code="{{ $barangayOption->code }}" @selected($addressOptions['barangay']?->code === $barangayOption->code)>{{ $barangayOption->name }}</option>
-                    @endforeach
-                </select>
+                <div class="mt-1.5 min-w-0">
+                    <x-form.custom-select id="{{ $prefix }}barangay" name="barangay" placeholder="Select Barangay" compact data-address-barangay aria-label="Barangay" :disabled="! $addressOptions['city'] && blank($selectedBarangayName)">
+                        <option value="" @selected(blank($selectedBarangayName))>Select Barangay</option>
+                        @if (filled($selectedBarangayName) && ! $addressOptions['barangay'])
+                            <option value="{{ $selectedBarangayName }}" selected>{{ $selectedBarangayName }}</option>
+                        @endif
+                        @foreach ($addressOptions['barangays'] as $barangayOption)
+                            <option value="{{ $barangayOption->name }}" data-code="{{ $barangayOption->code }}" @selected($addressOptions['barangay']?->code === $barangayOption->code)>{{ $barangayOption->name }}</option>
+                        @endforeach
+                    </x-form.custom-select>
+                </div>
                 <x-form.error name="barangay" />
             </div>
 
