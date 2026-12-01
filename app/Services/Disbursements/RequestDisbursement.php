@@ -10,8 +10,6 @@ use Illuminate\Support\Facades\DB;
 
 class RequestDisbursement
 {
-    public function __construct(private readonly GenerateDvNumber $dvNumberGenerator) {}
-
     public function handle(array $data, User $user): CashDisbursement
     {
         return DB::transaction(function () use ($data, $user) {
@@ -30,9 +28,11 @@ class RequestDisbursement
                 'city_municipality' => config('disbursements.barangay.city_municipality'),
                 'barangay' => config('disbursements.barangay.location_barangay'),
                 'payee_tin' => $data['payee_tin'] ?? null,
-                'fund_source' => $data['fund_source'],
+                // Fund source is configured at deployment level; the request form does not select it.
+                'fund_source' => $data['fund_source'] ?? config('disbursements.fund_sources.0'),
                 'obr_number' => $data['obr_number'] ?? null,
-                'dv_number' => $this->dvNumberGenerator->handle($workspaceId, $requestedDate),
+                // The Annex 12 DV is generated once by the Staff requester for physical signing.
+                'dv_number' => null,
                 'notes' => $data['notes'] ?? null,
                 'requested_by' => $user->id,
                 'status' => 'pending',
@@ -47,7 +47,6 @@ class RequestDisbursement
                     'disbursement_id' => $disbursement->id,
                     'purpose' => $disbursement->purpose,
                     'recipient' => $disbursement->recipient,
-                    'dv_number' => $disbursement->dv_number,
                     'requested_date' => $disbursement->requested_date?->toDateString(),
                 ],
                 'occurred_at' => now(),

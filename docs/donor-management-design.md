@@ -1,5 +1,7 @@
 # Donor Management Module Design
 
+> **Note:** this document describes a superseded `Donation`/`donations` model (`Donor hasMany Donation`, controller `DonationController`). The actual donor-donation link today is `Donor hasMany Contribution` (table `contributions`) — the dead `Donation` model/table no longer exist. See `docs/pages-documentation/donation-portal-design.md` for the current, code-verified donation model. This file otherwise still describes the separate Donor Management module (profile CRUD) and has not been fully rewritten, since that module is out of scope for the Donation Portal documentation pass.
+
 ## Purpose and Scope
 
 This document defines the implementation specification for the Donor Management module in the Barangay Donation Platform.

@@ -8,9 +8,10 @@ This guide describes the workflows that are currently implemented in the app.
 
 Anyone with an account can use the login page. To enter the main system, the account must be active and have one of these roles:
 
-- Administrator
-- Secretary
-- Treasurer
+- Admin
+- Staff
+
+> See `docs/pages-documentation/authentication-design.md` for the full account activation/deactivation workflow, workspace authorization, and known gaps (e.g. there is currently no forgot-password flow).
 
 ### Sign in
 
@@ -36,7 +37,7 @@ The app ends the session, invalidates the session data, creates a new security t
 - Inactive accounts cannot sign in.
 - Users who are required to change their password are sent to the password-change page before using the main system.
 - The main operational pages are protected by login, password-change, and role checks.
-- Administrators can open the System Administration area. Secretary and Treasurer accounts do not have access to that admin-only area.
+- Admins can open the System Administration area. Staff accounts do not have access to that admin-only area.
 
 ## Donor Management
 
@@ -97,9 +98,11 @@ If the donor has no donation history, the profile is deleted. If the donor alrea
 
 ### Who can use it
 
-Administrators, Secretaries, and Treasurers can open Fund Disbursements, submit requests, and view request details.
+Admin and Staff can open Fund Disbursements, submit requests, and view request details.
 
-Only an Administrator can approve, reject, or void a disbursement. The Administrator must be different from the person who submitted the request.
+Only an Admin can approve, reject, or void a disbursement. The Admin must be different from the person who submitted the request.
+
+> **Note:** this section covers only the basic create/approve/reject/void flow. The request also requires an Annex 12 Disbursement Voucher (DV) to be generated and signed, and a signed-voucher upload with Barangay Treasurer certification, before an Admin can approve it — see `docs/pages-documentation/fund-request-design.md` and `docs/pages-documentation/fund-request-ui-guide.md` for the current, complete workflow.
 
 ### Create a request
 
@@ -128,16 +131,16 @@ The table shows the date, recipient or payee, purpose, amount, requester, status
 
 ### Approve a request
 
-1. An Administrator opens a request that is still Pending Approval.
-2. The Administrator selects **Approve**.
+1. An Admin opens a request that is still Pending Approval.
+2. The Admin selects **Approve**.
 
-The request changes to approved, records the approving Administrator and approval time, and writes an approval event to the security activity log.
+The request changes to approved, records the approving Admin and approval time, and writes an approval event to the security activity log.
 
 The requester cannot approve their own request. The server checks this rule even if someone tries to submit the approval request directly.
 
 ### Reject a request
 
-1. An Administrator opens a request that is still Pending Approval and was submitted by another user.
+1. An Admin opens a request that is still Pending Approval and was submitted by another user.
 2. Enter a rejection reason.
 3. Select **Reject**.
 
@@ -147,7 +150,7 @@ The requester cannot reject their own request.
 
 ### Void an approved request
 
-1. An Administrator opens an approved request that has not already been voided.
+1. An Admin opens an approved request that has not already been voided.
 2. Choose **Void** from the request history actions.
 3. Enter the void reason.
 4. Confirm the void.
@@ -156,10 +159,10 @@ The request is marked voided and the void action is recorded. A voided request i
 
 ### Important rules and follow-up
 
-- Amount, recipient or payee, requested date, and purpose are required.
-- Supporting reference and notes or remarks are optional.
+- Amount, recipient or payee, payee address, emergency category, requested date, and purpose are required.
+- Payee TIN, OBR number, and notes or remarks are optional.
 - Only pending requests can be approved or rejected.
-- Only Administrators can approve or reject.
+- Only Admins can approve or reject.
 - The requester cannot approve or reject their own request.
 - Rejection and void actions require a reason.
 - Approved, non-voided disbursements remain available in **Bank Reconciliation → Outgoing Funds** for matching to a bank withdrawal.

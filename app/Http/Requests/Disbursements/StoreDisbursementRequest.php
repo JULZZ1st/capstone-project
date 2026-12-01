@@ -23,7 +23,6 @@ class StoreDisbursementRequest extends FormRequest
             'recipient' => ['required', 'string', 'max:255'],
             'payee_address' => ['required', 'string', 'max:255'],
             'payee_tin' => ['nullable', 'string', 'max:30'],
-            'fund_source' => ['required', 'string', Rule::in(config('disbursements.fund_sources', []))],
             'obr_number' => ['nullable', 'string', 'max:255'],
             'requested_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -41,7 +40,6 @@ class StoreDisbursementRequest extends FormRequest
             'city_municipality' => $this->nullableTrim('city_municipality'),
             'barangay' => $this->nullableTrim('barangay'),
             'payee_tin' => $this->nullableTrim('payee_tin'),
-            'fund_source' => trim((string) $this->input('fund_source')),
             'obr_number' => $this->nullableTrim('obr_number'),
             'notes' => $this->nullableTrim('notes'),
         ]);

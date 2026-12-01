@@ -2,7 +2,7 @@
 
 **Module:** In-Kind Inventory (Gina)
 **Related Requirements:** S7 (Stock-In), S8 (Stock-Out), S9 (Monitor Live Stock), S11 (Inventory Logs)
-**Source of truth:** `App\Services\Inventory\CreateInventoryItem`, `App\Services\Inventory\AdjustInventoryStock`, `App\Services\Inventory\InventoryAlertQuery`
+**Source of truth:** `App\Services\Inventory\CreateInventoryItem`, `App\Services\Inventory\AdjustInventoryStock`, `App\Services\Inventory\InventoryAlertQuery`, `App\Services\Inventory\PostContributionToInventory` (the in-kind-donation half of this lifecycle — see `docs/pages-documentation/donation-portal-design.md`)
 
 ## Overview
 

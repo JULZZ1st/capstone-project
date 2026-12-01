@@ -97,7 +97,7 @@ The stories below use the implemented role boundaries and current routes and ser
 - As an Admin, I want to create Staff accounts, so that daily work can be divided safely.
 - As a visitor, I should not be able to publicly self-register, so that accounts are created only by authorized administrators.
 
-Evidence: `routes/web.php`, `app/Http/Controllers/Auth/AuthenticatedSessionController.php`, `app/Http/Controllers/SystemSecurityController.php`, and `tests/Feature/Auth/RegistrationTest.php`.
+Evidence: `routes/web.php`, `app/Http/Controllers/Auth/AuthenticatedSessionController.php`, `app/Http/Controllers/SystemSecurityController.php`, and `tests/Feature/Auth/RegistrationTest.php`. Full detail — the FR-AUTH-01–07 requirement mapping, the complete middleware/permission reference, account activation/deactivation, workspace authorization, security validation, and known gaps (e.g. there is no forgot-password flow and no email verification) — is documented in `docs/pages-documentation/authentication-design.md`.
 
 ### Barangay access
 
@@ -129,7 +129,7 @@ Evidence: `app/Models/Donor.php`, `app/Policies/DonorPolicy.php`, `app/Http/Cont
 - As an Admin, I want to void an eligible un-reconciled cash donation, so that an error can be corrected with an audit trail.
 - As a user, I want a receipt number, donor, amount, method, and date recorded together, so that the transaction can be traced.
 
-Evidence: `app/Services/Donations/LogContribution.php`, `app/Models/Contribution.php`, `app/Policies/ContributionPolicy.php`, and `app/Http/Controllers/DonationController.php`.
+Evidence: `app/Services/Contributions/LogContribution.php`, `app/Models/Contribution.php`, `app/Policies/ContributionPolicy.php`, and `app/Http/Controllers/DonationPortalController.php`. Full detail — the SRS requirement mapping, receipt numbering, certificates/deed-of-donation, document review, and known gaps — is documented in `docs/pages-documentation/donation-portal-design.md` and `docs/pages-documentation/donation-portal-ui-guide.md`.
 
 ### In-kind donations
 
@@ -150,13 +150,17 @@ Evidence: `app/Models/InventoryItem.php`, `app/Models/InventoryStockMovement.php
 
 ### Fund disbursements
 
-- As a Staff, I want to request a disbursement, so that a planned payment can be reviewed.
+- As a Staff, I want to request a disbursement (a Fund Request), so that a planned payment can be reviewed.
+- As a Staff (the requester), I want to generate and print the Annex 12 Disbursement Voucher (DV) once my request is on file, so that it can be physically signed.
+- As a Staff (the requester), I want to upload the signed DV and confirm the Barangay Treasurer's certification, so that Admin can review it before approving.
+- As an Admin, I want to request missing or corrected signed documents, so that an incomplete Fund Request isn't approved by mistake.
 - As an Admin, I want to approve or reject a pending request, so that money cannot leave without independent review.
 - As a requester, I should not approve my own request, so that maker-checker control is preserved.
+- As a Staff, I want to record the actual payment once a request is approved, so that the disbursement is marked disbursed with a date, method, and reference.
 - As an Admin, I want to void an eligible disbursement with a reason, so that cancelled financial activity remains auditable.
 - As a user, I want disbursements limited to the barangay's data scope and protected from locked periods, so that financial history cannot be changed improperly.
 
-Evidence: `app/Services/Disbursements/RequestDisbursement.php`, `ApproveDisbursement.php`, `RejectDisbursement.php`, `app/Policies/CashDisbursementPolicy.php`, and `app/Http/Controllers/DisbursementController.php`.
+Evidence: `app/Services/Disbursements/{RequestDisbursement,ApproveDisbursement,RejectDisbursement,VoidDisbursement,RecordDisbursementPayment,GenerateDvNumber}.php`, `app/Policies/CashDisbursementPolicy.php`, `app/Http/Controllers/DisbursementController.php`, and `resources/views/disbursements/pdf/voucher.blade.php`. Full detail: `docs/pages-documentation/fund-request-design.md` and `docs/pages-documentation/fund-request-ui-guide.md`.
 
 ### Bank reconciliation
 
@@ -177,10 +181,11 @@ Evidence: `app/Services/Disbursements/RequestDisbursement.php`, `ApproveDisburse
 
 - As an Admin, I want financial, inventory, audit, and reconciliation reports, so that I can review operations.
 - As a Staff, I want a reconciliation report, so that I can explain matched and outstanding bank activity.
+- As an Admin or Staff, I want a COA Annex 11 Bank Reconciliation Statement PDF for a reconciliation period, so that the reconciliation can be presented in the prescribed government form.
 - As a Staff, I want donor and in-kind reports where permitted, so that donation work can be summarized.
 - As a user, I want CSV and PDF downloads to contain actual workspace records and amounts, so that an export is useful outside the browser.
 
-Evidence: `app/Http/Controllers/ReportController.php`, `app/Services/Reports/FinancialLedgerReportBuilder.php`, `InventoryReportBuilder.php`, `ReconciliationReportBuilder.php`, `AuditTrailReportBuilder.php`, `DonorGivingSummaryReportBuilder.php`, and `InKindAuditReportBuilder.php`.
+Evidence: `app/Http/Controllers/ReportController.php`, `app/Services/Reports/FinancialLedgerReportBuilder.php`, `InventoryReportBuilder.php`, `ReconciliationReportBuilder.php`, `Annex11ReportBuilder.php`, `Annex11PdfExporter.php`, `AuditTrailReportBuilder.php`, `DonorGivingSummaryReportBuilder.php`, and `InKindAuditReportBuilder.php`.
 
 ### Audit history and security
 
@@ -228,14 +233,19 @@ Evidence: `app/Http/Controllers/ReportController.php`, `app/Services/Reports/Fin
 
 ### Fund disbursement request and approval
 
-1. A Staff opens **Disbursements**.
-2. The requester enters the amount, purpose, recipient, date, and supporting reference.
+1. A Staff opens **Fund Requests** (`/disbursements`).
+2. The requester enters the amount, purpose, emergency category, recipient, payee address, requested date, and optional payee TIN/OBR number/notes.
 3. The request is stored as pending in the active workspace.
-4. Admin A reviews the request and supporting information.
-5. Admin A approves or rejects it. A rejection requires a reason.
-6. The requester cannot approve their own request.
-7. Approved requests can later be linked to an outgoing bank withdrawal.
-8. A void action, where eligible, requires the correct role, reason, barangay scope, and period protections.
+4. The requester generates and prints the Annex 12 Disbursement Voucher (DV) — a one-time numbered PDF — then obtains the required physical signatures.
+5. The requester uploads the scanned, signed DV, confirming the Barangay Treasurer certification at the same time.
+6. Admin A reviews the request, the certification, and the uploaded document (and may ask for missing or corrected documents if needed).
+7. Admin A approves or rejects it. A rejection requires a reason, and approval requires the certification, DV number, and signed voucher to already be on file.
+8. The requester cannot approve their own request.
+9. Once approved, Staff records the actual payment (an exact match to the approved amount — partial payments are not supported).
+10. Approved, bank-transfer-paid requests can later be linked to an outgoing bank withdrawal in Bank Reconciliation.
+11. A void action, where eligible, requires the correct role, reason, barangay scope, and period protections — and only applies to approved requests that haven't yet been paid or bank-matched.
+
+See `docs/pages-documentation/fund-request-design.md` for the full data model and permission rules, and `docs/pages-documentation/fund-request-ui-guide.md` for a page-by-page walkthrough.
 
 ### Reconciliation period creation
 
@@ -329,11 +339,11 @@ The matrix describes the normal operational permissions enforced by current poli
 | Staff accounts | Create and manage Staff accounts | — |
 | Dashboard | View | View |
 | Donors | View, Create, Edit, Manage | View, Create, Edit, Manage |
-| Cash donations | View, Create, Edit, Verify, Void, Export | View, Create, Edit, Verify, Export |
+| Cash donations | View, Create, Edit, Verify, Void, Export | View, Create, Edit, Export (verify/void are enforced Admin-only in the policy — Staff cannot verify or void, even a record they created) |
 | In-kind donations | View, Create, Edit, Export | View, Create, Edit, Export |
 | Inventory items and stock | View, Create, Edit, Manage, Export | View, Create, Edit, Adjust stock, Export |
-| Fund disbursements | View, Create, Approve, Reject, Void, Export | View, Create, Export |
-| Bank ledger and reconciliation | View, Create, Edit, Import, Match, Approve periods, Export | View, Create, Edit, Import, Match, Prepare and submit periods, Export |
+| Fund disbursements | View, Create, Approve, Reject, Void, Request missing documents, Export | View, Create, Generate/print Annex 12 DV, Upload signed DV, Record payment, Export |
+| Bank ledger and reconciliation | View, Create, Edit, Import, Match, Approve periods, Export (CSV/PDF/Annex 11) | View, Create, Edit, Import, Match, Prepare and submit periods, Export (CSV/PDF/Annex 11) |
 | Locked-period correction | Manage through audited reopen | — |
 | Financial ledger and reports | View, Export | View, Export where permitted |
 | System security and staff settings | View, Edit settings, Manage staff | — |
@@ -546,7 +556,7 @@ For a capstone demo, use the tested CSV path and the ordinary happy-path records
 - Duplicate bank statements and duplicate transaction fingerprints are rejected.
 - Locked reconciliation periods protect their related financial records.
 - Do not treat sample scenario amounts in this document as database records.
-- Dashboard cache keys should be reviewed to ensure all cached workspace summaries remain workspace-specific; the inspected dashboard contains global-looking keys for some summary values and this is a maintenance risk even though the underlying models are workspace-scoped.
+- Resolved: Dashboard cache keys already interpolate the workspace ID (`dashboard.workspace.{id}.summary.*` in `DashboardMetrics.php`) — both cached summary values are workspace-specific, not global. See `docs/pages-documentation/dashboard-design.md`.
 
 ## Code Reference Guide
 
@@ -560,7 +570,7 @@ For groupmates who want to verify a feature in the source code:
 | Donations | `app/Models/Contribution.php`, `Donor.php`, `app/Services/Donations/`, `app/Policies/` |
 | Inventory | `app/Models/InventoryItem.php`, `InventoryStockMovement.php`, `app/Services/Inventory/` |
 | Disbursements | `app/Models/CashDisbursement.php`, `app/Services/Disbursements/` |
-| Bank reconciliation | `app/Models/BankLedgerEntry.php`, `BankReconciliation.php`, `app/Services/Reconciliation/`, `app/Http/Controllers/BankReconciliationController.php` |
+| Bank reconciliation | `app/Models/BankLedgerEntry.php`, `BankReconciliation.php`, `ReconciliationDiscrepancy.php`, `app/Services/BankReconciliation/`, `app/Services/Reports/Annex11ReportBuilder.php`, `Annex11PdfExporter.php`, `app/Http/Controllers/BankReconciliationController.php` |
 | Reports | `app/Http/Controllers/ReportController.php`, `app/Services/Reports/` |
 | Security/audit | `app/Models/SecurityActivityEvent.php`, `app/Http/Controllers/SystemSecurityController.php` |
 | Database history | `database/migrations/` |

@@ -60,16 +60,6 @@
                 @if($useOld)<x-form.error name="purpose" :id="$formId.'-purpose-error'" />@endif
             </div>
             <div>
-                <label for="{{ $formId }}-fund-source" class="block text-sm font-medium text-slate-700">Where will the funds come from? <span class="text-red-600">*</span></label>
-                <select id="{{ $formId }}-fund-source" name="fund_source" required class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 pr-8 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                    <option value="">Select fund source</option>
-                    @foreach (config('disbursements.fund_sources', []) as $fundSource)
-                        <option value="{{ $fundSource }}" @selected($fieldValue('fund_source') === $fundSource)>{{ $fundSource }}</option>
-                    @endforeach
-                </select>
-                @if($useOld)<x-form.error name="fund_source" :id="$formId.'-fund_source-error'" />@endif
-            </div>
-            <div>
                 <label for="{{ $formId }}-payee-tin" class="block text-sm font-medium text-slate-700">Recipient's TIN <span class="font-normal text-slate-500">(Optional)</span></label>
                 <input id="{{ $formId }}-payee-tin" name="payee_tin" type="text" value="{{ $fieldValue('payee_tin') }}" placeholder="Enter TIN if available" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
                 @if($useOld)<x-form.error name="payee_tin" :id="$formId.'-payee_tin-error'" />@endif

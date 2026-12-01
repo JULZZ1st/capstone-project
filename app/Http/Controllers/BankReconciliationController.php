@@ -169,7 +169,7 @@ class BankReconciliationController extends Controller
             }))->orderBy('received_at')->get();
         $boardDisbursements = CashDisbursement::query()
             ->approvedActive()
-            ->whereHas('payment', fn ($payment) => $payment->where('payment_method', 'bank_transfer'))
+            ->whereHas('payment', fn ($payment) => $payment->whereIn('payment_method', ['bank_transfer', 'check']))
             ->with(['requester:id,first_name,last_name,name', 'withdrawalMatch', 'payment'])
             ->when($activePeriod, fn ($query, $period) => $query
                 ->whereHas('payment', fn ($payment) => $payment

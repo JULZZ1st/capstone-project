@@ -35,9 +35,10 @@ class MatchWithdrawalDisbursements
                 $match = $disbursement->withdrawalMatch()->lockForUpdate()->first();
                 if ($disbursement->status !== 'approved' || $disbursement->isVoided()
                     || ! $payment
-                    || $payment->payment_method !== 'bank_transfer'
+                    || ! in_array($payment->payment_method, ['bank_transfer', 'check'], true)
                     || $payment->payment_date?->gt($withdrawal->transaction_date)
                     || ($payment->bank_account ?? config('bank_reconciliation.bank_accounts.0')) !== ($withdrawal->bank_account ?? config('bank_reconciliation.bank_accounts.0'))
+                    || ($payment->payment_method === 'check' && ! $this->referencesMatch($payment->reference_number, $withdrawal->reference_number))
                     || ($match && (int) $match->bank_ledger_entry_id !== (int) $withdrawal->id)) {
                     $eligible = false;
                     break;
@@ -46,11 +47,15 @@ class MatchWithdrawalDisbursements
 
             if (! $eligible) {
                 throw ValidationException::withMessages([
-                    'disbursement_ids' => 'Selected requests must be approved, active, have a recorded bank-transfer payment, and not be matched to another withdrawal.',
+                    'disbursement_ids' => 'Selected requests must be approved, active, have a recorded bank-transfer or check payment, and not be matched to another withdrawal. Check payments must match the bank statement reference.',
                 ]);
             }
 
-            $total = $disbursements->reduce(fn (string $sum, CashDisbursement $item) => bcadd($sum, $item->amount, 2), '0.00');
+            $total = $disbursements->reduce(function (string $sum, CashDisbursement $item): string {
+                $amount = $item->payment()->firstOrFail()->amount;
+
+                return bcadd($sum, (string) $amount, 2);
+            }, '0.00');
             $difference = bcsub($withdrawal->amount, $total, 2);
             $balanced = bccomp($difference, '0.00', 2) === 0;
 
@@ -96,5 +101,15 @@ class MatchWithdrawalDisbursements
 
             return $withdrawal;
         });
+    }
+
+    private function referencesMatch(?string $paymentReference, ?string $statementReference): bool
+    {
+        if (blank($paymentReference) || blank($statementReference)) {
+            return false;
+        }
+
+        return strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $paymentReference))
+            === strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $statementReference));
     }
 }

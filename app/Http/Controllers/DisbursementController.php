@@ -3,9 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\Disbursements\RejectDisbursementRequest;
-use App\Http\Requests\Disbursements\RequestMissingSignedVoucherRequest;
 use App\Http\Requests\Disbursements\RecordDisbursementPaymentRequest;
-use App\Http\Requests\Disbursements\RecordTreasurerCertificationRequest;
 use App\Http\Requests\Disbursements\StoreDisbursementRequest;
 use App\Http\Requests\Disbursements\UpdateDisbursementRequest;
 use App\Http\Requests\Disbursements\UploadSignedVoucherRequest;
@@ -21,6 +19,7 @@ use App\Services\Disbursements\UpdateDisbursement;
 use App\Services\Disbursements\RecordDisbursementPayment;
 use App\Services\Disbursements\VoidContribution;
 use App\Services\Disbursements\VoidDisbursement;
+use App\Services\Disbursements\GenerateDvNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -103,8 +102,31 @@ class DisbursementController extends Controller
 
         return view('disbursements.show', [
             'disbursement' => $disbursement,
+            'workflowProgress' => $this->workflowProgress($disbursement),
             'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
         ]);
+    }
+
+    private function workflowProgress(CashDisbursement $disbursement): array
+    {
+        $dvEvent = $disbursement->auditEvents->firstWhere('action', 'disbursement_dv_generated');
+        $decisionAt = $disbursement->status === 'approved'
+            ? $disbursement->approved_at
+            : ($disbursement->status === 'rejected' ? $disbursement->rejected_at : null);
+        $steps = [
+            ['key' => 'submitted', 'label' => 'Request Submitted', 'done' => $disbursement->created_at !== null, 'at' => $disbursement->created_at],
+            ['key' => 'dv', 'label' => 'DV Generated', 'done' => filled($disbursement->dv_number), 'at' => $dvEvent?->occurred_at],
+            ['key' => 'review', 'label' => 'For Admin Review', 'done' => $decisionAt !== null, 'at' => $decisionAt],
+            ['key' => 'decision', 'label' => 'Admin Approved or Rejected', 'done' => $decisionAt !== null, 'at' => $decisionAt],
+            ['key' => 'payment', 'label' => 'Payment Recorded', 'done' => $disbursement->payment !== null, 'at' => $disbursement->payment?->released_at ?? $disbursement->payment?->created_at],
+        ];
+        $outcome = match (true) {
+            $disbursement->status === 'rejected' => 'rejected',
+            default => null,
+        };
+        $currentIndex = collect($steps)->search(fn (array $step): bool => ! $step['done']);
+        $currentIndex = $currentIndex === false ? count($steps) : $currentIndex;
+        return ['steps' => $steps, 'outcome' => $outcome, 'current_index' => $currentIndex];
     }
 
     private function attachAuditHistory(CashDisbursement $disbursement): void
@@ -116,15 +138,45 @@ class DisbursementController extends Controller
             ->get());
     }
 
-    public function voucher(CashDisbursement $disbursement): Response
+    public function voucher(CashDisbursement $disbursement, GenerateDvNumber $dvNumberGenerator): Response
     {
-        Gate::authorize('view', $disbursement);
+        Gate::authorize(filled($disbursement->dv_number) ? 'viewVoucher' : 'generateVoucher', $disbursement);
 
-        $disbursement->load('requester');
+        $disbursement = DB::transaction(function () use ($disbursement, $dvNumberGenerator): CashDisbursement {
+            $locked = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
+            Gate::authorize(filled($locked->dv_number) ? 'viewVoucher' : 'generateVoucher', $locked);
 
+            if (! filled($locked->dv_number)) {
+                $locked->forceFill([
+                    'dv_number' => $dvNumberGenerator->handle(
+                        (int) $locked->workspace_id,
+                        $locked->requested_date,
+                    ),
+                ])->save();
+
+                $this->audit(
+                    request()->user(),
+                    'disbursement_dv_generated',
+                    $locked,
+                    request()->user()->name . " generated Annex 12 DV for fund request #{$locked->id}.",
+                    ['dv_number' => $locked->dv_number]
+                );
+            }
+
+            return $locked;
+        });
+
+        $disbursement->load(['requester', 'approver', 'treasurerCertifier']);
+        $dvPreparedAt = SecurityActivityEvent::query()
+            ->where('action', 'disbursement_dv_generated')
+            ->whereJsonContains('metadata->disbursement_id', $disbursement->id)
+            ->oldest('occurred_at')
+            ->value('occurred_at');
+        $dvPreparedAt = $dvPreparedAt ? now()->parse($dvPreparedAt) : $disbursement->created_at;
         return Pdf::loadView('disbursements.pdf.voucher', [
             'disbursement' => $disbursement,
             'barangayProfile' => config('disbursements.barangay', []),
+            'dvPreparedAt' => $dvPreparedAt,
         ])->setPaper('a4', 'portrait')->download(
             sprintf('disbursement-voucher-%d.pdf', $disbursement->id)
         );
@@ -164,6 +216,9 @@ class DisbursementController extends Controller
                     'signed_voucher_request_reason' => null,
                     'signed_voucher_requested_by' => null,
                     'signed_voucher_requested_at' => null,
+                    'treasurer_certified_by' => $request->user()->id,
+                    'treasurer_certified_at' => now(),
+                    'treasurer_certification_notes' => $request->validated('certification_notes'),
                 ])->save();
 
                 $this->audit(
@@ -171,7 +226,19 @@ class DisbursementController extends Controller
                     'disbursement_signed_voucher_uploaded',
                     $disbursement,
                     "{$request->user()->name} uploaded signed voucher for fund request #{$disbursement->id}.",
-                    ['voucher_id' => $document->id, 'original_name' => $document->original_name, 'mime_type' => $document->mime_type]
+                    [
+                        'voucher_id' => $document->id,
+                        'original_name' => $document->original_name,
+                        'mime_type' => $document->mime_type,
+                        'physical_certification_confirmed' => true,
+                    ]
+                );
+                $this->audit(
+                    $request->user(),
+                    'disbursement_physical_certification_recorded',
+                    $disbursement,
+                    "{$request->user()->name} recorded the physical Box B certification for fund request #{$disbursement->id}.",
+                    ['notes' => $disbursement->treasurer_certification_notes]
                 );
             });
         } catch (Throwable $exception) {
@@ -209,60 +276,11 @@ class DisbursementController extends Controller
         ]);
     }
 
-    public function requestMissingSignedVoucher(RequestMissingSignedVoucherRequest $request, CashDisbursement $disbursement): RedirectResponse
-    {
-        $reason = $request->validated('reason');
-        $disbursement->forceFill([
-            'signed_voucher_status' => 'missing',
-            'signed_voucher_request_reason' => $reason,
-            'signed_voucher_requested_by' => $request->user()->id,
-            'signed_voucher_requested_at' => now(),
-        ])->save();
-
-        if ($disbursement->latestVoucher) {
-            $disbursement->latestVoucher->forceFill([
-                'review_status' => 'missing',
-                'reviewed_by' => $request->user()->id,
-                'reviewed_at' => now(),
-                'review_reason' => $reason,
-            ])->save();
-        }
-
-        $this->audit(
-            $request->user(),
-            'disbursement_signed_voucher_documents_requested',
-            $disbursement,
-            "{$request->user()->name} requested a missing or corrected signed voucher for fund request #{$disbursement->id}: {$reason}",
-            ['reason' => $reason]
-        );
-
-        return back()->with('success', 'Missing signed voucher documents request recorded.');
-    }
-
     public function recordPayment(RecordDisbursementPaymentRequest $request, CashDisbursement $disbursement, RecordDisbursementPayment $recorder): RedirectResponse
     {
         $recorder->handle($disbursement, $request->validated(), $request->user());
 
         return back()->with('success', 'Actual fund payment recorded.');
-    }
-
-    public function recordTreasurerCertification(RecordTreasurerCertificationRequest $request, CashDisbursement $disbursement): RedirectResponse
-    {
-        $disbursement->forceFill([
-            'treasurer_certified_by' => $request->user()->id,
-            'treasurer_certified_at' => now(),
-            'treasurer_certification_notes' => $request->validated('notes'),
-        ])->save();
-
-        $this->audit(
-            $request->user(),
-            'disbursement_treasurer_certified',
-            $disbursement,
-            "{$request->user()->name} recorded the Treasurer's physical certification for fund request #{$disbursement->id}.",
-            ['notes' => $disbursement->treasurer_certification_notes]
-        );
-
-        return back()->with('success', "Treasurer's physical certification recorded.");
     }
 
     public function approve(CashDisbursement $disbursement, ApproveDisbursement $approver): RedirectResponse

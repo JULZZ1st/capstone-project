@@ -106,7 +106,7 @@ Gina owns the three modules that carry the system's day-to-day operational core:
 - Feeds contribution and inventory data into **Neziel's** Report Generator (Financial Ledgers, future inventory reports).
 - Feeds contribution data into **Julius's** Bank Reconciliation and Financial Ledger modules.
 - Cash disbursement recording is now fully owned by **Julius** — Gina's original standalone implementation was removed in favor of his canonical request/approve/reject/void workflow, which is directly consumed by the Financial Ledger report.
-- Relies on **Edemar's** authentication/role middleware (`role:admin,secretary,treasurer`) to gate all routes.
+- Relies on **Edemar's** authentication/role middleware (`role:admin,staff`) to gate all routes.
 
 ### Testing Checklist
 - [ ] **(done)** `tests/Feature/InventoryManagementTest.php` — stock-in/out, thresholds, validation
@@ -118,7 +118,7 @@ Gina owns the three modules that carry the system's day-to-day operational core:
 
 ### Documentation Required
 - [x] Inventory stock movement lifecycle diagram (stock-in → alert thresholds → stock-out) — [`docs/inventory-stock-lifecycle.md`](./inventory-stock-lifecycle.md)
-- [x] Donation Portal intake-to-verification flow diagram (cash vs in-kind branches) — [`docs/donation-portal-flow.md`](./donation-portal-flow.md)
+- [x] Donation Portal intake-to-verification flow diagram (cash vs in-kind branches) — see `docs/pages-documentation/donation-portal-design.md` and `docs/pages-documentation/donation-portal-ui-guide.md`
 - [x] Dashboard widget data-source reference (which query backs each stat/panel) — [`docs/dashboard-data-sources.md`](./dashboard-data-sources.md)
 - [x] Category management admin guide — [`docs/category-management-admin-guide.md`](./category-management-admin-guide.md)
 
@@ -169,8 +169,8 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 | View Cash Ledger Logs | S10 | ✅ done |
 | CSV Export | (supports A11) | ✅ done |
 | Donor Giving Summary (Philanthropy Roster tab) | Future Enhancements | ✅ implemented but not locally verified yet |
-| Export PDF Files | A12 | ⏳ outstanding |
-| Download PDF Reports (Staff) | S12 | ⏳ outstanding |
+| Export PDF Files | A12 | ✅ implemented |
+| Download PDF Reports (Staff) | S12 | ✅ implemented for authorized report tabs |
 | Additional report types (inventory valuation) | Future Enhancements | ⏳ outstanding |
 
 ### Database Tables Used
@@ -189,9 +189,9 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 - [x] **(implemented but not locally verified yet)** `ReportController::index` extended to build the donor summary when `tab === 'philanthropy-roster'` — reuses the existing route/action rather than adding a new one
 - [x] **(implemented but not locally verified yet)** `ReportIndexRequest` extended with `search`/`sort` validation rules and accessors
 - [x] Fixed `Donor::scopeWithDonationMetrics()` and `DonorController::show()` — both still read the orphaned `Donation` model (`donations()` relation, `donation_type`/`description` columns), so donor cards and donor-profile "Donation History" never reflected real contributions logged through the Donation Portal. Repointed to the `contributions` relation (`type`, `notes`), excluding voided contributions from the count/totals via `whereNull('voided_at')`; `donors/show.blade.php` updated to match and now shows a "Voided" badge per row. `tests/Feature/DonationManagementTest.php::test_donor_history_shows_only_selected_donor_donations` rewritten to create `Contribution` rows instead of `Donation` rows
-- [ ] Add PDF export capability: introduce a PDF rendering library (e.g., `barryvdh/laravel-dompdf`) to `composer.json` — **outstanding**, not present in `composer.json`
-- [ ] Build `FinancialLedgerPdfExporter` (or generalized `ReportPdfExporter`) mirroring the CSV exporter's structure — **outstanding**, no such class exists in `app/Services/Reports`
-- [ ] Add `ReportController::financialLedgersPdf` (or generic `{report}/pdf`) endpoint — **outstanding**, no PDF route exists in `routes/web.php`
+- [x] **(done)** PDF export capability: `barryvdh/laravel-dompdf` is installed in `composer.json`
+- [x] **(done)** Dedicated PDF exporter classes exist in `app/Services/Reports/*` for every report type (financial ledger, inventory, in-kind audit, philanthropy roster, reconciliation/Annex 11)
+- [x] **(done)** All 7 report tabs have a working `/reports/{tab}/pdf` route — see `docs/pages-documentation/report-generator-design.md` for the full list
 - [x] ~~Design and build at least one additional report builder (e.g., Donor Giving Summary)~~ — **done**, see `DonorGivingSummaryReportBuilder` above
 - [ ] Add donor deduplication/merge safeguard (validation-level, not full feature) if duplicate donor entries are a defense concern — still outstanding
 - [ ] Additional report types beyond Donor Giving Summary (e.g. inventory valuation) — still outstanding, no code found
@@ -202,7 +202,7 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 - [x] **(done)** `reports/index.blade.php`
 - [x] **(done)** `components/reports/*` — tab-nav, month-filter, wire-source-bar, ledger-row
 - [x] **(implemented but not locally verified yet)** `resources/views/reports/partials/donor-giving-summary.blade.php` — filter form (search/month/year/sort) + results table, rendered through the existing **Philanthropy Roster** tab
-- [ ] Add "Download PDF" button/action to the Report Generator UI (Financial Ledgers tab) — **outstanding**, no PDF button exists
+- [x] Report Generator PDF actions are implemented for the supported tabs; visibility follows `ReportAccess` and direct export routes are authorized server-side. See `docs/pages-documentation/report-generator-design.md`.
 - [x] ~~Add new tab(s) to `reports/index.blade.php` for each new report type~~ — **not needed for Donor Giving Summary.** It reuses the existing **Philanthropy Roster** tab instead of adding a new tab — matches the original design doc's stated plan to reuse the same `ReportController`/tab pattern for follow-up reports (`docs/superpowers/specs/2026-07-25-report-generator-design.md`). "In-Kind Audits" is implemented in its existing tab with monthly stock-movement history and CSV/PDF exports.
 - [ ] Surface donor giving history totals on `donors/show.blade.php` if not already summarized — still outstanding; Donor Giving Summary lives on the Reports page, not the donor profile page
 
@@ -216,7 +216,7 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 | GET | `/reports` | Report Generator index (all tabs, incl. `?tab=philanthropy-roster`) | ✅ done |
 | GET | `/reports/financial-ledgers/csv` | CSV export | ✅ done |
 | GET | `/reports?tab=philanthropy-roster` | Donor Giving Summary — no new route; reuses `reports.index` with `search`/`sort`/`year`/`month` query params | ✅ implemented but not locally verified yet |
-| GET | `/reports/financial-ledgers/pdf` (new) | PDF export | outstanding |
+| GET | `/reports/financial-ledgers/pdf` (new) | PDF export | ✅ done |
 | GET | `/reports/{report-type}` (new) | Additional report types (e.g. inventory valuation) | outstanding |
 
 ### Validation Rules
@@ -224,13 +224,13 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 - Donor `payment_method` + `reference_number` referenced from `contributions` must satisfy the existing unique constraint.
 - Report filters: year/month must resolve to a valid date range; reject empty result sets gracefully (empty state, not error).
 - Donor Giving Summary: `sort` restricted to `highest`/`lowest`/`most_contributions`/`latest` (`ReportIndexRequest`); cancelled and voided contributions are excluded from totals; donors with zero giving in the selected period are excluded from the roster rather than shown as zero-value rows.
-- PDF export (once built): reuse the same filtered dataset as the CSV export to guarantee parity between formats — not yet applicable, no PDF exporter exists.
+- PDF export: reuse the same filtered dataset as CSV to guarantee parity; the current exporter classes and routes implement this for the supported tabs.
 
 ### Dependencies
 - Donor records are a prerequisite for **Gina's** Donation Portal (a contribution always references a `donor_id`).
 - Financial Ledgers report reads `contributions` (Gina), `cash_disbursements`/`bank_ledger_entries` (Julius) — confirmed the report builder already consumes Julius's canonical disbursement/reconciliation data.
 - Donor Giving Summary reads `contributions` + `contribution_items` (Gina) — confirmed compatible with the live schema. This fixed a stale assumption inherited from an earlier WIP draft, which used `'in-kind'` instead of the real `'in_kind'` type value, and treated in-kind `amount` as populated when it is actually `null` on `contributions` for in-kind rows (the real value lives in `contribution_items.estimated_value`).
-- PDF export is a shared capability also needed by **Julius** (Financial Ledger/Bank Reconciliation reports) — coordinate the library choice and exporter interface once, reuse across both. Still outstanding for both.
+- PDF export is a shared capability used by Financial Ledger and Bank Reconciliation reports; exporter classes and shared route authorization are already present.
 - Relies on **Edemar's** role middleware for route access.
 
 ### Testing Checklist
@@ -238,22 +238,22 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 - [x] **(done, updated)** `tests/Feature/ReportGeneratorTest.php` — `test_philanthropy_roster_tab_renders_a_coming_soon_placeholder` replaced with `test_philanthropy_roster_tab_renders_the_donor_giving_summary` and `test_philanthropy_roster_tab_shows_empty_state_with_no_giving`, since the tab no longer shows a placeholder
 - [x] **(implemented but not locally verified yet)** `tests/Feature/DonorGivingSummaryReportTest.php` — covers guest redirect, cash+in-kind totals per donor, exclusion of cancelled/voided contributions, exclusion of zero-giving donors, sort options, search filter, and a full HTTP round-trip via the philanthropy-roster tab
 - [ ] Add donor CRUD/search feature test if not already covered — not verified as part of this update
-- [ ] Add PDF export feature test once built (assert content-type, byte signature, and row parity with CSV) — still outstanding, no exporter exists yet
+- [ ] Expand PDF export feature coverage (content type, byte signature, and row parity with CSV) for every supported tab; the exporters and routes already exist.
 - [x] ~~Add feature test for each new report type~~ — Donor Giving Summary covered; inventory valuation (or other future types) still outstanding
 
 ### Documentation Required
 - [ ] Donor data model reference (fields, relationships to contributions) — still outstanding
 - [x] Report Generator architecture doc (builder → exporter pattern, how to add a new report type) — [`docs/report-generator-architecture.md`](./report-generator-architecture.md) (copied in as reference material; describes the builder/exporter split this codebase already follows)
-- [x] PDF export setup notes (library, fonts, layout constraints) — [`docs/pdf-export-setup.md`](./pdf-export-setup.md) (**reference only** — documents how to install/wire `barryvdh/laravel-dompdf` for when PDF export is actually built; the library is not installed and no PDF code exists yet)
+- [x] PDF export setup notes (library, fonts, layout constraints) — [`docs/pdf-export-setup.md`](./pdf-export-setup.md) (**reference only**; current implementation details are in [`docs/pages-documentation/report-generator-design.md`](./pages-documentation/report-generator-design.md))
 
 ### Deliverables
 - Donor Management: full CRUD, search, profile with donation history (done)
-- Report Generator: Financial Ledgers report with CSV export (done); Donor Giving Summary / Philanthropy Roster report (implemented but not locally verified yet); PDF export (outstanding — no library installed, no exporter, no route, no view); additional report types beyond Donor Giving Summary, e.g. inventory valuation (outstanding)
+- Report Generator: all 7 report tabs (Financial Report, Financial Ledgers, Inventory, Audit Trail, Reconciliation/Annex 11, In-Kind Audits, Philanthropy Roster) implemented with both CSV and PDF export — see `docs/pages-documentation/report-generator-design.md`
 
 ### Estimated Priority
 - **Critical:** Manage Donor Records (A5), Generate Financial Reports (A11)
 - **High:** Search/View Donor Profiles (S3/S4)
-- **Medium:** View Cash Ledger Logs (S10), PDF Export (A12/S12), additional report types
+- **Medium:** View Cash Ledger Logs (S10), additional report types
 
 ### Completion Checklist
 - [x] Donor CRUD (create/view/update)
@@ -262,11 +262,11 @@ Neziel owns donor-facing records (the "who" behind every donation) and the repor
 - [x] Financial Ledgers report builder
 - [x] CSV export
 - [x] Donor Giving Summary report (Philanthropy Roster tab) — implemented but not locally verified yet
-- [ ] PDF export library integration (`barryvdh/laravel-dompdf` not in `composer.json`)
-- [ ] Financial Ledgers PDF export (A12/S12)
+- [x] PDF export library integration (`barryvdh/laravel-dompdf` in `composer.json`)
+- [x] Financial Ledgers PDF export (A12/S12)
 - [ ] Additional report type beyond Donor Giving Summary (e.g. inventory valuation)
 - [x] Feature tests for Donor Giving Summary — implemented but not locally verified yet
-- [ ] Feature tests for PDF export (not applicable yet, no exporter exists)
+- [ ] Complete feature tests for all PDF exports; some routes still require broader automated/visual coverage.
 
 ---
 
@@ -326,10 +326,28 @@ Julius owns the financial control layer: matching incoming bank entries against 
 | PATCH | `/disbursements/{disbursement}/reject` | Reject disbursement | ✅ tested |
 | PATCH | `/disbursements/{disbursement}/void` | Void an approved disbursement | ✅ tested |
 | PATCH | `/contributions/{contribution}/void` | Void a pending, unreconciled cash contribution | ✅ tested |
+| GET | `/disbursements/{disbursement}/voucher` | Generate/print the Annex 12 Disbursement Voucher (DV) PDF | ✅ done |
+| POST | `/disbursements/{disbursement}/signed-voucher` | Upload the signed DV + treasurer certification | ✅ done |
+| GET | `/disbursements/{disbursement}/signed-voucher/preview` | Preview the uploaded signed DV | ✅ done |
+| PATCH | `/disbursements/{disbursement}/signed-voucher/request` | Admin requests missing/corrected signed documents | ✅ done |
+| POST | `/disbursements/{disbursement}/payment` | Record the actual fund disbursement payment | ✅ done |
 | POST | `/bank-reconciliation/withdrawals` | Record a bank withdrawal | ✅ tested |
 | POST | `/bank-reconciliation/withdrawals/{withdrawal}/matches` | Save approved disbursement matches and discrepancy data | ✅ tested |
 | POST | `/bank-reconciliation/withdrawals/{withdrawal}/reconcile` | Finalize a balanced outgoing reconciliation | ✅ tested |
 | GET | `/bank-reconciliation/withdrawals/{withdrawal}` | Read-only finalized withdrawal details | ✅ tested |
+| POST | `/bank-reconciliation/periods` | Create a draft reconciliation period | ✅ done |
+| PATCH | `/bank-reconciliation/periods/{period}` | Edit draft balances / attach an import | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/submit` | Staff submits period for review | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/approve` | Admin approves and locks the period | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/reject` | Admin rejects back to draft | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/reopen` | Admin reopens (unlocks) an approved period | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/discrepancies` | Report a discrepancy | ✅ done |
+| PATCH | `/bank-reconciliation/periods/{period}/discrepancies/{discrepancy}` | Edit an unresolved discrepancy | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/discrepancies/{discrepancy}/review/{decision}` | Admin accepts or requests correction | ✅ done |
+| POST | `/bank-reconciliation/periods/{period}/discrepancies/{discrepancy}/resolve` | Staff resolves an accepted discrepancy | ✅ done |
+| GET | `/reports/reconciliation/csv` | Reconciliation CSV export | ✅ done |
+| GET | `/reports/reconciliation/pdf` | Plain reconciliation PDF export | ✅ done |
+| GET | `/reports/reconciliation/annex-11` | COA Annex 11 statement PDF export | ✅ done |
 
 ### Validation Rules
 - A `bank_ledger_entries` row can match at most one `contribution` (existing unique constraint on `matched_contribution_id`).
@@ -352,9 +370,9 @@ Julius owns the financial control layer: matching incoming bank entries against 
 - [ ] No dedicated regression test yet asserting `FinancialLedgerReportBuilder` totals correctly exclude voided/rejected disbursements from `disbursement_total` while still listing them in the ledger — state transitions and audit rows are covered by `DisbursementWorkflowTest`, but not report-total correctness end-to-end. Genuinely outstanding.
 
 ### Documentation Required
-- [ ] Reconciliation matching algorithm reference (how `LedgerMatchFinder` scores candidates)
-- [ ] Disbursement approval workflow diagram (maker-checker states)
-- [ ] Void/reversal policy doc — what can be voided, by whom, and audit trail guarantees
+- [x] **(done)** Reconciliation matching algorithm reference (how `LedgerMatchFinder` scores candidates) — see `docs/pages-documentation/bank-reconciliation-design.md`
+- [x] **(done)** Disbursement approval workflow diagram (maker-checker states) — see `docs/pages-documentation/fund-request-design.md`
+- [x] **(done)** Void/reversal policy doc — what can be voided, by whom, and audit trail guarantees — see the Void workflow and Known Gaps sections of `docs/pages-documentation/fund-request-design.md`
 
 ### Deliverables
 - Bank Reconciliation: incoming/outgoing ledger matching, discrepancy handling, finalization, history, and details (done)
@@ -404,7 +422,7 @@ Edemar owns the security perimeter of the system: authentication, session handli
 
 ### Database Tables Used
 - `users` — credentials, `first_name`, `last_name`, `status`, `last_login_at`, `role_id`
-- `roles` — `admin`, `secretary`, `treasurer` (name, display_name, description)
+- `roles` — `admin`, `staff` (name, display_name, description) — consolidated from the original three-role `admin`/`secretary`/`treasurer` model
 - `security_permissions`, `security_permission_user` — granular permission grants
 - `user_security_profiles` — 2FA enabled/enforced state, verification timestamp
 - `security_activity_events` — audit log (actor, action, summary, metadata, IP, occurred_at)
@@ -412,7 +430,7 @@ Edemar owns the security perimeter of the system: authentication, session handli
 ### Backend Tasks
 - [x] `Auth\AuthenticatedSessionController` — `create`, `store` (login), `destroy` (logout)
 - [x] `Auth\RegisteredUserController` — `create`, `store` (self-service registration)
-- [x] `role:admin,secretary,treasurer` route middleware
+- [x] `role:admin,staff` route middleware
 - [x] `SystemSecurityController` — `index`, `updateTwoFactorEnforcement`
 - [x] `SystemSecurityDashboardQuery` service — personnel list, activity log query/filter
 - [x] `ToggleTwoFactorEnforcement` service
@@ -421,10 +439,10 @@ Edemar owns the security perimeter of the system: authentication, session handli
 - [x] Build `CreateStaffAccount` / `UpdateStaffAccount` / `DeactivateStaffAccount` services following existing service-class pattern
 - [x] Gate account creation/edit/deactivation behind `admin`-only authorization (extend or add a policy)
 - [x] Ensure every account lifecycle action (create/edit/deactivate) writes a `security_activity_events` row for auditability
-- [ ] Review self-service `/register` — confirm whether it should remain open or be restricted once admin-driven account creation exists (scope decision, flag for defense Q&A)
+- [x] **(resolved)** Self-service `/register` was removed from the route table — no `/register` route exists, so admin-driven account creation via `/system-security` is the only account-creation path. The controller/request/validation logic remain in the codebase but are unreachable.
 
 ### Frontend Tasks
-- [x] `auth/login.blade.php`, `auth/register.blade.php`, `layouts/guest.blade.php`
+- [x] `auth/login.blade.php`, `layouts/guest.blade.php` — note: `auth/register.blade.php` does not exist (the register route was removed; see Backend Tasks above)
 - [x] `system-security.blade.php`
 - [x] `components/system-security/*` — status-badge, section-header, permission-checklist, filter-dropdown, search-bar, activity-log-row, user-security-card
 - [x] Build "Create Staff Account" modal/form (name, email, role selection, initial password/invite flow)
@@ -436,7 +454,7 @@ Edemar owns the security perimeter of the system: authentication, session handli
 | Method | Route | Purpose | Status |
 |---|---|---|---|
 | GET/POST | `/login` | Login form + submit | ✅ done |
-| GET/POST | `/register` | Registration form + submit | ✅ done |
+| GET/POST | `/register` | Registration form + submit | ❌ not implemented — no route exists; `RegisteredUserController` is dead code |
 | POST | `/logout` | Logout | ✅ done |
 | GET | `/system-security` | Security dashboard (personnel + audit log) | ✅ done |
 | PATCH | `/system-security/users/{user}/two-factor-enforcement` | Toggle 2FA enforcement | ✅ done |
@@ -447,12 +465,12 @@ Edemar owns the security perimeter of the system: authentication, session handli
 ### Validation Rules
 - Login: valid email + password required; rate-limit/lockout on repeated failures (verify existing throttle behavior).
 - Registration: unique email, password confirmation, minimum complexity per Laravel defaults.
-- New staff account creation: unique email, valid `role_id` (must be one of `admin`/`secretary`/`treasurer`), required first/last name.
+- New staff account creation: unique email, required first/last name; the role is hardcoded to `staff` by the form and server-side validation — there is no option to create another `admin` this way.
 - Deactivation: cannot deactivate the last remaining `admin` account (safeguard against lockout).
 - Role changes and deactivation must be `admin`-only actions, enforced server-side (not just hidden in UI).
 
 ### Dependencies
-- Every other module (`role:admin,secretary,treasurer` middleware) depends on Edemar's authentication and role system being correct — **this module should be stabilized first / integrated earliest**.
+- Every other module (`role:admin,staff` middleware) depends on Edemar's authentication and role system being correct — **this module should be stabilized first / integrated earliest**.
 - Audit logging (`security_activity_events`) is a shared resource: **Julius's** disbursement approvals and void actions log through this table/service rather than inventing a parallel log.
 - Staff account management affects who can perform actions in every other module (e.g., `verified_by`, `created_by`, `matched_by`, `granted_by` foreign keys all reference `users`).
 
@@ -470,9 +488,9 @@ Edemar owns the security perimeter of the system: authentication, session handli
 - `SystemSecurityStaffAccountTest`: 6 passed, 15 assertions
 
 ### Documentation Required
-- [ ] Authentication flow diagram (login → role-based redirect → protected routes)
-- [ ] Role/permission model reference (`roles`, `security_permissions`, `security_permission_user`)
-- [ ] Staff account lifecycle guide (create → 2FA enforcement → deactivate)
+- [x] **(done)** Authentication flow diagram (login → role-based redirect → protected routes) — see `docs/pages-documentation/authentication-design.md`
+- [x] **(done)** Role/permission model reference (`roles`, `security_permissions`, `security_permission_user`) — see `docs/pages-documentation/authentication-design.md` (includes the gap that there is no UI to assign `security_permissions`)
+- [x] **(done)** Staff account lifecycle guide (create → deactivate) — see `docs/pages-documentation/authentication-design.md`; note two-factor enforcement is documented there as a half-built, currently broken feature, not a working step in the lifecycle
 - [ ] Audit log schema reference (`action` taxonomy, `metadata` shape) — shared reference for Gina/Julius when logging new actions
 
 ### Deliverables
@@ -489,16 +507,16 @@ Edemar owns the security perimeter of the system: authentication, session handli
 ### Completion Checklist
 - [x] Login flow with role-based redirect
 - [x] Logout flow
-- [x] Self-service registration
-- [x] Role middleware (`admin`, `secretary`, `treasurer`)
-- [x] Security dashboard — personnel list
+- [x] Role middleware (`admin`, `staff`)
+- [x] Security dashboard — personnel list (as the "Staff Account Management" page)
 - [x] Security dashboard — audit log search/filter
-- [x] 2FA enforcement toggle
-- [ ] Staff account creation (admin UI)
-- [ ] Staff account editing (admin UI)
-- [ ] Staff account deactivation (admin UI)
-- [ ] "Last admin" deactivation safeguard
-- [ ] Feature tests for full account lifecycle
+- [x] Staff account creation (admin UI)
+- [x] Staff account editing (admin UI)
+- [x] Staff account deactivation (admin UI)
+- [x] "Last admin" deactivation safeguard
+- [x] Feature tests for full account lifecycle (`SystemSecurityStaffAccountTest.php`)
+- [ ] Self-service registration — route removed; not an active feature
+- [ ] 2FA enforcement toggle — schema and service exist, but the admin view for it is broken/unreachable (see `docs/pages-documentation/authentication-design.md`)
 
 ---
 
@@ -537,7 +555,7 @@ graph TD
 | `cash_disbursements` | Julius (schema/approval/void — canonical; Gina's earlier duplicate entry UI removed) | Neziel (reports) |
 
 ### API Dependencies
-- All protected routes depend on Edemar's `auth` + `role:admin,secretary,treasurer` middleware group in `routes/web.php`.
+- All protected routes depend on Edemar's `auth` + `role:admin,staff` middleware group in `routes/web.php`.
 - Neziel's Financial Ledgers report (`ReportController`) reads from Gina's `contributions` and Julius's `bank_ledger_entries` — report accuracy is blocked on both modules staying schema-compatible.
 - The implemented `/disbursements` request/approval endpoint writes to Julius's canonical `cash_disbursements` schema; outgoing bank reconciliation consumes only approved, active rows.
 
@@ -552,7 +570,7 @@ graph TD
 2. Neziel — donor management (already done) unblocks Gina's donation intake testing.
 3. Gina — inventory + donation portal (already done); contribution data remains the incoming reconciliation source.
 4. Julius — reconciliation (already done); `cash_disbursements` schema, request/approve/reject/void workflow, and outgoing withdrawal reconciliation are implemented (Gina's earlier duplicate entry UI removed as redundant).
-5. Neziel — Financial Ledgers report now reads Julius's disbursement/void data; Donor Giving Summary added via the existing Philanthropy Roster tab. PDF export and further report types remain outstanding.
+5. Neziel — Financial Ledgers report now reads Julius's disbursement/void data; Donor Giving Summary added via the existing Philanthropy Roster tab. PDF export is implemented; further report types remain outstanding.
 6. All — final cross-module regression pass (see checklist below) before defense.
 
 ### Possible Merge Conflicts
@@ -583,14 +601,14 @@ graph TD
 - [x] Disbursement approval flow (A7) functional end-to-end: request → approve (Julius, `DisbursementController`) → reflected in report (Neziel, `FinancialLedgerReportBuilder`) — verified by `DisbursementWorkflowTest`
 - [x] Void/reversal flow (A9) functional end-to-end and excluded from active balances but visible in audit history — verified by `DisbursementWorkflowTest`
 - [ ] Staff account full CRUD (A3) functional and admin-gated (Edemar) — see Edemar's section, unchanged by this update
-- [ ] PDF export functional for at least the Financial Ledgers report (A12/S12) (Neziel) — still outstanding, not started
+- [x] PDF export functional for the supported report tabs (A12/S12); broaden automated and visual coverage as needed
 - [ ] Admin-managed item categories functional (A6) (Gina) — see Gina's section, unchanged by this update
 - [x] Relevant new endpoints covered by feature tests; the focused disbursement, bank reconciliation, and dashboard suite passes (`47` tests, `230` assertions). The full suite still has unrelated donation/report/PDF failures.
 - [x] Audit log (`security_activity_events`) captures all new sensitive actions — confirmed in code (`disbursement_approved`, `disbursement_voided`, `contribution_voided` actions written by the respective services); not locally verified via a test run
 - [ ] Full demo path re-walked end-to-end: Log in → Dashboard → Create donor → Record donation → Verify → Stock-in/out → Reconcile → Request/approve disbursement → Void a transaction → Generate report (incl. Philanthropy Roster) → Export CSV/PDF → Manage staff account — not walked; requires a running local environment
 - [ ] `docs/PROJECT_REQUIREMENTS.md` status column updated to match final implementation state before defense — out of scope for this update (only `TEAM_TASK_ASSIGNMENT.md` was updated)
 
-**Remaining verification** is limited to unrelated project-wide failures and outstanding features such as PDF export and staff account CRUD. The implemented disbursement and reconciliation workflow has been verified with the focused feature suite.
+**Remaining verification** is limited to unrelated project-wide failures, broader PDF visual/feature coverage, and staff-account UI gaps. PDF export itself is implemented for the supported tabs. The implemented disbursement and reconciliation workflow has been verified with the focused feature suite.
 ```bash
 composer dump-autoload
 php artisan migrate --pretend

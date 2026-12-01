@@ -60,14 +60,26 @@ class StoreWithdrawalDisbursementMatchRequest extends FormRequest
                     ->count();
 
                 if ($validCount !== count($ids)) {
-                    $validator->errors()->add('disbursement_ids', 'Selected requests must be approved, active, have a recorded bank-transfer payment, and not be matched to another withdrawal.');
+                    $validator->errors()->add('disbursement_ids', 'Selected requests must be approved, active, have a recorded bank-transfer or check payment, and not be matched to another withdrawal.');
 
                     return;
                 }
 
-                $selectedTotal = CashDisbursement::query()
-                    ->whereIn('id', $ids)
-                    ->sum('amount');
+                $selected = CashDisbursement::query()->with('payment')->whereIn('id', $ids)->get();
+                $invalidCheck = $selected->contains(function (CashDisbursement $disbursement) use ($withdrawal): bool {
+                    $payment = $disbursement->payment;
+
+                    return $payment?->payment_method === 'check'
+                        && ! $this->referencesMatch($payment->reference_number, $withdrawal->reference_number);
+                });
+
+                if ($invalidCheck) {
+                    $validator->errors()->add('disbursement_ids', 'Check payments can only be matched when the check reference matches the bank statement reference.');
+
+                    return;
+                }
+
+                $selectedTotal = $selected->sum(fn (CashDisbursement $disbursement): float => (float) $disbursement->payment?->amount);
 
                 $difference = (float) $withdrawal->amount - (float) $selectedTotal;
 
@@ -97,5 +109,15 @@ class StoreWithdrawalDisbursementMatchRequest extends FormRequest
             ->unique()
             ->values()
             ->all();
+    }
+
+    private function referencesMatch(?string $paymentReference, ?string $statementReference): bool
+    {
+        if (blank($paymentReference) || blank($statementReference)) {
+            return false;
+        }
+
+        return strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $paymentReference))
+            === strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $statementReference));
     }
 }
