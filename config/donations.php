@@ -89,6 +89,9 @@ return [
     'legacy_item_main_categories' => [
         'food_relief' => 'Food',
         'medical_health' => 'Medicine',
+        'others' => 'Others',
+        'it_office_equipment' => 'IT / Office Equipment',
+        'furniture_fixtures' => 'Furniture / Fixtures',
     ],
 
     // Categories for which the Add Item modal shows an Expiration Date field.

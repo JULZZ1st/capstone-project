@@ -74,7 +74,7 @@
                         <p class="text-sm font-semibold text-blue-950">Annex 12 Disbursement Voucher</p>
                         <p class="mt-1 text-xs text-blue-800">Staff generates and prints the Annex 12 voucher. Admin reviews the request after the DV is generated.</p>
                     </div>
-                    <a href="{{ route('disbursements.voucher', $disbursement) }}" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">{{ filled($disbursement->dv_number) ? 'Print Annex 12 DV' : 'Generate and Print Annex 12 DV' }}</a>
+                    <a href="{{ route('disbursements.voucher', $disbursement) }}" onclick="return confirm('Do you want to download this voucher?');" class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-200" data-testid="generate-disbursement-voucher">{{ filled($disbursement->dv_number) ? 'Print Annex 12 DV' : 'Generate and Print Annex 12 DV' }}</a>
                 </div>
             @endcanany
 
@@ -269,7 +269,7 @@
                 <h2 class="text-base font-semibold text-slate-950">Admin decision</h2>
                 <div class="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     @can('approve', $disbursement)
-                        <form method="POST" action="{{ route('disbursements.approve', $disbursement) }}">
+                        <form method="POST" action="{{ route('disbursements.approve', $disbursement) }}" onsubmit="return confirm('Are you sure you want to approve this request?');">
                             @csrf @method('PATCH')
                             <x-button>Approve Request</x-button>
                         </form>
