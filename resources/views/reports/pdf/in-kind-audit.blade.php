@@ -16,7 +16,7 @@
 </head>
 <body>
     <h1>In-Kind Inventory Movement Audit</h1>
-    <p class="subtitle">Period: {{ $report['period']->format('F Y') }} | Generated {{ now()->format('F d, Y') }}</p>
+    <p class="subtitle">Period: {{ $report['period_label'] ?? $report['period']->format('F Y') }} | Generated {{ now()->format('F d, Y') }}</p>
 
     <table class="summary">
         <tr>

@@ -762,7 +762,10 @@ const setDonorWizardStep = (wizard, stepIndex) => {
 
     wizard.querySelector('[data-wizard-current]').textContent = String(currentIndex + 1);
     wizard.querySelector('[data-wizard-title]').textContent = steps[currentIndex].dataset.wizardStepTitle;
-    if (controls.back) controls.back.disabled = currentIndex === 0;
+    if (controls.back) {
+        controls.back.hidden = Boolean(wizard.closest('[data-donor-create-form]')) && currentIndex === 0;
+        controls.back.disabled = currentIndex === 0;
+    }
     if (controls.next) controls.next.hidden = isLastStep;
     if (controls.submit) controls.submit.hidden = ! isLastStep;
     wizard.dataset.currentWizardStep = String(currentIndex);

@@ -16,7 +16,7 @@
 </head>
 <body>
     <h1>Inventory Report</h1>
-    <p class="subtitle">Period: {{ $report['period']->format('F Y') }}</p>
+    <p class="subtitle">Period: {{ $report['period_label'] ?? $report['period']->format('F Y') }}</p>
 
     <table class="summary-table">
         <tr>

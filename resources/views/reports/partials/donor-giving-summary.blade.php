@@ -1,4 +1,4 @@
-@props(['donorSummary', 'year', 'month', 'search', 'sort'])
+@props(['donorSummary', 'year', 'month', 'search', 'sort', 'periodLabel'])
 
 <div class="space-y-4">
     <form method="GET" action="{{ route('reports.index') }}" class="hidden">
@@ -54,7 +54,7 @@
                 <h2 class="text-sm font-bold uppercase text-slate-950">Donor Giving Summary</h2>
             </div>
             <div class="flex items-center gap-3">
-                <p class="text-xs text-slate-400">{{ $donorSummary['total_donors'] }} donor(s) with recorded giving</p>
+                <p class="text-xs text-slate-400">{{ $periodLabel }} · {{ $donorSummary['total_donors'] }} donor(s) with recorded giving</p>
                 <a
                     href="{{ route('reports.philanthropy-roster.pdf', ['year' => $year, 'month' => $month, 'search' => $search, 'sort' => $sort]) }}"
                     onclick="return confirm('Do you want to download this PDF report?');"

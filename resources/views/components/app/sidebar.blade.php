@@ -84,7 +84,7 @@
             <img
                 src="{{ asset('images/barangay-donation-logo.png') }}"
                 alt="Barangay Donation Platform logo"
-                class="h-10 w-10 shrink-0 rounded-xl bg-white object-cover shadow-lg shadow-blue-500/20 ring-1 ring-inset ring-white/15"
+                class="h-10 w-10 shrink-0 rounded-full bg-white object-cover shadow-lg shadow-blue-500/20 ring-1 ring-inset ring-white/15"
             >
             <div class="min-w-0">
                 <p class="truncate text-base font-semibold tracking-tight text-slate-100 sidebar-logo-text">Donation Operations</p>
