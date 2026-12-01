@@ -19,11 +19,12 @@ class FinancialLedgerReportBuilderTest extends TestCase
 
     public function test_it_summarizes_reconciled_pending_and_recorded_totals(): void
     {
-        $reconciled = $this->cashContribution(['amount' => 15000, 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05']);
+        $reconciled = $this->cashContribution(['amount' => 15000, 'status' => 'verified', 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05']);
         $this->reconcile($reconciled);
 
-        $this->cashContribution(['amount' => 10000, 'payment_method' => 'gcash', 'received_at' => '2026-06-10']);
+        $this->cashContribution(['amount' => 10000, 'status' => 'verified', 'payment_method' => 'gcash', 'received_at' => '2026-06-10']);
         $this->cashContribution(['amount' => 5000, 'payment_method' => 'cash', 'received_at' => '2026-06-12']);
+        $this->cashContribution(['amount' => 99999, 'status' => 'rejected', 'received_at' => '2026-06-14']);
         $this->cashContribution(['amount' => 99999, 'status' => 'cancelled', 'received_at' => '2026-06-15']);
         $this->cashContribution(['amount' => 8000, 'payment_method' => 'gcash', 'received_at' => '2026-05-20']);
 
@@ -31,13 +32,14 @@ class FinancialLedgerReportBuilderTest extends TestCase
 
         $this->assertSame(15000.0, $report['summary']['reconciled_total']);
         $this->assertSame(10000.0, $report['summary']['pending_clearing_total']);
-        $this->assertSame(30000.0, $report['summary']['recorded_total']);
+        $this->assertSame(25000.0, $report['summary']['recorded_total']);
+        $this->assertSame(25000.0, $report['summary']['verified_total']);
     }
 
     public function test_it_breaks_down_cash_intake_by_wire_source_with_relative_percentages(): void
     {
-        $this->cashContribution(['amount' => 55000, 'payment_method' => 'gcash', 'received_at' => '2026-06-05']);
-        $this->cashContribution(['amount' => 115000, 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-06']);
+        $this->cashContribution(['amount' => 55000, 'status' => 'verified', 'payment_method' => 'gcash', 'received_at' => '2026-06-05']);
+        $this->cashContribution(['amount' => 115000, 'status' => 'verified', 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-06']);
 
         $report = app(FinancialLedgerReportBuilder::class)->build(2026, 6);
         $sources = $report['wire_sources']->keyBy('method');
@@ -51,9 +53,9 @@ class FinancialLedgerReportBuilderTest extends TestCase
 
     public function test_ledger_rows_carry_status_labels_and_are_ordered_newest_first(): void
     {
-        $reconciled = $this->cashContribution(['amount' => 15000, 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05', 'donor_name' => 'Dr. Manuel Co']);
+        $reconciled = $this->cashContribution(['amount' => 15000, 'status' => 'verified', 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05', 'donor_name' => 'Dr. Manuel Co']);
         $this->reconcile($reconciled);
-        $this->cashContribution(['amount' => 100000, 'payment_method' => 'gcash', 'received_at' => '2026-06-20', 'donor_name' => 'Enrique Razon']);
+        $this->cashContribution(['amount' => 100000, 'status' => 'verified', 'payment_method' => 'gcash', 'received_at' => '2026-06-20', 'donor_name' => 'Enrique Razon']);
 
         $report = app(FinancialLedgerReportBuilder::class)->build(2026, 6);
         $ledger = $report['ledger']->values();
@@ -69,7 +71,7 @@ class FinancialLedgerReportBuilderTest extends TestCase
     public function test_voided_contribution_is_excluded_from_totals_but_shown_as_voided_in_ledger(): void
     {
         $voider = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'admin'])->id]);
-        $this->cashContribution(['amount' => 15000, 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05']);
+        $this->cashContribution(['amount' => 15000, 'status' => 'verified', 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05']);
         $voided = $this->cashContribution([
             'amount' => 50000,
             'payment_method' => 'gcash',
@@ -119,6 +121,7 @@ class FinancialLedgerReportBuilderTest extends TestCase
         $requester = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'staff'], config('auth_defaults.roles.staff'))->id]);
         $admin = User::factory()->create(['role_id' => Role::query()->firstOrCreate(['name' => 'admin'])->id]);
 
+        $this->cashContribution(['amount' => 5000, 'status' => 'verified', 'received_at' => '2026-06-03']);
         $paid = CashDisbursement::query()->create([
             'amount' => 2400, 'purpose' => 'May request paid in June', 'requested_by' => $requester->id,
             'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => '2026-05-20',
@@ -133,6 +136,7 @@ class FinancialLedgerReportBuilderTest extends TestCase
 
         $this->assertSame(2400.0, $report['summary']['actual_payment_total']);
         $this->assertSame(0.0, $report['summary']['disbursement_total']);
+        $this->assertSame(2600.0, $report['summary']['net_total']);
     }
 
     private function cashContribution(array $overrides = []): Contribution

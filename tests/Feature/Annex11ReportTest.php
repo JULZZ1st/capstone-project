@@ -132,6 +132,19 @@ class Annex11ReportTest extends TestCase
         $this->assertStringContainsString('Not yet calculated', $html);
     }
 
+    public function test_annex11_keeps_the_official_accountant_certification_format(): void
+    {
+        $period = $this->periodWithBalance();
+        $html = view('reports.pdf.annex-11', [
+            'report' => app(Annex11ReportBuilder::class)->build($period->id),
+        ])->render();
+
+        $this->assertStringContainsString('Prepared by:', $html);
+        $this->assertStringContainsString('City/Municipal Accountant', $html);
+        $this->assertStringNotContainsString('Barangay Treasurer', $html);
+        $this->assertStringNotContainsString('Punong Barangay', $html);
+    }
+
     private function periodWithBalance(?float $bankEndingBalance = 1000): BankReconciliation
     {
         $period = app(ReconciliationPeriodService::class)->create([

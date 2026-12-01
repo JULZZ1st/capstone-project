@@ -75,7 +75,7 @@
                     <span class="text-xs text-slate-500">Incoming, outgoing, and reconciliation activity</span>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                    @foreach ([['Incoming Funds Recorded', $report['summary']['recorded_total']], ['Approved Outgoing Funds', $report['summary']['disbursement_total']], ['Actual Payments Released', $report['summary']['actual_payment_total']], ['Reconciled Incoming Funds', $report['summary']['reconciled_total']], ['Pending Reconciliation', $report['summary']['pending_clearing_total']], ['Net After Approved Funds', $report['summary']['net_total']]] as [$label, $value])
+                    @foreach ([['Verified Funds Recorded', $report['summary']['verified_total']], ['Approved Unpaid Commitments', $report['summary']['unpaid_commitment_total']], ['Actual Payments Released', $report['summary']['actual_payment_total']], ['Reconciled Incoming Funds', $report['summary']['reconciled_total']], ['Pending Reconciliation', $report['summary']['pending_clearing_total']], ['Net After Actual Payments', $report['summary']['net_total']]] as [$label, $value])
                         <div class="rounded-lg border border-slate-100 bg-slate-50 p-3">
                             <p class="text-xs font-semibold text-slate-500">{{ $label }}</p>
                             <p class="mt-2 text-lg font-bold text-slate-950">₱{{ number_format($value, 2) }}</p>
@@ -184,7 +184,7 @@
                 <div class="grid gap-4 border-b border-slate-100 p-5 sm:grid-cols-3">
                     <x-dashboard.summary-card tone="positive" label="Total Reconciled Funds" value="₱{{ number_format($report['summary']['reconciled_total'], 0) }}" description="Cleared in Bank Statement" />
                     <x-dashboard.summary-card tone="warning" label="Total Pending Clearing" value="₱{{ number_format($report['summary']['pending_clearing_total'], 0) }}" description="Direct receipts awaiting audit" />
-                    <x-dashboard.summary-card label="Total Recorded Receipts" value="₱{{ number_format($report['summary']['recorded_total'], 0) }}" description="Cash grant operations cumulative" />
+                    <x-dashboard.summary-card label="Total Verified Receipts" value="₱{{ number_format($report['summary']['verified_total'], 0) }}" description="Verified cash donations in the selected period" />
                 </div>
                 <div class="border-b border-slate-100 p-5">
                     <h3 class="mb-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Cash Intake Breakdown by Wire Source</h3>

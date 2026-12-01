@@ -4,6 +4,7 @@ namespace App\Support\Dashboard;
 
 use App\Models\BankLedgerEntry;
 use App\Models\CashDisbursement;
+use App\Models\CashDisbursementPayment;
 use App\Models\Contribution;
 use App\Models\Donor;
 use App\Models\InventoryItem;
@@ -23,8 +24,16 @@ class DashboardMetrics
 
         return [
             'summary' => [
-                'total_cash_ledger' => Contribution::query()->where('type', 'cash')->where('status', $verifiedStatus)->sum('amount'),
-                'pending_cash_verification' => Contribution::query()->where('type', 'cash')->where('status', $pendingStatus)->count(),
+                'total_cash_ledger' => Contribution::query()
+                    ->where('type', 'cash')
+                    ->where('status', $verifiedStatus)
+                    ->whereNull('voided_at')
+                    ->sum('amount'),
+                'pending_cash_verification' => Contribution::query()
+                    ->where('type', 'cash')
+                    ->where('status', $pendingStatus)
+                    ->whereNull('voided_at')
+                    ->count(),
                 'in_kind_batches' => Cache::remember(
                     "dashboard.workspace.{$workspaceId}.summary.in_kind_batches",
                     config('dashboard.cache.safe_summary_ttl'),
@@ -42,6 +51,7 @@ class DashboardMetrics
                 ->with('donor:id,full_name')
                 ->where('type', 'cash')
                 ->where('status', $pendingStatus)
+                ->whereNull('voided_at')
                 ->latest('received_at')
                 ->latest()
                 ->limit($limit)
@@ -69,7 +79,11 @@ class DashboardMetrics
                 ->limit($limit)
                 ->get(),
             'disbursements' => [
-                'total_disbursed' => CashDisbursement::query()->where('status', 'approved')->whereNull('voided_at')->sum('amount'),
+                // A request is only a commitment. Cash leaves the workspace when an
+                // actual payment record is posted.
+                'total_disbursed' => CashDisbursementPayment::query()
+                    ->whereHas('disbursement', fn ($query) => $query->where('status', 'approved')->whereNull('voided_at'))
+                    ->sum('amount'),
                 'recent' => CashDisbursement::query()
                     ->select(['id', 'purpose', 'amount', 'status', 'requested_by', 'created_at'])
                     ->with('requester:id,first_name,last_name,name')
@@ -92,7 +106,11 @@ class DashboardMetrics
         $discrepanciesToReview = (clone $withdrawalsToReview)->whereNotNull('discrepancy_amount');
 
         return [
-            'pending_cash_count' => Contribution::query()->where('type', 'cash')->where('status', $pendingStatus)->count(),
+            'pending_cash_count' => Contribution::query()
+                ->where('type', 'cash')
+                ->where('status', $pendingStatus)
+                ->whereNull('voided_at')
+                ->count(),
             'latest_reconciliation' => $latestReconciledEntry,
             'unreconciled_ledger_count' => BankLedgerEntry::query()->needsReview()->count(),
             'bank_withdrawals_awaiting_reconciliation' => $withdrawalsToReview->count(),

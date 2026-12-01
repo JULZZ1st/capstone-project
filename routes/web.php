@@ -131,6 +131,7 @@ Route::middleware([
     Route::post('/disbursements/{disbursement}/signed-voucher', [DisbursementController::class, 'uploadSignedVoucher'])->name('disbursements.signed-voucher.upload');
     Route::get('/disbursements/{disbursement}/signed-voucher/preview', [DisbursementController::class, 'previewSignedVoucher'])->name('disbursements.signed-voucher.preview');
     Route::post('/disbursements/{disbursement}/payment', [DisbursementController::class, 'recordPayment'])->name('disbursements.payment.store');
+    Route::patch('/disbursements/{disbursement}/review', [DisbursementController::class, 'review'])->name('disbursements.review');
     Route::patch('/disbursements/{disbursement}/approve', [DisbursementController::class, 'approve'])->name('disbursements.approve');
     Route::patch('/disbursements/{disbursement}/reject', [DisbursementController::class, 'reject'])->name('disbursements.reject');
     Route::patch('/disbursements/{disbursement}/void', [DisbursementController::class, 'voidDisbursement'])->name('disbursements.void');

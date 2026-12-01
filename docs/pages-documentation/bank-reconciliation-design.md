@@ -126,6 +126,8 @@ reconciliation_difference = adjustedBank - adjustedBook   (null if adjustedBank 
 
 The difference is **persisted exactly as computed — never clamped, zeroed, or hidden.** Approval is refused while `abs(reconciliation_difference) >= 0.005`; a real imbalance stays visible on the period record (and in the Annex 11 export) until it is genuinely resolved. `updateBalances()` and `recalculate()` both refuse to run once a period is locked.
 
+Incoming matching uses the documented contribution `received_at` date and the bank statement `transaction_date`. It does not use the system encoding (`created_at`) or verification (`verified_at`) timestamps. Outgoing matching accepts bank-transfer and check payments, while retaining exact amount, payment-date-before-transaction-date, bank-account, and normalized check-reference safeguards.
+
 ## Permission Model
 
 | Action | Who |
@@ -155,6 +157,7 @@ Every state-changing action writes a `SecurityActivityEvent` row (actor, a JSON 
 - `bank_reconciliation_discrepancy_created`, `_updated`, `_reviewed`, `_resolved`
 - `bank_statement_imported`
 - `bank_reconciliation_matched`
+- `bank_reconciliation_withdrawal_matched`
 
 ## COA Annex 11 PDF Export
 
@@ -165,6 +168,7 @@ A COA/DBM-style "Bank Reconciliation Statement" (Annex 11) export is implemented
 - **Builder**: `Annex11ReportBuilder::build($periodId)` groups unresolved/resolved discrepancies into the Annex 11 line categories — `outstanding_check` → "Check Issued not taken up … By the Bank" (negated), `deposit_in_transit`/`cash_not_deposited` → "Deposits not taken up … By the Bank", `bank_charge` → "Debit Memo", `interest` → "Credit Memo", and `unmatched_amount`/`recording_error`/`unidentified_transaction`/`other` → "Other Reconciling Items". Several Annex-11-prescribed rows (book-side check/deposit corrections, "overstated"/"understated" lines) are rendered as blank/untracked because the system has no data source for them — they are not invented.
 - **Exporter**: `Annex11PdfExporter` renders via dompdf (`Barryvdh\DomPDF\Facade\Pdf`), A4 portrait.
 - **Template** (`resources/views/reports/pdf/annex-11.blade.php`): a "BANK RECONCILIATION STATEMENT" form showing the period dates; a barangay/bank identification block (barangay name, tel. no., city/municipality, province, bank name, branch, account no. — sourced from `config('disbursements.barangay')` and `config('bank_reconciliation.bank_profiles')`, with any missing field shown as a red `[NOT CONFIGURED]` flag rather than left silently blank); a DRAFT watermark while the period isn't yet `approved_locked`; an unresolved-discrepancy warning note; the unadjusted and adjusted book/bank balance rows; the reconciling-item table above; and a single "Prepared by: … City/Municipal Accountant" signature line (no separate Admin/approver signature).
+- The official Annex 11 certification remains the City/Municipal Accountant line. Treasurer and Punong Barangay labels belong to other operational documents or the separate plain reconciliation export and are not added to the Annex 11 template. Staff preparer and Admin reviewer identities remain available through the reconciliation period audit fields.
 - A separate, simpler **non**-Annex-11 export also exists: `ReconciliationReportBuilder` + `resources/views/reports/pdf/reconciliation.blade.php` (landscape A4, lists raw ledger entries and outstanding discrepancies), served at `reports.reconciliation.pdf`, alongside a CSV export at `reports.reconciliation.csv`.
 
 ## UI Components
