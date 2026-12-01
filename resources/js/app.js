@@ -71,7 +71,7 @@ const refreshCustomSelect = (select) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.role = 'option';
-        button.className = 'block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-slate-50 focus:bg-blue-50 focus:outline-none';
+        button.className = 'block w-full min-w-0 max-w-full whitespace-normal break-words rounded-md px-3 py-2 text-left text-sm leading-5 transition hover:bg-slate-50 focus:bg-blue-50 focus:outline-none';
         button.dataset.customSelectOption = option.value;
         button.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
         button.textContent = option.textContent.trim();
@@ -762,7 +762,10 @@ const setDonorWizardStep = (wizard, stepIndex) => {
 
     wizard.querySelector('[data-wizard-current]').textContent = String(currentIndex + 1);
     wizard.querySelector('[data-wizard-title]').textContent = steps[currentIndex].dataset.wizardStepTitle;
-    if (controls.back) controls.back.disabled = currentIndex === 0;
+    if (controls.back) {
+        controls.back.hidden = Boolean(wizard.closest('[data-donor-create-form]')) && currentIndex === 0;
+        controls.back.disabled = currentIndex === 0;
+    }
     if (controls.next) controls.next.hidden = isLastStep;
     if (controls.submit) controls.submit.hidden = ! isLastStep;
     wizard.dataset.currentWizardStep = String(currentIndex);
@@ -1077,9 +1080,7 @@ const updateReferenceRequirement = (form) => {
         field.hidden = ! active;
         if (input) {
             input.disabled = ! active;
-            input.required = active && ['check_number', 'bank_name', 'registered_bank_account'].includes(input.name);
-
-            if (! active && isCash) input.value = '';
+            input.required = active && ['check_number', 'bank_name', 'check_date', 'registered_bank_account', 'bank_deposit_date'].includes(input.name);
         }
     });
 
@@ -1098,9 +1099,13 @@ const updateReferenceRequirement = (form) => {
     if (! reference || ! referenceField) {
         const bankProofSection = form.querySelector('[data-bank-proof-section]');
         const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
+        const isBankTransfer = isCash && method === 'bank_transfer';
 
-        if (bankProofSection) bankProofSection.hidden = ! isCash || method !== 'bank_transfer';
-        if (bankProofInput) bankProofInput.disabled = ! isCash || method !== 'bank_transfer';
+        if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
+        if (bankProofInput) {
+            bankProofInput.disabled = ! isBankTransfer;
+            bankProofInput.required = isBankTransfer;
+        }
         return;
     }
 
@@ -1108,15 +1113,16 @@ const updateReferenceRequirement = (form) => {
     referenceField.hidden = ! isBankTransfer;
     reference.disabled = ! isBankTransfer;
     reference.required = isBankTransfer;
-    referenceLabel.textContent = 'Bank Reference Number';
-    reference.placeholder = 'Enter bank reference number';
-
-    if (! isBankTransfer && isCash) reference.value = '';
+    referenceLabel.textContent = 'Bank Reference / Trace Number';
+    reference.placeholder = 'Enter bank reference or trace number';
 
     const bankProofSection = form.querySelector('[data-bank-proof-section]');
     const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
     if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
-    if (bankProofInput) bankProofInput.disabled = ! isBankTransfer;
+    if (bankProofInput) {
+        bankProofInput.disabled = ! isBankTransfer;
+        bankProofInput.required = isBankTransfer;
+    }
 };
 
 const updateCashPurposeFields = (form) => {
@@ -1153,7 +1159,13 @@ const updateCashDocumentRequirements = (form) => {
     const deedExceptionReasonField = cashSection.querySelector('[data-deed-exception-reason]');
     const deedExceptionReason = cashSection.querySelector('[name="deed_decline_reason"]');
     const deedRequired = isCash && amount >= 5000 && ! deedDeclined;
+    const additionalDocumentsSection = cashSection.querySelector('[data-additional-cash-documents]');
+    const additionalDocumentsVisible = isCash && amount >= 5000;
 
+    if (additionalDocumentsSection) additionalDocumentsSection.hidden = ! additionalDocumentsVisible;
+    additionalDocumentsSection?.querySelectorAll('input, textarea, select').forEach((field) => {
+        field.disabled = ! additionalDocumentsVisible;
+    });
     if (deedExceptionSection) deedExceptionSection.hidden = amount < 5000;
     if (deedExceptionReasonField) deedExceptionReasonField.hidden = ! deedDeclined || amount < 5000;
     if (deedExceptionReason) {
@@ -1163,7 +1175,8 @@ const updateCashDocumentRequirements = (form) => {
     }
 
     cashSection.querySelectorAll('[data-conditional-document]').forEach((input) => {
-        input.required = input.name === 'certificate_of_acceptance' || deedRequired;
+        input.disabled = ! additionalDocumentsVisible;
+        input.required = additionalDocumentsVisible && (input.name === 'certificate_of_acceptance' || deedRequired);
         const field = input.closest('div');
         field?.querySelector('[data-document-required-indicator]')?.classList.toggle('hidden', input.name === 'deed_of_donation' && ! deedRequired);
         field?.querySelector('[data-document-optional-indicator]')?.classList.toggle('hidden', input.name === 'deed_of_donation' && deedRequired);

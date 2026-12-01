@@ -42,7 +42,8 @@ class ReconcileLedgerEntry
                 throw ValidationException::withMessages(['contribution_id' => 'Only deposits with an exact contribution amount can be reconciled.']);
             }
 
-            if ($contribution->received_at?->gt($entry->transaction_date->endOfDay())) {
+            $reconciliationDate = $contribution->reconciliationDate();
+            if ($reconciliationDate?->gt($entry->transaction_date->endOfDay())) {
                 throw ValidationException::withMessages(['contribution_id' => 'A bank deposit cannot be matched to a future-dated contribution.']);
             }
 

@@ -1,4 +1,4 @@
-@props(['label', 'value', 'description' => null, 'tone' => 'neutral', 'icon' => null])
+@props(['label', 'value', 'description' => null, 'tone' => 'neutral', 'icon' => null, 'href' => null])
 
 @php
     $toneStyles = match ($tone) {
@@ -11,7 +11,11 @@
     };
 @endphp
 
-<article {{ $attributes->merge(['class' => 'rounded-2xl border p-5 shadow-sm transition hover:shadow-md '.$toneStyles['card']]) }}>
+@if ($href)
+    <a href="{{ $href }}" {{ $attributes->merge(['class' => 'group block cursor-pointer rounded-2xl border p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 '.$toneStyles['card']]) }}>
+@else
+    <article {{ $attributes->merge(['class' => 'block rounded-2xl border p-5 shadow-sm transition hover:shadow-md '.$toneStyles['card']]) }}>
+@endif
     <div class="flex items-start justify-between gap-3">
         <p class="text-sm font-medium text-slate-600">{{ $label }}</p>
         @if ($icon)
@@ -24,4 +28,13 @@
     @if ($description)
         <p class="mt-2 text-sm {{ $toneStyles['text'] }}">{{ $description }}</p>
     @endif
-</article>
+    @if ($href)
+        <span class="mt-3 inline-flex items-center gap-1 text-xs font-semibold {{ $toneStyles['text'] }} opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            View records <span aria-hidden="true">→</span>
+        </span>
+    @endif
+@if ($href)
+    </a>
+@else
+    </article>
+@endif

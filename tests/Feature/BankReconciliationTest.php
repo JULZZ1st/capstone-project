@@ -941,7 +941,12 @@ XML);
     public function test_matching_reference_number_surfaces_as_a_suggestion(): void
     {
         $entry = $this->ledgerEntry(['reference_number' => 'BDO-TRF-55419', 'amount' => 100000]);
-        $contribution = $this->electronicContribution(['reference_number' => 'BDO-TRF-55419', 'amount' => 100000]);
+        $contribution = $this->electronicContribution([
+            'reference_number' => 'BDO-TRF-55419',
+            'amount' => 100000,
+            'received_at' => now()->subDays(30),
+            'bank_deposit_date' => now()->toDateString(),
+        ]);
         $this->electronicContribution(['reference_number' => 'UNRELATED-REF', 'amount' => 5000]);
         $period = $this->reconciliationPeriod();
 
@@ -951,6 +956,39 @@ XML);
         $response->assertSee('1 suggestion found');
         $response->assertSee($contribution->donor->full_name);
         $response->assertSee($contribution->receipt_number);
+        $response->assertSee('Transaction date is close to the recorded payment date');
+    }
+
+    public function test_check_number_and_check_date_can_suggest_a_bank_statement_match(): void
+    {
+        $reference = 'CHK-STATEMENT-8821';
+        $entry = $this->ledgerEntry([
+            'reference_number' => $reference,
+            'amount' => 1850,
+            'payment_method' => 'check',
+            'transaction_date' => now()->toDateString(),
+        ]);
+        $contribution = $this->electronicContribution([
+            'payment_method' => 'check',
+            'reference_number' => null,
+            'check_number' => $reference,
+            'check_date' => now()->toDateString(),
+            'amount' => 1850,
+        ]);
+        $period = $this->reconciliationPeriod();
+
+        $response = $this->actingAs(User::factory()->create())->get(route('bank-reconciliation.periods.show', $period));
+
+        $response->assertOk()
+            ->assertSee('1 suggestion found')
+            ->assertSee($contribution->donor->full_name)
+            ->assertSee('Reference number matches')
+            ->assertSee('Amount matches');
+        $this->assertDatabaseHas('bank_ledger_entries', [
+            'id' => $entry->id,
+            'status' => 'unmatched',
+            'matched_contribution_id' => null,
+        ]);
     }
 
     public function test_unverified_electronic_contributions_are_not_match_candidates(): void

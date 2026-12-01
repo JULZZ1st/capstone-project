@@ -21,6 +21,7 @@ class DonationPortalIndexRequest extends FormRequest
         return [
             'search' => ['nullable', 'string', 'max:255'],
             'type' => ['nullable', Rule::in(array_keys(config('donations.types')))],
+            'status' => ['nullable', Rule::in(array_keys(config('donations.statuses')))],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'donor_id' => [
@@ -41,6 +42,7 @@ class DonationPortalIndexRequest extends FormRequest
         $this->merge([
             'search' => $this->nullableTrim('search'),
             'type' => $this->nullableTrim('type'),
+            'status' => $this->nullableTrim('status'),
             'date_from' => $this->nullableTrim('date_from'),
             'date_to' => $this->nullableTrim('date_to'),
             'donor_id' => $this->nullableTrim('donor_id'),

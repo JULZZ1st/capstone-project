@@ -2,6 +2,7 @@
 @props([
     'filters',
     'types' => config('donations.types'),
+    'statuses' => config('donations.statuses'),
     'donors' => collect(),
     'categories' => config('donations.item_main_categories'),
 ])
@@ -79,6 +80,22 @@
                     @selected(($filters['type'] ?? '') === $value)
                 >
                     {{ $label }}
+                </option>
+            @endforeach
+        </select>
+
+        <select
+            id="status"
+            name="status"
+            aria-label="Donation status"
+            class="block h-10 w-[145px] shrink-0 rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-sm leading-5 text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            data-donation-live-filter
+        >
+            <option value="">All statuses</option>
+
+            @foreach ($statuses as $value => $status)
+                <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>
+                    {{ $status['label'] }}
                 </option>
             @endforeach
         </select>

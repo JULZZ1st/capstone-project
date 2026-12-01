@@ -185,6 +185,7 @@ class BankReconciliationController extends Controller
         return view('bank-reconciliation.details', [
             'bankAccounts' => config('bank_reconciliation.bank_accounts', []),
             'latestReconciliationPeriod' => $activePeriod,
+            'statementImported' => $activePeriod !== null && $this->statementAlreadyImported($activePeriod),
             'reconciliationPeriods' => $reconciliationPeriods,
             'confirmedPeriods' => $confirmedPeriods,
             'ledgerEntries' => $ledgerEntries,
@@ -404,7 +405,13 @@ class BankReconciliationController extends Controller
             ? BankReconciliation::query()->findOrFail($request->integer('period_id'))
             : null;
         if ($period !== null) {
-            Gate::authorize('update', $period);
+            abort_unless($period->isDraft(), 403);
+
+            if ($this->statementAlreadyImported($period)) {
+                throw ValidationException::withMessages([
+                    'statement' => 'A bank statement has already been imported for this reconciliation period.',
+                ]);
+            }
         }
         $count = $importer->handle($request->file('statement'), $request->user(), $period);
         $routeParameters = $request->input('return_tab') === 'outgoing'
@@ -417,6 +424,26 @@ class BankReconciliationController extends Controller
         return redirect()
             ->route('bank-reconciliation.index', $routeParameters)
             ->with('success', "{$count} bank transaction(s) imported successfully.");
+    }
+
+    private function statementAlreadyImported(BankReconciliation $period): bool
+    {
+        $hasImportEvent = \App\Models\SecurityActivityEvent::query()
+            ->where('action', 'bank_statement_imported')
+            ->whereJsonContains('metadata->period_id', $period->id)
+            ->exists();
+
+        if ($hasImportEvent) {
+            return true;
+        }
+
+        return BankLedgerEntry::query()
+            ->forBankAccount($period->bank_account)
+            ->whereBetween('transaction_date', [
+                $period->period_start->toDateString(),
+                $period->period_end->toDateString(),
+            ])
+            ->exists();
     }
 
     public function storeWithdrawal(StoreBankWithdrawalRequest $request, ReconciliationPeriodGuard $periodGuard): RedirectResponse

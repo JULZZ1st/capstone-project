@@ -34,6 +34,7 @@ class ReportController extends Controller
         DonorGivingSummaryReportBuilder $donorSummaryBuilder,
         AuditTrailReportBuilder $auditBuilder,
         InKindAuditReportBuilder $inKindAuditBuilder,
+        ReconciliationReportBuilder $reconciliationBuilder,
         ReportAccess $access
     ): View {
         $tab = $request->tab();
@@ -43,25 +44,36 @@ class ReportController extends Controller
             'tab' => $tab,
             'year' => $request->year(),
             'month' => $request->month(),
+            'periodType' => $request->periodType(),
+            'date' => $request->reportDate(),
+            'periodLabel' => $request->periodLabel(),
             'from' => $request->from(),
             'to' => $request->to(),
             'search' => $request->search(),
             'sort' => $request->sort(),
-            'report' => in_array($tab, ['financial', 'financial-ledgers'], true) ? $builder->build($request->year(), $request->month()) : null,
-            'inventoryReport' => $tab === 'inventory' ? $inventoryBuilder->build(['year' => $request->year(), 'month' => $request->month()]) : null,
+            'report' => in_array($tab, ['financial', 'financial-ledgers'], true) ? $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate()) : null,
+            'inventoryReport' => $tab === 'inventory' ? $inventoryBuilder->build([
+                'year' => $request->year(), 'month' => $request->month(),
+                'period_type' => $request->periodType(), 'date' => $request->reportDate(),
+            ]) : null,
             'auditReport' => $tab === 'audit' ? $auditBuilder->build($request->from(), $request->to()) : null,
             'donorSummary' => $tab === 'philanthropy-roster'
                 ? $donorSummaryBuilder->build([
                     'year' => $request->year(),
                     'month' => $request->month(),
+                    'period_type' => $request->periodType(),
+                    'date' => $request->reportDate(),
                     'search' => $request->search(),
                     'sort' => $request->sort(),
                 ])
                 : null,
             'inKindAudit' => $tab === 'in-kind-audits'
-                ? $inKindAuditBuilder->build($request->year(), $request->month())
+                ? $inKindAuditBuilder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate())
                 : null,
-            'reconciliationPeriods' => BankReconciliation::query()->orderByDesc('period_end')->get(),
+            'reconciliationPeriods' => $reconciliationPeriods = BankReconciliation::query()->orderByDesc('period_end')->get(),
+            'reconciliationReport' => $tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty()
+                ? $reconciliationBuilder->build($request->periodId() ?? (int) $reconciliationPeriods->first()->id)
+                : null,
             'allowedTabs' => $access->allowedTabs($request->user()),
         ]);
     }
@@ -77,8 +89,8 @@ class ReportController extends Controller
         FinancialLedgerCsvExporter $exporter
     ): StreamedResponse {
         $this->authorizeReport($request, 'financial-ledgers');
-        $report = $builder->build($request->year(), $request->month());
-        $filename = sprintf('financial-ledger-report-%04d-%02d.csv', $request->year(), $request->month());
+        $report = $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate());
+        $filename = 'financial-ledger-report-'.$request->periodSuffix().'.csv';
 
         return $exporter->handle($report['ledger'], $filename);
     }
@@ -89,8 +101,8 @@ class ReportController extends Controller
         FinancialLedgerPdfExporter $exporter
     ): Response {
         $this->authorizeReport($request, 'financial-ledgers');
-        $report = $builder->build($request->year(), $request->month());
-        $filename = sprintf('financial-ledger-report-%04d-%02d.pdf', $request->year(), $request->month());
+        $report = $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate());
+        $filename = 'financial-ledger-report-'.$request->periodSuffix().'.pdf';
 
         return $exporter->handle($report, $filename);
     }
@@ -104,10 +116,12 @@ class ReportController extends Controller
         $donorSummary = $builder->build([
             'year' => $request->year(),
             'month' => $request->month(),
+            'period_type' => $request->periodType(),
+            'date' => $request->reportDate(),
             'search' => $request->search(),
             'sort' => $request->sort(),
         ]);
-        $filename = sprintf('donor-giving-summary-%04d-%02d.pdf', $request->year(), $request->month());
+        $filename = 'donor-giving-summary-'.$request->periodSuffix().'.pdf';
 
         return $exporter->handle($donorSummary, $filename);
     }
@@ -121,6 +135,8 @@ class ReportController extends Controller
         $report = $builder->build([
             'year' => $request->year(),
             'month' => $request->month(),
+            'period_type' => $request->periodType(),
+            'date' => $request->reportDate(),
             'search' => $request->search(),
             'sort' => $request->sort(),
         ]);
@@ -135,7 +151,7 @@ class ReportController extends Controller
         return $exporter->handle($rows, [
             'Donor', 'Email', 'Phone', 'Contributions', 'Cash (PHP)', 'In-Kind Estimated (PHP)',
             'Combined (PHP)', 'First Gift', 'Last Gift',
-        ], sprintf('donor-giving-summary-%04d-%02d.csv', $request->year(), $request->month()));
+        ], 'donor-giving-summary-'.$request->periodSuffix().'.csv');
     }
 
     public function financialCsv(
@@ -144,7 +160,7 @@ class ReportController extends Controller
         ReportCsvExporter $exporter
     ): StreamedResponse {
         $this->authorizeReport($request, 'financial');
-        $report = $builder->build($request->year(), $request->month());
+        $report = $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate());
 
         $rows = collect($report['ledger'])->map(fn (array $row) => [
             $row['entry_type'], $row['donor_name'], $row['purpose'],
@@ -152,7 +168,7 @@ class ReportController extends Controller
             $row['received_at']->format('Y-m-d'), $row['status_label'],
         ]);
 
-        return $exporter->handle($rows, ['Entry Type', 'Donor / Requester', 'Purpose', 'Payment Method', 'Amount (PHP)', 'Date', 'Status'], sprintf('financial-report-%04d-%02d.csv', $request->year(), $request->month()));
+        return $exporter->handle($rows, ['Entry Type', 'Donor / Requester', 'Purpose', 'Payment Method', 'Amount (PHP)', 'Date', 'Status'], 'financial-report-'.$request->periodSuffix().'.csv');
     }
 
     public function financialPdf(
@@ -161,9 +177,9 @@ class ReportController extends Controller
         FinancialLedgerPdfExporter $exporter
     ): Response {
         $this->authorizeReport($request, 'financial');
-        $report = $builder->build($request->year(), $request->month());
+        $report = $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate());
 
-        $filename = sprintf('financial-report-%04d-%02d.pdf', $request->year(), $request->month());
+        $filename = 'financial-report-'.$request->periodSuffix().'.pdf';
 
         return $exporter->handle($report, $filename);
     }
@@ -174,13 +190,16 @@ class ReportController extends Controller
         ReportCsvExporter $exporter
     ): StreamedResponse {
         $this->authorizeReport($request, 'inventory');
-        $report = $builder->build(['year' => $request->year(), 'month' => $request->month()]);
+        $report = $builder->build([
+            'year' => $request->year(), 'month' => $request->month(),
+            'period_type' => $request->periodType(), 'date' => $request->reportDate(),
+        ]);
         $rows = $report['items']->map(fn ($item) => [
             $item->name, $item->category, $item->unit, $item->current_quantity,
             $item->minimum_reserve_quantity, $item->stockStatus(), $item->expires_at?->toDateString(),
         ]);
 
-        return $exporter->handle($rows, ['Item', 'Category', 'Unit', 'Current Stock', 'Minimum Reserve', 'Status', 'Expires'], sprintf('inventory-report-%04d-%02d.csv', $request->year(), $request->month()));
+        return $exporter->handle($rows, ['Item', 'Category', 'Unit', 'Current Stock', 'Minimum Reserve', 'Status', 'Expires'], 'inventory-report-'.$request->periodSuffix().'.csv');
     }
 
     public function inventoryPdf(
@@ -189,9 +208,12 @@ class ReportController extends Controller
         InventoryReportPdfExporter $exporter
     ): Response {
         $this->authorizeReport($request, 'inventory');
-        $report = $builder->build(['year' => $request->year(), 'month' => $request->month()]);
+        $report = $builder->build([
+            'year' => $request->year(), 'month' => $request->month(),
+            'period_type' => $request->periodType(), 'date' => $request->reportDate(),
+        ]);
 
-        return $exporter->handle($report, sprintf('inventory-report-%04d-%02d.pdf', $request->year(), $request->month()));
+        return $exporter->handle($report, 'inventory-report-'.$request->periodSuffix().'.pdf');
     }
 
     public function auditCsv(
@@ -226,8 +248,8 @@ class ReportController extends Controller
         InKindAuditCsvExporter $exporter
     ): StreamedResponse {
         $this->authorizeReport($request, 'in-kind-audits');
-        $report = $builder->build($request->year(), $request->month());
-        return $exporter->handle($report['movements'], sprintf('in-kind-inventory-audit-%04d-%02d.csv', $request->year(), $request->month()));
+        $report = $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate());
+        return $exporter->handle($report['movements'], 'in-kind-inventory-audit-'.$request->periodSuffix().'.csv');
     }
 
     public function inKindAuditPdf(
@@ -236,8 +258,8 @@ class ReportController extends Controller
         InKindAuditPdfExporter $exporter
     ): Response {
         $this->authorizeReport($request, 'in-kind-audits');
-        $report = $builder->build($request->year(), $request->month());
-        return $exporter->handle($report, sprintf('in-kind-inventory-audit-%04d-%02d.pdf', $request->year(), $request->month()));
+        $report = $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate());
+        return $exporter->handle($report, 'in-kind-inventory-audit-'.$request->periodSuffix().'.pdf');
     }
 
     public function reconciliationCsv(ReportIndexRequest $request, ReconciliationReportBuilder $builder, ReportCsvExporter $exporter): StreamedResponse

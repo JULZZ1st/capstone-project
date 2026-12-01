@@ -18,7 +18,7 @@
             >
                 <div class="min-w-0 sm:col-span-2">
                     <x-form.label for="item_modal_name">Item Name</x-form.label>
-                    <input id="item_modal_name" type="text" autofocus class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="name">
+                    <input id="item_modal_name" type="text" autofocus class="mt-1 block w-full rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="name">
                 </div>
                 <div class="min-w-0 sm:col-span-2">
                     <x-form.label for="item_modal_category">Category</x-form.label>
@@ -35,7 +35,7 @@
                 </div>
                 <div class="min-w-0">
                     <x-form.label for="item_modal_quantity">Quantity</x-form.label>
-                    <input id="item_modal_quantity" type="number" step="0.01" min="0.01" class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="quantity">
+                    <input id="item_modal_quantity" type="number" step="0.01" min="0.01" class="mt-1 block w-full rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="quantity">
                 </div>
                 <div class="min-w-0">
                     <x-form.label for="item_modal_unit">Unit</x-form.label>
@@ -79,7 +79,7 @@
 
                 <div class="min-w-0 sm:col-span-2">
                     <x-form.label for="item_modal_estimated_value">Estimated Total Value (PHP) <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-                    <input id="item_modal_estimated_value" type="number" step="0.01" min="0" class="mt-1 block w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="estimated_value">
+                    <input id="item_modal_estimated_value" type="number" step="0.01" min="0" class="mt-1 block w-full rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="estimated_value">
                 </div>
             </div>
 

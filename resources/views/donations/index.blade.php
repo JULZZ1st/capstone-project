@@ -44,13 +44,13 @@
                 <div class="px-5 py-12 sm:px-8">
                     <x-dashboard.empty-state
                         icon="cube"
-                        :message="request()->hasAny(['search', 'type', 'date_from', 'date_to', 'donor_id', 'item', 'category'])
+                        :message="request()->hasAny(['search', 'type', 'status', 'date_from', 'date_to', 'donor_id', 'item', 'category'])
                             ? 'No contributions match the current filters.'
                             : 'No contributions have been logged yet.'"
                     />
                     <p class="mt-1 text-center text-sm text-slate-400">
 
-                        @if (request()->hasAny(['search', 'type', 'date_from', 'date_to', 'donor_id', 'item', 'category']))
+                        @if (request()->hasAny(['search', 'type', 'status', 'date_from', 'date_to', 'donor_id', 'item', 'category']))
 
                             Try adjusting your search or filters.
 
@@ -63,7 +63,7 @@
                     </p>
 
                     <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
-                        @if (request()->hasAny(['search', 'type']))
+                        @if (request()->hasAny(['search', 'type', 'status']))
                             <a
                                 href="{{ route('donations.index') }}"
                                 class="text-sm font-semibold text-blue-700 hover:text-blue-800"

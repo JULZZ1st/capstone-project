@@ -28,6 +28,8 @@ class Contribution extends Model
         'reference_number',
         'check_number',
         'bank_name',
+        'check_date',
+        'bank_deposit_date',
         'registered_bank_account',
         'reconciliation_bank_account',
         'official_receipt_number',
@@ -56,6 +58,8 @@ class Contribution extends Model
         return [
             'amount' => 'decimal:2',
             'received_at' => 'datetime',
+            'check_date' => 'date',
+            'bank_deposit_date' => 'date',
             'verified_at' => 'datetime',
             'voided_at' => 'datetime',
             'certificate_requested' => 'boolean',
@@ -113,6 +117,22 @@ class Contribution extends Model
     public function ledgerEntry(): HasOne
     {
         return $this->hasOne(BankLedgerEntry::class, 'matched_contribution_id');
+    }
+
+    public function reconciliationReference(): ?string
+    {
+        return $this->payment_method === 'check'
+            ? $this->check_number
+            : $this->reference_number;
+    }
+
+    public function reconciliationDate(): mixed
+    {
+        return $this->payment_method === 'bank_transfer'
+            ? ($this->bank_deposit_date ?? $this->received_at)
+            : ($this->payment_method === 'check'
+                ? ($this->check_date ?? $this->received_at)
+                : $this->received_at);
     }
 
     public function scopeEligibleForReconciliation($query)

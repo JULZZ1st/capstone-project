@@ -16,7 +16,7 @@
 </head>
 <body>
     <h1>Donor Giving Summary</h1>
-    <p class="subtitle">{{ $donorSummary['total_donors'] }} donor(s) with recorded giving</p>
+    <p class="subtitle">{{ $donorSummary['period_label'] }} · {{ $donorSummary['total_donors'] }} donor(s) with recorded giving</p>
 
     <table>
         <thead>

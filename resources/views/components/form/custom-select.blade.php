@@ -33,7 +33,7 @@
 
     <div
         id="{{ $id }}-menu"
-        class="fixed z-[200] hidden max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-950/5"
+        class="fixed z-[200] hidden box-border max-h-60 max-w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-950/5"
         role="listbox"
         aria-labelledby="{{ $id }}-trigger"
         data-custom-select-menu
@@ -41,10 +41,10 @@
         @if($searchable)
             <div class="sticky top-0 z-10 bg-white p-1" data-custom-select-search-wrapper>
                 <label class="sr-only" for="{{ $id }}-search">Search {{ $placeholder }}</label>
-                <input id="{{ $id }}-search" type="search" placeholder="Search {{ strtolower($placeholder) }}" class="h-9 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20" data-custom-select-search>
+                <input id="{{ $id }}-search" type="search" placeholder="Search {{ strtolower($placeholder) }}" class="h-9 w-full min-w-0 max-w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20" data-custom-select-search>
             </div>
         @endif
-        <div class="space-y-0.5" data-custom-select-options></div>
+        <div class="min-w-0 max-w-full space-y-0.5" data-custom-select-options></div>
         <p class="hidden px-3 py-2 text-sm text-slate-500" data-custom-select-empty>No matching options.</p>
     </div>
 </div>

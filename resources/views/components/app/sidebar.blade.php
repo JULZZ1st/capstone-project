@@ -81,9 +81,11 @@
 
     <div class="flex h-full flex-col">
         <div id="sidebar-logo" class="group flex items-center gap-3 border-b border-white/10 px-4 py-4">
-            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-lg shadow-blue-500/20 ring-1 ring-inset ring-white/15">
-                <x-icon name="heart" class="h-5 w-5" />
-            </span>
+            <img
+                src="{{ asset('images/barangay-donation-logo.png') }}"
+                alt="Barangay Donation Platform logo"
+                class="h-10 w-10 shrink-0 rounded-full bg-white object-cover shadow-lg shadow-blue-500/20 ring-1 ring-inset ring-white/15"
+            >
             <div class="min-w-0">
                 <p class="truncate text-base font-semibold tracking-tight text-slate-100 sidebar-logo-text">Donation Operations</p>
             </div>

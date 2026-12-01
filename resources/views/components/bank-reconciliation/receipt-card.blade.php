@@ -14,7 +14,7 @@
     <div class="mt-3 flex items-center justify-between gap-4">
         <p class="truncate text-xs text-slate-400">
             {{ $contribution->paymentMethodLabel() }}
-            &middot; External ref: {{ $contribution->reference_number ?? '—' }}
+            &middot; External ref: {{ $contribution->reconciliationReference() ?? '—' }}
         </p>
 
         {{-- eligibleForReconciliation() already excludes contributions with a ledger match, so this list is always pending. --}}

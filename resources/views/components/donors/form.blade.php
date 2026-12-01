@@ -142,17 +142,19 @@
                 <x-form.input name="contact_number" :id="$prefix.'contact_number'" :use-old="$restoreInput" label="Contact Number" :value="$donor->contact_number ?? null" required autocomplete="tel" class="h-11 rounded-lg text-sm" />
                 <x-form.input name="email" :id="$prefix.'email'" :use-old="$restoreInput" label="Email" type="email" :value="$donor->email ?? null" autocomplete="email" class="h-11 rounded-lg text-sm" />
                 <div data-organization-optional-field @if (! $isOrganization) hidden @endif>
-                    <x-form.input name="tin" :id="$prefix.'tin'" :use-old="$restoreInput" label="TIN" :value="$donor->tin ?? null" class="h-11 rounded-lg text-sm" :disabled="! $isOrganization" />
+                    <x-form.input name="tin" :id="$prefix.'tin'" :use-old="$restoreInput" label="TIN Number" :value="$donor->tin ?? null" class="h-11 rounded-lg text-sm" :disabled="! $isOrganization" />
                 </div>
 
-                <div>
+                <div class="min-w-0">
                     <label for="{{ $prefix }}preferred_contact_method" class="block text-sm font-medium text-slate-700">Preferred Contact Method</label>
-                    <select id="{{ $prefix }}preferred_contact_method" name="preferred_contact_method" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 px-3 pr-10 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                        <option value="">Not specified</option>
-                        @foreach (['phone' => 'Call', 'sms' => 'Text', 'email' => 'Email'] as $value => $label)
-                            <option value="{{ $value }}" @selected($formValue('preferred_contact_method', $donor->preferred_contact_method ?? null) === $value)>{{ $label }}</option>
-                        @endforeach
-                    </select>
+                    <div class="mt-1.5 min-w-0">
+                        <x-form.custom-select id="{{ $prefix }}preferred_contact_method" name="preferred_contact_method" placeholder="Not specified" aria-label="Preferred Contact Method">
+                            <option value="">Not specified</option>
+                            @foreach (['phone' => 'Call', 'sms' => 'Text', 'email' => 'Email'] as $value => $label)
+                                <option value="{{ $value }}" @selected($formValue('preferred_contact_method', $donor->preferred_contact_method ?? null) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </x-form.custom-select>
+                    </div>
                     <x-form.error name="preferred_contact_method" />
                 </div>
             </div>
