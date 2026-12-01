@@ -148,11 +148,11 @@
                 <span class="inline-flex shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset {{ $detailStatusClass }}">{{ $detailStatusLabel }}</span>
             @endif
         </div>
-        @if($activePeriod && $errors->hasAny(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching']))
+        @if($activePeriod && $errors->hasAny(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching', 'statement']))
             <div class="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
                 <p class="font-semibold">This action could not be completed:</p>
                 <ul class="mt-1 list-disc space-y-0.5 pl-5">
-                    @foreach(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching'] as $field)
+                    @foreach(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching', 'statement'] as $field)
                         @error($field)<li>{{ $message }}</li>@enderror
                     @endforeach
                 </ul>
@@ -592,7 +592,7 @@
 @forelse($history->concat($withdrawalHistory)->unique('id') as $entry)<tr data-history-row data-history-search="{{ strtolower($entry->description.' '.$entry->reference_number) }}"><td class="px-3 py-3">{{ $entry->transaction_date?->format('M d, Y') }}</td><td class="px-3 py-3">{{ $entry->reference_number ?: '-' }}</td><td class="px-3 py-3">PHP {{ number_format((float) $entry->amount, 2) }}</td></tr>@empty<x-data-table.empty :columns="3" title="No reconciled transactions yet." />@endforelse
 </x-data-table></div></div><footer class="bank-modal-footer"><button type="button" data-dialog-close="bank-history-modal" class="secondary-button">Close</button></footer></div></dialog>
     @foreach($bankTransactions as $entry)
-    <dialog id="bank-entry-{{ $entry->id }}" class="bank-modal"><div class="bank-modal-shell"><header class="bank-modal-header"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-600">Transaction details</p><h2 class="mt-1">{{ $entry->description }}</h2><p class="mt-1 text-sm text-slate-500">{{ $entry->reference_number ?: 'No reference' }}</p></div><button type="button" data-dialog-close="bank-entry-{{ $entry->id }}">&times;</button></header><div class="bank-modal-body"><section aria-label="Transaction information"><dl class="grid gap-4 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</dt><dd class="mt-1 font-semibold text-slate-900">{{ $entry->transaction_date?->format('M d, Y') }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt><dd class="mt-1 font-semibold text-slate-900">PHP {{ number_format((float) $entry->amount, 2) }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Statement ID</dt><dd class="mt-1 text-slate-700">{{ $entry->statement_id }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</dt><dd class="mt-1 capitalize text-slate-700">{{ str_replace('_', ' ', $entry->status) }}</dd></div></dl></section><p class="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">This view is read-only. Confirm matches from the two side-by-side matching tables.</p></div><footer class="bank-modal-footer">@if($activePeriod?->isDraft() && $entry->status !== 'reconciled')<button type="button" data-go-to-matching data-bank-id="{{ $entry->id }}" data-bank-type="{{ $entry->transaction_type }}" class="secondary-button">Go to Matching</button><button type="button" data-report-bank data-bank-id="{{ $entry->id }}" data-bank-amount="{{ (float) $entry->amount }}" data-bank-type="{{ $entry->transaction_type }}" data-bank-description="{{ $entry->description }}" data-bank-reference="{{ $entry->reference_number }}" class="primary-button bg-amber-700 hover:bg-amber-800">Report Discrepancy</button>@endif<button type="button" data-dialog-close="bank-entry-{{ $entry->id }}" class="secondary-button">Close</button></footer></div></dialog>
+    <dialog id="bank-entry-{{ $entry->id }}" class="bank-modal"><div class="bank-modal-shell"><header class="bank-modal-header"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-600">Transaction details</p><h2 class="mt-1">{{ $entry->description }}</h2><p class="mt-1 text-sm text-slate-500">{{ $entry->reference_number ?: 'No reference' }}</p></div><button type="button" data-dialog-close="bank-entry-{{ $entry->id }}" aria-label="Close transaction details">&times;</button></header><div class="bank-modal-body"><section aria-label="Transaction information"><dl class="grid gap-4 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</dt><dd class="mt-1 font-semibold text-slate-900">{{ $entry->transaction_date?->format('M d, Y') }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt><dd class="mt-1 font-semibold text-slate-900">PHP {{ number_format((float) $entry->amount, 2) }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Statement ID</dt><dd class="mt-1 text-slate-700">{{ $entry->statement_id }}</dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Status</dt><dd class="mt-1 capitalize text-slate-700">{{ str_replace('_', ' ', $entry->status) }}</dd></div></dl></section><p class="mt-5 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">This view is read-only. Confirm matches from the two side-by-side matching tables.</p></div><footer class="bank-modal-footer">@if($activePeriod?->isDraft() && $entry->status !== 'reconciled')<button type="button" data-report-bank data-bank-id="{{ $entry->id }}" data-bank-amount="{{ (float) $entry->amount }}" data-bank-type="{{ $entry->transaction_type }}" data-bank-description="{{ $entry->description }}" data-bank-reference="{{ $entry->reference_number }}" class="primary-button bg-amber-700 hover:bg-amber-800">Report Discrepancy</button>@endif<button type="button" data-dialog-close="bank-entry-{{ $entry->id }}" class="secondary-button">Close</button></footer></div></dialog>
     @php
         $transactionSuggestions = $suggestions[$entry->id] ?? collect();
         $selectedDisbursements = $entry->matchedDisbursements ?? collect();
@@ -679,6 +679,33 @@
 </style>
 <style>.discrepancy-custom-type-wrap{display:block;margin-top:.6rem}.discrepancy-custom-type-wrap.hidden{display:none}.discrepancy-custom-type-label{display:block;color:#172033;font-size:.68rem;font-weight:800}.discrepancy-custom-type-label::after{content:' *';color:#dc2626}.discrepancy-custom-type-wrap input{display:block;width:100%;margin-top:.35rem;border:1px solid #b9c5d5;border-radius:.45rem;background:#fff;padding:.55rem .65rem;color:#172033;font-size:.75rem}.discrepancy-custom-type-wrap input:focus{border-color:#60a5fa;outline:2px solid #bfdbfe;outline-offset:0}</style>
 <style>.period-step{background:#fff;color:#475569}.period-step[aria-selected="true"]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8;box-shadow:0 0 0 1px #2563eb}.period-step-status{font-size:.68rem;color:#64748b}.period-step[aria-selected="true"] .period-step-status{color:#1d4ed8}.bank-modal-footer{flex-wrap:wrap}.bank-modal-footer form{display:flex;align-items:center;gap:.5rem}.bank-modal-footer form:first-child{margin-right:auto}</style>
+<style>
+.bank-modal-header > button {
+    display: inline-flex;
+    flex: 0 0 2rem;
+    align-self: flex-start;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    margin: -.25rem -.25rem 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: .5rem;
+    background: transparent;
+    color: #64748b;
+    font-size: 1.5rem;
+    line-height: 1;
+}
+.bank-modal-header > button:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+.bank-modal-header > button:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+}
+</style>
 <style>.app-shell__main:has([data-reconciliation-details]){display:flex;flex-direction:column}.details-tab,.transaction-view{color:#64748b;transition:background-color .15s,color .15s}.details-tab:hover,.transaction-view:hover{background:#f8fafc;color:#0f172a}.details-tab[aria-selected="true"],.transaction-view[aria-selected="true"]{background:#f1f5f9;color:#0f172a}.details-tab:focus-visible,.transaction-view:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}.bank-table-footer{position:static}.bank-board-scroll{max-height:20rem;min-height:9rem}@media(max-width:640px){[data-reconciliation-details]>footer>*{flex:1}[data-reconciliation-details]>footer form button{width:100%}.bank-board-scroll{max-height:18rem;min-height:8rem}}</style>
 <script>
 const detailsTabs = [...document.querySelectorAll('[data-details-tab]')];
@@ -1254,15 +1281,6 @@ document.addEventListener('click', (event) => {
         document.getElementById('bank-entry-' + report.dataset.bankId)?.close();
         openBankDiscrepancyModal(report);
         return;
-    }
-    const go = event.target.closest?.('[data-go-to-matching]');
-    if (go) {
-        document.getElementById('bank-entry-' + go.dataset.bankId)?.close();
-        activateDetailsTab('transactions');
-        activateTransactionView('needs');
-        const tab = document.querySelector(`[data-board-tab="${go.dataset.bankType === 'withdrawal' ? 'withdrawal' : 'deposit'}"]`);
-        tab?.click();
-        document.querySelector('[data-reconciliation-board]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 });
 const board = document.querySelector('[data-reconciliation-board]');
