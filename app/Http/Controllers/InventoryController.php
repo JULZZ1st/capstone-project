@@ -10,16 +10,20 @@ use App\Models\InventoryItem;
 use App\Models\InventoryUnit;
 use App\Services\Inventory\CreateInventoryItem;
 use App\Services\Inventory\ResolveInventoryClassification;
+use App\Services\Inventory\UpdateInventoryItem;
 use App\Services\Reports\InventoryReportBuilder;
 use App\Services\Reports\InventoryReportPdfExporter;
+use App\Support\Authorization\ReportAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class InventoryController extends Controller
 {
-    public function index(InventoryIndexRequest $request): View
+    public function index(InventoryIndexRequest $request): View|JsonResponse
     {
         $filters = $request->validated();
 
@@ -34,6 +38,7 @@ class InventoryController extends Controller
                 'unit',
                 'current_quantity',
                 'minimum_reserve_quantity',
+                'estimated_unit_value',
                 'expires_at',
                 'batch_number',
                 'storage_location',
@@ -50,6 +55,12 @@ class InventoryController extends Controller
             ->paginate(config('inventory.pagination.per_page'))
             ->withQueryString();
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'html' => view('inventory.partials.results', compact('items'))->render(),
+            ])->header('Cache-Control', 'no-store, private');
+        }
+
         return view('inventory.index', [
             'items' => $items,
             'filters' => $filters,
@@ -64,20 +75,28 @@ class InventoryController extends Controller
         return view('inventory.create', $this->referenceData());
     }
 
-    private function referenceData(): array
+    private function referenceData(?InventoryItem $item = null): array
     {
         return [
             'categories' => InventoryCategory::query()
-                ->active()
-                ->with(['subcategories' => fn ($query) => $query->active()->orderBy('label')])
+                ->where(fn ($query) => $query->where('is_active', true)
+                    ->when($item, fn ($query) => $query->orWhere('key', $item->category)))
+                ->with(['subcategories' => fn ($query) => $query
+                    ->where(fn ($query) => $query->where('is_active', true)
+                        ->when($item?->inventory_subcategory_id, fn ($query) => $query->orWhere('id', $item->inventory_subcategory_id)))
+                    ->orderBy('label')])
                 ->orderBy('label')
                 ->get(),
-            'units' => InventoryUnit::query()->active()->orderBy('label')->get(),
+            'units' => InventoryUnit::query()
+                ->where(fn ($query) => $query->where('is_active', true)
+                    ->when($item, fn ($query) => $query->orWhere('key', $item->unit)))
+                ->orderBy('label')->get(),
         ];
     }
 
     public function exportPdf(InventoryIndexRequest $request, InventoryReportBuilder $builder, InventoryReportPdfExporter $exporter): Response
     {
+        app(ReportAccess::class)->authorize($request->user(), 'inventory');
         $report = $builder->build($request->validated());
 
         $filename = sprintf('inventory-summary-report-%s.pdf', now()->toDateString());
@@ -95,7 +114,7 @@ class InventoryController extends Controller
             ->with('highlight_inventory_item', $item->id);
     }
 
-    public function show(InventoryItem $inventoryItem): View
+    public function show(Request $request, InventoryItem $inventoryItem): View|JsonResponse
     {
         Gate::authorize('view', $inventoryItem);
 
@@ -112,24 +131,34 @@ class InventoryController extends Controller
                 'contributionItem.contribution.donor:id,full_name',
             ])
             ->latest()
+            ->latest('id')
             ->paginate(25)
             ->withQueryString();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'html' => view('inventory.partials.details', compact('inventoryItem', 'movements'))->render(),
+            ])->header('Cache-Control', 'no-store, private');
+        }
 
         return view('inventory.show', compact('inventoryItem', 'movements'));
     }
 
-    public function update(UpdateInventoryItemRequest $request, InventoryItem $inventoryItem, ResolveInventoryClassification $resolver): RedirectResponse
+    public function edit(InventoryItem $inventoryItem): View
     {
-        $data = $request->validated();
-        $category = $resolver->category($request->user(), $data['category'], $data['custom_category'] ?? null);
-        $subcategory = $resolver->subcategory($request->user(), $category, $data['subcategory_selection'] ?? null, $data['custom_subcategory'] ?? null);
+        Gate::authorize('update', $inventoryItem);
 
-        $inventoryItem->update([
-            ...$data,
-            'category' => $category->key,
-            'inventory_subcategory_id' => $subcategory?->id,
-            'updated_by' => $request->user()->id,
+        $inventoryItem->load('subcategory:id,key,label');
+
+        return view('inventory.edit', [
+            'inventoryItem' => $inventoryItem,
+            ...$this->referenceData($inventoryItem),
         ]);
+    }
+
+    public function update(UpdateInventoryItemRequest $request, InventoryItem $inventoryItem, ResolveInventoryClassification $resolver, UpdateInventoryItem $updater): RedirectResponse
+    {
+        $updater->handle($inventoryItem, $request->validated(), $request->user(), $resolver);
 
         return redirect()
             ->route('inventory.show', $inventoryItem)
