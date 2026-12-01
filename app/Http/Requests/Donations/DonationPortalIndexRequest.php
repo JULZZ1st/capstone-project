@@ -29,7 +29,10 @@ class DonationPortalIndexRequest extends FormRequest
                 WorkspaceValidationRules::exists('donors'),
             ],
             'item' => ['nullable', 'string', 'max:255'],
-            'category' => ['nullable', Rule::in(array_keys(config('donations.item_main_categories')))],
+            'category' => ['nullable', Rule::in(array_keys(array_merge(
+                config('donations.item_main_categories'),
+                config('donations.legacy_item_main_categories', []),
+            )))],
         ];
     }
 
