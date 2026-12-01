@@ -185,6 +185,10 @@ class BankReconciliationController extends Controller
         return view('bank-reconciliation.details', [
             'bankAccounts' => config('bank_reconciliation.bank_accounts', []),
             'latestReconciliationPeriod' => $activePeriod,
+            'statementImported' => $activePeriod !== null && \App\Models\SecurityActivityEvent::query()
+                ->where('action', 'bank_statement_imported')
+                ->whereJsonContains('metadata->period_id', $activePeriod->id)
+                ->exists(),
             'reconciliationPeriods' => $reconciliationPeriods,
             'confirmedPeriods' => $confirmedPeriods,
             'ledgerEntries' => $ledgerEntries,
@@ -404,7 +408,18 @@ class BankReconciliationController extends Controller
             ? BankReconciliation::query()->findOrFail($request->integer('period_id'))
             : null;
         if ($period !== null) {
-            Gate::authorize('update', $period);
+            abort_unless($period->isDraft(), 403);
+
+            $statementAlreadyImported = \App\Models\SecurityActivityEvent::query()
+                ->where('action', 'bank_statement_imported')
+                ->whereJsonContains('metadata->period_id', $period->id)
+                ->exists();
+
+            if ($statementAlreadyImported) {
+                throw ValidationException::withMessages([
+                    'statement' => 'A bank statement has already been imported for this reconciliation period.',
+                ]);
+            }
         }
         $count = $importer->handle($request->file('statement'), $request->user(), $period);
         $routeParameters = $request->input('return_tab') === 'outgoing'

@@ -23,6 +23,7 @@ class InventoryIndexRequest extends FormRequest
             'search' => ['nullable', 'string', 'max:255'],
             'category' => ['nullable', Rule::in(array_keys(InventoryCategory::options()))],
             'status' => ['nullable', Rule::in(array_keys(config('inventory.item_statuses')))],
+            'sort' => ['nullable', Rule::in(['updated_desc', 'updated_asc'])],
         ];
     }
 
@@ -32,6 +33,7 @@ class InventoryIndexRequest extends FormRequest
             'search' => $this->nullableTrim('search'),
             'category' => $this->nullableLower('category'),
             'status' => $this->nullableLower('status'),
+            'sort' => $this->nullableLower('sort'),
         ]);
     }
 

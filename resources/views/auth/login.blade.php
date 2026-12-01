@@ -17,7 +17,7 @@
             <x-alert type="error" class="mb-4">{{ $errors->first('auth') }}</x-alert>
         @endif
 
-        <form method="POST" action="{{ route('login.store') }}" class="space-y-4">
+        <form method="POST" action="{{ route('login.store') }}" class="login-form space-y-4">
             @csrf
 
             <x-form.input

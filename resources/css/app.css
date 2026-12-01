@@ -345,3 +345,15 @@
 @media (max-width: 639px) {
     .data-table__action { min-height: 2.75rem; min-width: 2.75rem; }
 }
+
+.login-form .ui-control {
+	background-color: #f1f5f9;
+}
+
+.login-form .ui-button--primary {
+	background-color: #4b00e8;
+}
+
+.login-form .ui-button--primary:hover {
+	background-color: #3d00bf;
+}

@@ -70,7 +70,10 @@ class ImportBankStatement
                     'actor_id' => $user->id,
                     'action' => 'bank_statement_imported',
                     'summary' => "{$user->name} imported {$created} bank transaction(s) for reconciliation.",
-                    'metadata' => ['imported_count' => $created],
+                    'metadata' => [
+                        'imported_count' => $created,
+                        'period_id' => $period?->id,
+                    ],
                     'occurred_at' => now(),
                 ]);
             }
