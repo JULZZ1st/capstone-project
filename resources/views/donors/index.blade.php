@@ -39,7 +39,6 @@
                     <x-data-table.heading>Donor</x-data-table.heading>
                     <x-data-table.heading>Contact</x-data-table.heading>
                     <x-data-table.heading>Location</x-data-table.heading>
-                    <x-data-table.heading>Status</x-data-table.heading>
                     <x-data-table.heading align="right">Actions</x-data-table.heading>
                 </x-slot:head>
                 @include('donors.partials.rows', ['donors' => $donors])

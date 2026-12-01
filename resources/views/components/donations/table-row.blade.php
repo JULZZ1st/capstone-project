@@ -21,8 +21,7 @@
         <span class="font-semibold text-slate-950"><x-format.currency :value="$value" empty="Not provided" /></span>
         <span class="data-table__secondary">{{ $contribution->isCash() ? $contribution->paymentMethodLabel() : $contribution->items_count.' '.\Illuminate\Support\Str::plural('item', $contribution->items_count) }}</span>
     </td>
-    <td><x-donations.status-badge :status="$contribution->status" /></td>
-    <td>
+    <td class="pl-6">
         <span class="whitespace-nowrap">{{ $contribution->received_at?->format('M d, Y') ?? 'Not set' }}</span>
         <span class="data-table__secondary max-w-40">Logged by {{ $creatorName }}</span>
     </td>

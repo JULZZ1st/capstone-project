@@ -304,6 +304,30 @@ class DonationsPortalTest extends TestCase
         ]);
     }
 
+    public function test_cash_donations_below_five_thousand_do_not_require_additional_documents(): void
+    {
+        $donor = $this->donor();
+        $staff = User::factory()->create();
+        $documents = $this->cashDocuments(4000);
+        unset($documents['certificate_of_acceptance']);
+
+        $response = $this->actingAs($staff)->post(route('donations.store'), [
+            'donation_type' => 'cash',
+            'donor_id' => $donor->id,
+            'amount' => 4000,
+            'payment_method' => 'cash',
+            'received_at' => now()->toDateString(),
+            ...$documents,
+        ]);
+
+        $response->assertSessionDoesntHaveErrors();
+        $this->assertDatabaseHas('contributions', [
+            'donor_id' => $donor->id,
+            'amount' => 4000,
+            'payment_method' => 'cash',
+        ]);
+    }
+
     public function test_staff_can_log_a_check_contribution_with_check_details_and_official_receipt(): void
     {
         $donor = $this->donor();

@@ -37,8 +37,6 @@
                 autocomplete="current-password"
             />
 
-            <x-form.checkbox name="remember" label="Remember me" />
-
             <x-button>Sign In</x-button>
         </form>
 

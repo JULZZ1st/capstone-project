@@ -71,7 +71,7 @@ const refreshCustomSelect = (select) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.role = 'option';
-        button.className = 'block w-full rounded-md px-3 py-2 text-left text-sm transition hover:bg-slate-50 focus:bg-blue-50 focus:outline-none';
+        button.className = 'block w-full min-w-0 max-w-full whitespace-normal break-words rounded-md px-3 py-2 text-left text-sm leading-5 transition hover:bg-slate-50 focus:bg-blue-50 focus:outline-none';
         button.dataset.customSelectOption = option.value;
         button.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
         button.textContent = option.textContent.trim();
@@ -1078,7 +1078,13 @@ const updateCashDocumentRequirements = (form) => {
     const deedExceptionReasonField = cashSection.querySelector('[data-deed-exception-reason]');
     const deedExceptionReason = cashSection.querySelector('[name="deed_decline_reason"]');
     const deedRequired = isCash && amount >= 5000 && ! deedDeclined;
+    const additionalDocumentsSection = cashSection.querySelector('[data-additional-cash-documents]');
+    const additionalDocumentsVisible = isCash && amount >= 5000;
 
+    if (additionalDocumentsSection) additionalDocumentsSection.hidden = ! additionalDocumentsVisible;
+    additionalDocumentsSection?.querySelectorAll('input, textarea, select').forEach((field) => {
+        field.disabled = ! additionalDocumentsVisible;
+    });
     if (deedExceptionSection) deedExceptionSection.hidden = amount < 5000;
     if (deedExceptionReasonField) deedExceptionReasonField.hidden = ! deedDeclined || amount < 5000;
     if (deedExceptionReason) {
@@ -1088,7 +1094,8 @@ const updateCashDocumentRequirements = (form) => {
     }
 
     cashSection.querySelectorAll('[data-conditional-document]').forEach((input) => {
-        input.required = input.name === 'certificate_of_acceptance' || deedRequired;
+        input.disabled = ! additionalDocumentsVisible;
+        input.required = additionalDocumentsVisible && (input.name === 'certificate_of_acceptance' || deedRequired);
         const field = input.closest('div');
         field?.querySelector('[data-document-required-indicator]')?.classList.toggle('hidden', input.name === 'deed_of_donation' && ! deedRequired);
         field?.querySelector('[data-document-optional-indicator]')?.classList.toggle('hidden', input.name === 'deed_of_donation' && deedRequired);

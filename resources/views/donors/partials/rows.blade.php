@@ -12,7 +12,6 @@
             <span class="block min-w-28 max-w-48 break-words">{{ $donor->barangay ?: $donor->barangay_area ?: 'Not provided' }}</span>
             <span class="data-table__secondary">{{ $donor->city_municipality ?: 'City not provided' }}</span>
         </td>
-        <td><span class="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{{ config('donors.statuses')[$donor->status] ?? ucfirst($donor->status) }}</span></td>
         <td>
             <div class="data-table__actions" role="group" aria-label="Actions for {{ $donor->full_name }}">
                 @can('view', $donor)
@@ -28,5 +27,5 @@
         </td>
     </tr>
 @empty
-    <x-data-table.empty :columns="5" title="No donors found" description="Try another name, email, phone number, barangay, or donor type." />
+    <x-data-table.empty :columns="4" title="No donors found" description="Try another name, email, phone number, barangay, or donor type." />
 @endforelse

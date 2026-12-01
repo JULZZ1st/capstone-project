@@ -5,8 +5,7 @@
         <x-data-table.heading>Donation</x-data-table.heading>
         <x-data-table.heading>Donor</x-data-table.heading>
         <x-data-table.heading align="right">Amount / Items</x-data-table.heading>
-        <x-data-table.heading>Status</x-data-table.heading>
-        <x-data-table.heading>Received</x-data-table.heading>
+        <x-data-table.heading class="pl-6">Received</x-data-table.heading>
         <x-data-table.heading align="right">Actions</x-data-table.heading>
     </x-slot:head>
     @foreach ($contributions as $contribution)
