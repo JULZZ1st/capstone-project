@@ -308,8 +308,8 @@
                 <div><h2 class="text-lg font-bold text-slate-950">Bank Reconciliation Statement</h2><p class="mt-1 text-sm text-slate-500">Review the period totals and generate the official statement for reporting.</p></div>
                 @if($activePeriod)
                     <div class="flex flex-wrap items-center gap-2">
-                        <a href="{{ route('reports.reconciliation.pdf', ['period_id' => $activePeriod->id]) }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800"><x-icon name="document" class="h-4 w-4" /> Generate Bank Reconciliation Statement</a>
-                        <a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800"><x-icon name="document" class="h-4 w-4" /> Download Annex 11 PDF</a>
+                        <a href="{{ route('reports.reconciliation.pdf', ['period_id' => $activePeriod->id]) }}" onclick="return confirm('Do you want to download the bank reconciliation PDF?');" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800"><x-icon name="document" class="h-4 w-4" /> Generate Bank Reconciliation Statement</a>
+                        <a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" onclick="return confirm('Do you want to download the Annex 11 PDF?');" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800"><x-icon name="document" class="h-4 w-4" /> Download Annex 11 PDF</a>
                     </div>
                 @endif
             </div>

@@ -84,6 +84,16 @@ return [
         'medicine' => 'Medicine',
     ],
 
+    // Accepted for older records and direct integrations. These aliases are
+    // intentionally kept out of the new-donation selector.
+    'legacy_item_categories' => [
+        'food_relief' => 'Food Relief',
+        'medical_health' => 'Medical / Health',
+        'others' => 'Others',
+        'it_office_equipment' => 'IT / Office Equipment',
+        'furniture_fixtures' => 'Furniture / Fixtures',
+    ],
+
     // Categories for which the Add Item modal shows an Expiration Date field.
     'item_expiration_categories' => ['food', 'water', 'medicine'],
 

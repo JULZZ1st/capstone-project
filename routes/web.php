@@ -9,6 +9,7 @@ use App\Http\Controllers\DonationPortalController;
 use App\Http\Controllers\DonorController;
 use App\Http\Controllers\InventoryCategoryController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\InventoryDonorRecommendationController;
 use App\Http\Controllers\InventoryStockAdjustmentController;
 use App\Http\Controllers\InventorySubcategoryController;
 use App\Http\Controllers\InventoryUnitController;
@@ -35,6 +36,7 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware([
     'auth',
+    'audit.mutations',
     'password.change',
     'role:admin,staff',
     'workspace',
@@ -66,6 +68,12 @@ Route::middleware([
     Route::get('/inventory/create', [InventoryController::class, 'create'])->name('inventory.create');
     Route::post('/inventory', [InventoryController::class, 'store'])->name('inventory.store');
     Route::get('/inventory/export/pdf', [InventoryController::class, 'exportPdf'])->name('inventory.export.pdf');
+    Route::get('/inventory/{inventoryItem}/donor-recommendations', [InventoryDonorRecommendationController::class, 'show'])
+        ->middleware('role:admin')
+        ->name('inventory.donors.suggested');
+    Route::patch('/inventory/{inventoryItem}/donor-recommendations', [InventoryDonorRecommendationController::class, 'update'])
+        ->middleware('role:admin')
+        ->name('inventory.donors.suggested.update');
 
     Route::get('/inventory/categories', [InventoryCategoryController::class, 'index'])->name('inventory.categories.index');
     Route::post('/inventory/categories', [InventoryCategoryController::class, 'store'])->name('inventory.categories.store');

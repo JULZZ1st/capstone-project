@@ -111,6 +111,17 @@ return [
         'other' => 'Other',
     ],
 
+    'contribution_category_map' => [
+        'food' => 'food',
+        'food_relief' => 'food',
+        'water' => 'water_beverages',
+        'medicine' => 'medical_supplies',
+        'medical_health' => 'medical_supplies',
+        'others' => 'other',
+        'it_office_equipment' => 'electronics',
+        'furniture_fixtures' => 'furniture',
+    ],
+
     'defaults' => [
         'status' => 'active',
         'unit' => 'piece',

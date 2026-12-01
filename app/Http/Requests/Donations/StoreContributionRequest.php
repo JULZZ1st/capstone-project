@@ -69,7 +69,10 @@ class StoreContributionRequest extends FormRequest
             'donor_tin' => ['nullable', 'string', 'max:30'],
             'items' => $isInKind ? ['required', 'array', 'min:1'] : ['array'],
             'items.*.name' => ['required_if:donation_type,in_kind', 'string', 'max:255'],
-            'items.*.category' => ['required_if:donation_type,in_kind', Rule::in(array_keys(config('donations.item_main_categories')))],
+            'items.*.category' => ['required_if:donation_type,in_kind', Rule::in(array_keys(array_merge(
+                config('donations.item_main_categories', []),
+                config('donations.legacy_item_categories', []),
+            )))],
             'items.*.category_description' => ['required_if:items.*.category,others', 'nullable', 'string', 'max:255'],
             'items.*.quantity' => ['required_if:donation_type,in_kind', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999.99'],
             'items.*.unit' => ['required_if:donation_type,in_kind', Rule::in(array_keys(config('donations.units')))],

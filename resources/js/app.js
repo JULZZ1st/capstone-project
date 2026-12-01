@@ -404,14 +404,17 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('submit', (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || form.__confirmBypass || !form.getAttribute('onsubmit')) return;
+    if (!(form instanceof HTMLFormElement) || form.__confirmBypass) return;
 
-    const match = form.getAttribute('onsubmit').match(/confirm\(['"]([^'"]+)['"]\)/);
-    if (!match) return;
+    const inlineConfirm = form.getAttribute('onsubmit');
+    const dataConfirm = form.getAttribute('data-confirm-submit');
+    const match = inlineConfirm?.match(/confirm\(['"]([^'"]+)['"]\)/);
+    const message = dataConfirm || match?.[1];
+    if (!message) return;
 
     event.preventDefault();
     event.stopImmediatePropagation();
-    openAppConfirm(match[1], { type: 'form', element: form });
+    openAppConfirm(message, { type: 'form', element: form });
 }, true);
 
 appConfirmDialog?.addEventListener('click', (event) => {

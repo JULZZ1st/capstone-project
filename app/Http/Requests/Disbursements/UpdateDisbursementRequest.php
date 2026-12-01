@@ -21,7 +21,7 @@ class UpdateDisbursementRequest extends FormRequest
         return [
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999.99'],
             'purpose' => ['required', 'string', 'max:2000'],
-            'emergency_category' => ['required', Rule::in(StoreDisbursementRequest::EMERGENCY_CATEGORIES)],
+            'emergency_category' => ['sometimes', 'nullable', Rule::in(StoreDisbursementRequest::EMERGENCY_CATEGORIES)],
             'recipient' => ['required', 'string', 'max:255'],
             'payee_address' => ['required', 'string', 'max:255'],
             'province' => ['nullable', 'string', 'max:255'],
@@ -39,9 +39,16 @@ class UpdateDisbursementRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $this->merge([
-            'emergency_category' => $this->input('emergency_category') ?: 'Other Emergency',
-        ]);
+        // The edit form may omit this legacy field. Preserve the stored value
+        // instead of applying the create-form default and invalidating a
+        // Treasurer certification on an otherwise unrelated edit.
+        if (! $this->has('emergency_category')) {
+            $this->merge([
+                'emergency_category' => $this->route('disbursement')
+                    ? $this->route('disbursement')->emergency_category
+                    : 'Other Emergency',
+            ]);
+        }
 
         foreach (['purpose', 'recipient', 'payee_address', 'fund_source'] as $key) {
             $this->merge([$key => trim((string) $this->scalarInput($key))]);
