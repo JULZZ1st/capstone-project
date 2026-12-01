@@ -112,17 +112,36 @@
                 </div>
             </section>
         @elseif ($tab === 'inventory')
-            <section class="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                <div>
-                    <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Inventory Report</p>
-                    <h2 class="text-lg font-bold text-slate-950">{{ $inventoryReport['period_label'] }}</h2>
+            <section class="space-y-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50 via-white to-white px-5 py-4">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700" aria-hidden="true">
+                            <x-icon name="archive" class="h-5 w-5" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Inventory Report</p>
+                            <h2 class="mt-0.5 text-lg font-bold text-slate-950">{{ $inventoryReport['period_label'] }}</h2>
+                            <p class="mt-0.5 text-sm text-slate-500">Stock levels, movements, and item condition</p>
+                        </div>
+                    </div>
+                    <span class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
+                        {{ $inventoryReport['items']->count() }} {{ \Illuminate\Support\Str::plural('item', $inventoryReport['items']->count()) }}
+                    </span>
                 </div>
-                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="grid gap-3 px-5 sm:grid-cols-2 lg:grid-cols-4">
                     @foreach ([['In-kind Received', $inventoryReport['movement_totals']['in_kind_received']], ['Stock-in', $inventoryReport['movement_totals']['stock_in']], ['Stock-out', $inventoryReport['movement_totals']['stock_out']], ['Current Stock', $inventoryReport['movement_totals']['current_stock']], ['Low Items', $inventoryReport['movement_totals']['low_stock']], ['Critical Items', $inventoryReport['movement_totals']['critical_stock']], ['Expired Items', $inventoryReport['movement_totals']['expired']]] as [$label, $value])
-                        <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><p class="text-xs font-semibold text-slate-500">{{ $label }}</p><p class="mt-2 text-lg font-bold text-slate-950">{{ is_float($value) ? number_format($value, 2) : number_format($value) }}</p></div>
+                        <div @class([
+                            'rounded-lg border p-3',
+                            'border-amber-200 bg-amber-50/70' => $label === 'Low Items',
+                            'border-rose-200 bg-rose-50/70' => in_array($label, ['Critical Items', 'Expired Items'], true),
+                            'border-slate-100 bg-slate-50' => !in_array($label, ['Low Items', 'Critical Items', 'Expired Items'], true),
+                        ])>
+                            <p class="text-xs font-semibold text-slate-500">{{ $label }}</p>
+                            <p class="mt-2 text-xl font-bold text-slate-950">{{ is_float($value) ? number_format($value, 2) : number_format($value) }}</p>
+                        </div>
                     @endforeach
                 </div>
-                <div class="min-w-0">
+                <div class="min-w-0 px-5 pb-5">
                     <x-data-table caption="Inventory report records" min-width="47rem" class="report-table" style="--report-table-offset: 27rem">
 <x-slot:head><x-data-table.heading>Item</x-data-table.heading>
 <x-data-table.heading>Category</x-data-table.heading>
@@ -133,7 +152,14 @@
 </x-slot:head>
 
                             @forelse ($inventoryReport['items'] as $item)
-                                <tr class="border-t border-slate-100"><td class="p-3">{{ $item->name }}</td><td class="p-3">{{ config('inventory.categories.'.$item->category, $item->category) }}</td><td class="data-table__number">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->unit }}</td><td class="data-table__number">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</td><td class="p-3">{{ ucwords(str_replace('_', ' ', $item->stockStatus())) }}</td><td class="p-3">{{ $item->expires_at?->format('M d, Y') ?? '—' }}</td></tr>
+                                <tr class="border-t border-slate-100 hover:bg-slate-50/70">
+                                    <td class="p-3 font-medium text-slate-900">{{ $item->name }}</td>
+                                    <td class="p-3 text-slate-600">{{ config('inventory.categories.'.$item->category, $item->category) }}</td>
+                                    <td class="data-table__number font-semibold text-slate-900">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->unit }}</td>
+                                    <td class="data-table__number">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</td>
+                                    <td class="p-3"><x-inventory.status-badge :status="$item->stockStatus()" /></td>
+                                    <td class="p-3 text-slate-600">{{ $item->expires_at?->format('M d, Y') ?? '—' }}</td>
+                                </tr>
                             @empty
                                 <x-data-table.empty :columns="6" title="No inventory items found." />
                             @endforelse

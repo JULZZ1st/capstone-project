@@ -1080,9 +1080,7 @@ const updateReferenceRequirement = (form) => {
         field.hidden = ! active;
         if (input) {
             input.disabled = ! active;
-            input.required = active && ['check_number', 'bank_name', 'registered_bank_account'].includes(input.name);
-
-            if (! active && isCash) input.value = '';
+            input.required = active && ['check_number', 'bank_name', 'check_date', 'registered_bank_account', 'bank_deposit_date'].includes(input.name);
         }
     });
 
@@ -1101,9 +1099,13 @@ const updateReferenceRequirement = (form) => {
     if (! reference || ! referenceField) {
         const bankProofSection = form.querySelector('[data-bank-proof-section]');
         const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
+        const isBankTransfer = isCash && method === 'bank_transfer';
 
-        if (bankProofSection) bankProofSection.hidden = ! isCash || method !== 'bank_transfer';
-        if (bankProofInput) bankProofInput.disabled = ! isCash || method !== 'bank_transfer';
+        if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
+        if (bankProofInput) {
+            bankProofInput.disabled = ! isBankTransfer;
+            bankProofInput.required = isBankTransfer;
+        }
         return;
     }
 
@@ -1111,15 +1113,16 @@ const updateReferenceRequirement = (form) => {
     referenceField.hidden = ! isBankTransfer;
     reference.disabled = ! isBankTransfer;
     reference.required = isBankTransfer;
-    referenceLabel.textContent = 'Bank Reference Number';
-    reference.placeholder = 'Enter bank reference number';
-
-    if (! isBankTransfer && isCash) reference.value = '';
+    referenceLabel.textContent = 'Bank Reference / Trace Number';
+    reference.placeholder = 'Enter bank reference or trace number';
 
     const bankProofSection = form.querySelector('[data-bank-proof-section]');
     const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
     if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
-    if (bankProofInput) bankProofInput.disabled = ! isBankTransfer;
+    if (bankProofInput) {
+        bankProofInput.disabled = ! isBankTransfer;
+        bankProofInput.required = isBankTransfer;
+    }
 };
 
 const updateCashPurposeFields = (form) => {

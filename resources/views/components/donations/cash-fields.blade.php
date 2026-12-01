@@ -60,12 +60,23 @@
             <x-form.error name="check_number" />
         </div>
         <div data-payment-method-field="check" hidden>
-            <x-form.label for="bank_name">Bank Name</x-form.label>
+            <x-form.label for="bank_name">Issuing Bank Name</x-form.label>
             <input id="bank_name" name="bank_name" type="text" value="{{ old('bank_name') }}" placeholder="Enter bank name" disabled class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
             <x-form.error name="bank_name" />
         </div>
-        <div data-payment-method-field="bank_transfer" data-reference-field hidden class="md:col-span-2">
-            <x-form.label for="reference_number" data-reference-label>Bank Reference Number</x-form.label>
+        <div data-payment-method-field="check" hidden>
+            <x-form.label for="check_date">Check Date</x-form.label>
+            <input id="check_date" name="check_date" type="date" value="{{ old('check_date') }}" disabled class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            <x-form.error name="check_date" />
+        </div>
+        <div data-payment-method-field="check" hidden>
+            <x-form.label for="check_photo">Upload Check Photo <span class="font-normal text-slate-400">(optional)</span></x-form.label>
+            <input id="check_photo" name="check_photo" type="file" accept="image/jpeg,image/png,image/webp" disabled class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700">
+            <p class="mt-1 text-xs text-slate-500">Optional. JPG, PNG, or WEBP up to 10 MB.</p>
+            <x-form.error name="check_photo" />
+        </div>
+        <div data-payment-method-field="bank_transfer" hidden data-reference-field class="md:col-span-2">
+            <x-form.label for="reference_number" data-reference-label>Bank Reference / Trace Number</x-form.label>
             <input
                 id="reference_number"
                 name="reference_number"
@@ -79,11 +90,20 @@
             >
             <x-form.error name="reference_number" />
         </div>
-        <div data-payment-method-field="bank_transfer">
-            <x-form.label for="registered_bank_account">Registered Barangay Bank Account</x-form.label>
-            <input id="registered_bank_account" name="registered_bank_account" type="text" value="{{ old('registered_bank_account') }}" placeholder="Use the account name/last 4 digits from the approved list" disabled class="mt-1 block h-10 w-full rounded-lg border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
-            <p class="mt-1 text-xs text-slate-500">Confirm this against the barangay’s approved account list.</p>
+        <div data-payment-method-field="bank_transfer" hidden>
+            <x-form.label for="registered_bank_account">Target Barangay Bank Account</x-form.label>
+            <select id="registered_bank_account" name="registered_bank_account" disabled class="mt-1 block h-10 w-full rounded-lg border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <option value="">Select bank account</option>
+                @foreach (config('bank_reconciliation.bank_accounts', []) as $bankAccount)
+                    <option value="{{ $bankAccount }}" @selected(old('registered_bank_account') === $bankAccount)>{{ $bankAccount }}</option>
+                @endforeach
+            </select>
             <x-form.error name="registered_bank_account" />
+        </div>
+        <div data-payment-method-field="bank_transfer" hidden>
+            <x-form.label for="bank_deposit_date">Actual Bank Deposit Date</x-form.label>
+            <input id="bank_deposit_date" name="bank_deposit_date" type="date" value="{{ old('bank_deposit_date') }}" disabled class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            <x-form.error name="bank_deposit_date" />
         </div>
     </div>
     <div>

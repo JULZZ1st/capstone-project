@@ -16,6 +16,17 @@ class DashboardMetricsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_dashboard_kpi_cards_link_to_their_record_pages(): void
+    {
+        $response = $this->actingAs(User::factory()->create())->get('/');
+
+        $response->assertOk()
+            ->assertSee('href="'.route('donations.index', ['type' => 'cash']).'"', false)
+            ->assertSee('href="'.e(route('donations.index', ['type' => 'cash', 'status' => 'pending'])).'"', false)
+            ->assertSee('href="'.route('inventory.index').'"', false)
+            ->assertSee('href="'.route('donors.index').'"', false);
+    }
+
     public function test_total_cash_ledger_sums_only_verified_cash_contributions(): void
     {
         $donor = $this->donor();

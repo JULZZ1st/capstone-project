@@ -36,7 +36,7 @@ class LedgerMatchFinder
         $reasons = [];
         $weights = $config['weights'];
 
-        if ($this->referenceMatches($entry->reference_number, $contribution->reference_number)) {
+        if ($this->referenceMatches($entry->reference_number, $contribution->reconciliationReference())) {
             $score += $weights['reference_number'];
             $reasons[] = 'Reference number matches';
         }
@@ -51,9 +51,9 @@ class LedgerMatchFinder
             $reasons[] = 'Payment method matches';
         }
 
-        if ($this->withinDateWindow($entry->transaction_date, $contribution->received_at, $config['date_window_days'])) {
+        if ($this->withinDateWindow($entry->transaction_date, $contribution->reconciliationDate(), $config['date_window_days'])) {
             $score += $weights['date_proximity'];
-            $reasons[] = 'Transaction date is close to the donation date';
+            $reasons[] = 'Transaction date is close to the recorded payment date';
         }
 
         return [

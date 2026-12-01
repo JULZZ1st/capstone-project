@@ -71,8 +71,9 @@
             input-name="bank_transfer_proof"
             error-name="bank_transfer_proof"
             title="Bank Deposit/Transfer Proof"
-            description="Upload a valid deposit slip or transfer confirmation before Admin verification."
+            description="Required for bank transfers. Upload a valid deposit slip or transfer confirmation."
             :show-optional="false"
+            :required="old('payment_method') === 'bank_transfer'"
         />
     </div>
 </section>

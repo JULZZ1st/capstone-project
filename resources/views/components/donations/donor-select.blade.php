@@ -1,6 +1,6 @@
 @props(['donors', 'id', 'selected' => null])
 
-<div class="flex items-end gap-2">
+<div class="flex items-start gap-2">
     <div class="min-w-0 flex-1">
         <x-form.label :for="$id">Donor <span class="font-normal text-slate-400">(optional)</span></x-form.label>
         <x-form.custom-select
@@ -22,7 +22,7 @@
     @can('create', \App\Models\Donor::class)
         <a
             href="{{ route('donors.index', ['from' => 'donations']) }}"
-            class="mb-0.5 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+            class="mt-5 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-semibold text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
         >
             <x-icon name="plus" class="h-4 w-4" />
             <span class="hidden sm:inline">Add donor</span>
