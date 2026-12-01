@@ -88,7 +88,7 @@
     </div>
     <div>
         <x-form.label for="cash_notes">Notes <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-        <textarea id="cash_notes" name="notes" rows="2" class="mt-1 block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">{{ old('notes') }}</textarea>
+        <textarea id="cash_notes" name="notes" rows="2" class="mt-1 block w-full rounded-lg border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">{{ old('notes') }}</textarea>
         <x-form.error name="notes" />
     </div>
     <x-donations.cash-documents />
