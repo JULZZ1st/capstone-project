@@ -59,7 +59,7 @@ class StoreContributionRequest extends FormRequest
             'bank_transfer_proof.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'official_receipt_document' => [Rule::requiredIf(fn () => $this->input('donation_type') === 'cash'), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'deed_of_donation' => [Rule::requiredIf(fn () => $this->requiresAdditionalDocuments()), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'certificate_of_acceptance' => [Rule::requiredIf(fn () => $this->input('donation_type') === 'cash'), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'certificate_of_acceptance' => [Rule::requiredIf(fn () => $this->requiresCertificateOfAcceptance()), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'deed_declined' => ['boolean'],
             'deed_decline_reason' => [Rule::requiredIf(fn () => $this->cashDeedException()), 'nullable', 'string', 'max:2000'],
             'donation_item_list' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
@@ -91,7 +91,7 @@ class StoreContributionRequest extends FormRequest
         return [
             'official_receipt_number.required' => 'Enter the Official Receipt Number before saving this cash donation.',
             'official_receipt_document.required' => 'Upload the Official Receipt before saving this cash donation.',
-            'certificate_of_acceptance.required' => 'Upload the Certificate of Acceptance before saving this cash donation.',
+            'certificate_of_acceptance.required' => 'Upload the Certificate of Acceptance for cash donations of PHP 5,000 or more.',
             'deed_of_donation.required' => 'Upload the Deed of Donation for cash donations of PHP 5,000 or more, or check the exception and explain why the donor declined.',
             'deed_decline_reason.required' => 'Explain why the donor declined to sign the Deed of Donation.',
         ];
@@ -175,6 +175,12 @@ class StoreContributionRequest extends FormRequest
         return $this->input('donation_type') === 'cash'
             && (float) $this->input('amount', 0) >= 5000
             && ! $this->boolean('deed_declined');
+    }
+
+    private function requiresCertificateOfAcceptance(): bool
+    {
+        return $this->input('donation_type') === 'cash'
+            && (float) $this->input('amount', 0) >= 5000;
     }
 
     private function cashDeedException(): bool

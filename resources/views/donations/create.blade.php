@@ -9,7 +9,6 @@
 
     <div class="mx-auto max-w-5xl space-y-4">
         <a href="{{ route('donations.index') }}" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
-            <x-icon name="arrow-left" class="h-4 w-4" />
             Back to Donations Portal
         </a>
 
