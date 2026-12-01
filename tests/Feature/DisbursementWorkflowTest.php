@@ -329,6 +329,8 @@ class DisbursementWorkflowTest extends TestCase
             ->assertDontSee('Reject Fund Request')
             ->assertSee('Generate and Print Annex 12 DV')
             ->assertSee(route('disbursements.voucher', $disbursement), false)
+            ->assertSee('data-confirm-title="Generate Disbursement Voucher?"', false)
+            ->assertSee('data-confirm-ok-label="Confirm &amp; Download"', false)
             ->assertDontSee('Signature Pad')
             ->assertDontSee('Awaiting Physical Signatures')
             ->assertDontSee('Signed DV Uploaded')
@@ -356,6 +358,34 @@ class DisbursementWorkflowTest extends TestCase
             ->assertHeader('Content-Type', 'application/pdf')
             ->assertHeader('Content-Disposition', 'attachment; filename=disbursement-voucher-'.$disbursement->id.'.pdf');
         $this->assertStringStartsWith('%PDF', $response->getContent());
+    }
+
+    public function test_staff_can_generate_a_dv_for_an_admin_created_pending_request(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
+        $disbursement = $this->pendingDisbursement($admin);
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.voucher', $disbursement))
+            ->assertForbidden();
+
+        $this->actingAs($staff)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertOk()
+            ->assertSee('Generate and Print Annex 12 DV');
+
+        $response = $this->actingAs($staff)
+            ->get(route('disbursements.voucher', $disbursement));
+
+        $response->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertNotNull($disbursement->fresh()->dv_number);
+        $this->assertSame($admin->id, $disbursement->fresh()->requested_by);
+
+        $this->actingAs($staff)
+            ->get(route('disbursements.voucher', $disbursement))
+            ->assertOk();
     }
 
     public function test_annex_12_prints_verified_punong_barangay_name_before_approval(): void

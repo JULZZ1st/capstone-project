@@ -79,7 +79,6 @@ class CashDisbursementPolicy
             && $user->hasRole('staff')
             && $disbursement->isPending()
             && ! $disbursement->isVoided()
-            && (int) $disbursement->requested_by === (int) $user->id
             && blank($disbursement->dv_number);
     }
 
@@ -88,8 +87,7 @@ class CashDisbursementPolicy
         return $this->sameWorkspace($user, $disbursement)
             && $user->hasRole(['admin', 'staff'])
             && filled($disbursement->dv_number)
-            && ! $disbursement->isVoided()
-            && ($user->hasRole('admin') || (int) $disbursement->requested_by === (int) $user->id);
+            && ! $disbursement->isVoided();
     }
 
     public function void(User $user, CashDisbursement $disbursement): bool
