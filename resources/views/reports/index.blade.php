@@ -59,8 +59,8 @@
                 <details class="relative shrink-0">
                     <summary class="ui-button ui-button--primary min-h-10 cursor-pointer list-none px-4">Export</summary>
                     <div class="absolute right-0 z-30 mt-2 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                        <a href="{{ route($exportRoutes[$tab][0], $exportParams) }}" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
-                        <a href="{{ route($exportRoutes[$tab][1], $exportParams) }}" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
+                        <a href="{{ route($exportRoutes[$tab][0], $exportParams) }}" onclick="return confirm('Do you want to download this PDF report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
+                        <a href="{{ route($exportRoutes[$tab][1], $exportParams) }}" onclick="return confirm('Do you want to download this CSV report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
                     </div>
                 </details>
             @endif

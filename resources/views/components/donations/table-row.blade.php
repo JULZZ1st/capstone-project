@@ -25,5 +25,26 @@
         <span class="whitespace-nowrap">{{ $contribution->received_at?->format('M d, Y') ?? 'Not set' }}</span>
         <span class="data-table__secondary max-w-40">Logged by {{ $creatorName }}</span>
     </td>
-    <td><div class="data-table__actions"><a href="{{ route('donations.show', $contribution) }}" aria-label="View donation {{ $contribution->id }}" class="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">View</a></div></td>
+    <td>
+        <div class="data-table__actions">
+            <a href="{{ route('donations.show', $contribution) }}" aria-label="View donation {{ $contribution->id }}" class="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50">View</a>
+            @can('verify', $contribution)
+                <x-donations.verification-form :contribution="$contribution" />
+            @endcan
+            @can('uploadDeed', $contribution)
+                <x-donations.deed-upload-form :contribution="$contribution" />
+            @endcan
+        </div>
+    </td>
 </tr>
+
+@can('update', $contribution)
+    <dialog id="update-contribution-{{ $contribution->id }}" class="m-auto w-[min(520px,calc(100vw-2rem))] rounded-2xl p-0 shadow-xl backdrop:bg-slate-950/50" aria-labelledby="update-contribution-{{ $contribution->id }}-title">
+        <form method="POST" action="{{ route('donations.update', $contribution) }}" class="flex max-h-[90vh] flex-col">
+            @csrf @method('PATCH')
+            <header class="border-b border-slate-200 px-5 py-4"><h2 id="update-contribution-{{ $contribution->id }}-title" class="text-lg font-semibold text-slate-950">Update Contribution</h2></header>
+            <div class="space-y-4 overflow-y-auto px-5 py-5"><x-donations.update-fields :contribution="$contribution" :prefix="'update-contribution-'.$contribution->id.'-'" /></div>
+            <footer class="flex justify-end gap-3 border-t border-slate-200 px-5 py-4"><button type="button" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold" data-dialog-close="update-contribution-{{ $contribution->id }}">Close</button><x-button class="w-auto">Save Update</x-button></footer>
+        </form>
+    </dialog>
+@endcan

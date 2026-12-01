@@ -57,6 +57,7 @@
                 <p class="text-xs text-slate-400">{{ $donorSummary['total_donors'] }} donor(s) with recorded giving</p>
                 <a
                     href="{{ route('reports.philanthropy-roster.pdf', ['year' => $year, 'month' => $month, 'search' => $search, 'sort' => $sort]) }}"
+                    onclick="return confirm('Do you want to download this PDF report?');"
                     class="hidden"
                 >
                     Download PDF
