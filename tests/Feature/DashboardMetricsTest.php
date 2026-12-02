@@ -260,6 +260,23 @@ class DashboardMetricsTest extends TestCase
         $this->assertSame([], array_values($legacyQueries));
     }
 
+    public function test_dashboard_page_skips_widgets_that_are_not_rendered(): void
+    {
+        $queries = [];
+        DB::listen(function (QueryExecuted $query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        $response = $this->actingAs(User::factory()->create())->get('/');
+
+        $response->assertOk();
+        $this->assertSame([], array_values(array_filter(
+            $queries,
+            fn (string $query): bool => str_contains($query, 'bank_ledger_entries')
+                || str_contains($query, 'group by "status"'),
+        )));
+    }
+
     private function donor(): Donor
     {
         return Donor::query()->create([
