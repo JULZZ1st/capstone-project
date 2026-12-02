@@ -56,3 +56,7 @@ Because exports query the source rows at request time, correcting a current reco
 
 **Q: Can a report prove approval?**  
 **A:** It can display approval fields and audit evidence, but the approval policy is enforced by the workflow service, not by downloading a report.
+
+## Current System Note
+
+The Financial Ledger report includes a period label and separates verified funds, approved unpaid commitments, actual payments, reconciliation totals, and net after actual payments.

@@ -54,3 +54,7 @@ The exact event payload is stored as structured data, so login, review, approval
 
 **Q: Can Staff approve a request by typing a URL?**  
 **A:** No. The route is protected by authentication, role/policy checks, and the workflow service.
+
+## Current System Note
+
+The application uses only two roles: Admin and Staff. Secretary and Treasurer are not separate account roles.
