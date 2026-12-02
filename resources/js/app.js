@@ -1276,7 +1276,7 @@ const getItemsState = (container) => {
 const itemModalRow = () => document.querySelector('#add-item-dialog [data-item-row]');
 
 const itemLabelFor = (container, kind, key, customValue) => {
-    if (key === 'others') return customValue ? `Others — ${customValue}` : 'Others';
+    if (key === 'others') return customValue ? `Other — ${customValue}` : 'Other';
     if (! key) return '—';
     try {
         const labels = JSON.parse(container.dataset[kind] || '{}');
