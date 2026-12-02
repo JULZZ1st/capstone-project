@@ -57,3 +57,7 @@ The request may be approved with no payment yet. A payment row is created only a
 
 **Q: What is the difference between approved and paid?**  
 **A:** Approved is an authorized commitment; paid is an actual disbursement transaction.
+
+## Current System Note
+
+Only Admin and Staff are used in the current workflow. Payment date, method, amount, and bank/check references are captured in the payment record after approval.

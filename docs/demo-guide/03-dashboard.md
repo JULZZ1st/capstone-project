@@ -15,7 +15,7 @@ Use a workspace containing at least one verified cash donation, one pending dona
 ## Step-by-Step Live Demo
 
 1. After login, select **Dashboard**.
-2. Point to the summary cards: **Verified Cash Ledger**, **Pending Cash Verification**, **In-Kind Batches**, and **Registered Donors**.
+2. Point to the summary cards: **Total Cash Ledger**, **Actual Payments Released**, **Pending Cash Verification**, **In-Kind Batches**, and **Registered Donors**.
 3. Show **Recent Donations**, **Recent Cash Awaiting Audit**, and the finance action items for unreconciled entries, withdrawals, and discrepancies.
 4. Select a linked donation, inventory item, or request. The link opens the source record; return with the browser back button.
 5. Compare Admin and Staff views. Expected result: the same workspace facts may be visible, but Admin-only actions remain protected on the destination page.
@@ -54,3 +54,7 @@ A verified contribution contributes to the verified total; an approved request c
 
 **Q: Can the Dashboard bypass approval?**  
 **A:** No. It only links to policy-protected workflows.
+
+## Current System Note
+
+**Actual Payments Released** is calculated from `cash_disbursement_payments` linked to approved, non-voided requests. It is not the same as the total amount requested or approved.

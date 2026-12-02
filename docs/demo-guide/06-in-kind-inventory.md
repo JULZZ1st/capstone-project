@@ -56,3 +56,7 @@ The item’s displayed quantity is supported by movement history; the contributi
 
 **Q: Is inventory money?**  
 **A:** No. It is a physical-goods control and is reported separately from cash.
+
+## Current System Note
+
+The Add Item modal records item name, category, quantity, unit, condition, estimated value, and conditional equipment or expiration fields.

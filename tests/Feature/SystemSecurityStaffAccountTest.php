@@ -55,7 +55,7 @@ class SystemSecurityStaffAccountTest extends TestCase
         $this->assertDatabaseHas('security_activity_events', ['action' => 'staff_account_created']);
     }
 
-    public function test_workspace_admin_cannot_create_another_admin_account(): void
+    public function test_staff_account_creation_always_uses_staff_role(): void
     {
         $admin = $this->userWithRole('admin');
 
@@ -71,8 +71,11 @@ class SystemSecurityStaffAccountTest extends TestCase
         ]);
 
         $response->assertRedirect(route('system-security.index'))
-            ->assertSessionHasErrors('role');
-        $this->assertDatabaseMissing('users', ['email' => 'second.admin@example.test']);
+            ->assertSessionDoesntHaveErrors();
+        $this->assertDatabaseHas('users', [
+            'email' => 'second.admin@example.test',
+            'role_id' => Role::query()->where('name', 'staff')->value('id'),
+        ]);
     }
 
     public function test_invalid_staff_account_creation_shows_errors_and_preserves_form_values(): void

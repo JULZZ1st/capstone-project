@@ -16,6 +16,7 @@ Prepare a donor, a cash donation with a real documented receipt date and payment
 
 1. Choose **Donations Portal** and click the page’s **Add Donation**/create action.
 2. Select or enter the donor, choose cash or in-kind type, enter amount/item details, payment method, and the documented **Received date**. Submit.
+   For cash donations of PHP 5,000 or more, show the additional document section and the Certificate of Acceptance requirement. For organization donors, point out the **TIN Number** field.
 3. Open the new row to show its detail page, status, evidence, donor, and audit information.
 4. As the authorized reviewer, use the visible **Verify** action only after checking evidence. Expected result: status changes to verified and the audit trail records the actor/time.
 5. If the donation is in-kind, open the item details and follow the inventory link after posting; do not claim stock exists until the inventory record is visible.
@@ -55,3 +56,7 @@ The donation row is the financial fact; evidence and item rows explain it. Verif
 
 **Q: What proves verification?**  
 **A:** The contribution status/verification fields plus the security activity event and attached evidence.
+
+## Current System Note
+
+The visible Donations Portal filter bar keeps search and page actions. Date range, donation type, and donation status dropdowns are no longer displayed.

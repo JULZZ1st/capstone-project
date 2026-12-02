@@ -57,3 +57,7 @@ The period service calculates bank in/out from ledger entries and book in/out fr
 
 **Q: What does locking do?**  
 **A:** It freezes an approved period for controlled reporting and prevents casual edits.
+
+## Current System Note
+
+Bank reconciliation treats bank transfer and check payments as outgoing candidates. The contribution date remains `received_at`; the bank statement date remains `transaction_date`.
