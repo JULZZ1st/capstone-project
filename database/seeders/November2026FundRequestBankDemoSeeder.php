@@ -88,13 +88,17 @@ class November2026FundRequestBankDemoSeeder extends Seeder
         $existing = CashDisbursement::query()->where('supporting_reference', $reference)->first();
 
         if ($existing !== null) {
+            $existing->forceFill([
+                'purpose' => $definition['purpose'],
+                'recipient' => $definition['recipient'],
+            ])->save();
             $this->assertExistingRequest($existing, $definition, $staff, $reviewer, $approver);
             return $existing->fresh(['payment', 'latestVoucher']);
         }
 
         $payload = [
             'amount' => $definition['amount'],
-            'purpose' => self::MARKER.' - '.$definition['purpose'],
+            'purpose' => $definition['purpose'],
             'emergency_category' => $definition['category'],
             'recipient' => $definition['recipient'],
             'payee_address' => 'DEMO Barangay Office, Cebu City',
@@ -338,15 +342,15 @@ class November2026FundRequestBankDemoSeeder extends Seeder
     private function definitions(): array
     {
         return [
-            ['key' => '001', 'amount' => '6500.00', 'requested_date' => '2026-11-02', 'category' => 'Typhoon', 'purpose' => 'Relief goods procurement', 'recipient' => 'DEMO Relief Goods Supplier', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-05', 'method' => 'check', 'reference' => 'CHK-NOV26-001']],
-            ['key' => '002', 'amount' => '9800.00', 'requested_date' => '2026-11-06', 'category' => 'Health Outbreak', 'purpose' => 'Community health supplies', 'recipient' => 'DEMO Community Health Supplier', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-12', 'method' => 'bank_transfer', 'reference' => 'BT-NOV26-002']],
-            ['key' => '003', 'amount' => '12750.00', 'requested_date' => '2026-11-10', 'category' => 'Flood', 'purpose' => 'Emergency response materials', 'recipient' => 'DEMO Emergency Materials Supplier', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-19', 'method' => 'check', 'reference' => 'CHK-NOV26-003']],
-            ['key' => '004', 'amount' => '18000.00', 'requested_date' => '2026-11-18', 'category' => 'Other Emergency', 'purpose' => 'Nutrition program food packs', 'recipient' => 'DEMO Nutrition Program Supplier', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-26', 'method' => 'check', 'reference' => 'CHK-NOV26-004']],
-            ['key' => '005', 'amount' => '22500.00', 'requested_date' => '2026-11-20', 'category' => 'Other Emergency', 'purpose' => 'Barangay office equipment', 'recipient' => 'DEMO Office Equipment Supplier', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => null],
-            ['key' => '006', 'amount' => '11200.00', 'requested_date' => '2026-11-21', 'category' => 'Health Outbreak', 'purpose' => 'Medicine replenishment', 'recipient' => 'DEMO Medicine Supplier', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => null],
-            ['key' => '007', 'amount' => '7600.00', 'requested_date' => '2026-11-24', 'category' => 'Flood', 'purpose' => 'Drainage clearing materials', 'recipient' => 'DEMO Hardware Supplier', 'state' => 'pending', 'dv' => true, 'signed' => true, 'payment' => null],
-            ['key' => '008', 'amount' => '8900.00', 'requested_date' => '2026-11-25', 'category' => 'Other Emergency', 'purpose' => 'Senior citizen food assistance', 'recipient' => 'DEMO Senior Citizen Association', 'state' => 'pending', 'dv' => false, 'signed' => false, 'payment' => null],
-            ['key' => '009', 'amount' => '5400.00', 'requested_date' => '2026-11-28', 'category' => 'Typhoon', 'purpose' => 'Community clean-up supplies', 'recipient' => 'DEMO Clean-up Coordinator', 'state' => 'pending', 'dv' => false, 'signed' => false, 'payment' => null],
+            ['key' => '001', 'amount' => '6500.00', 'requested_date' => '2026-11-02', 'category' => 'Typhoon', 'purpose' => 'Procurement of 150 family food packs for typhoon preparedness and immediate relief distribution', 'recipient' => 'San Isidro General Merchandise', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-05', 'method' => 'check', 'reference' => 'CHK-NOV26-001']],
+            ['key' => '002', 'amount' => '9800.00', 'requested_date' => '2026-11-06', 'category' => 'Health Outbreak', 'purpose' => 'Purchase of basic medicines, first-aid kits, and protective supplies for the barangay health station', 'recipient' => 'Cebu Community Health Supplies', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-12', 'method' => 'bank_transfer', 'reference' => 'BT-NOV26-002']],
+            ['key' => '003', 'amount' => '12750.00', 'requested_date' => '2026-11-10', 'category' => 'Flood', 'purpose' => 'Purchase of water pumps, sandbags, and hand tools for flood response and drainage protection', 'recipient' => 'Cebu North Builders Supply', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-19', 'method' => 'check', 'reference' => 'CHK-NOV26-003']],
+            ['key' => '004', 'amount' => '18000.00', 'requested_date' => '2026-11-18', 'category' => 'Other Emergency', 'purpose' => 'Purchase of rice, canned goods, and hygiene items for the November family relief program', 'recipient' => 'Kamputhaw Women\'s Cooperative', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => ['date' => '2026-11-26', 'method' => 'check', 'reference' => 'CHK-NOV26-004']],
+            ['key' => '005', 'amount' => '22500.00', 'requested_date' => '2026-11-20', 'category' => 'Other Emergency', 'purpose' => 'Purchase of filing cabinets, printer supplies, and document storage materials for barangay records', 'recipient' => 'Cebu Office Systems and Supplies', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => null],
+            ['key' => '006', 'amount' => '11200.00', 'requested_date' => '2026-11-21', 'category' => 'Health Outbreak', 'purpose' => 'Replenishment of essential medicines and wound-care supplies for the barangay health station', 'recipient' => 'Cebu Medical and Laboratory Supplies', 'state' => 'approved', 'dv' => true, 'signed' => true, 'payment' => null],
+            ['key' => '007', 'amount' => '7600.00', 'requested_date' => '2026-11-24', 'category' => 'Flood', 'purpose' => 'Purchase of shovels, gloves, sacks, and hauling materials for drainage clearing operations', 'recipient' => 'Kamputhaw Hardware and Construction Supply', 'state' => 'pending', 'dv' => true, 'signed' => true, 'payment' => null],
+            ['key' => '008', 'amount' => '8900.00', 'requested_date' => '2026-11-25', 'category' => 'Other Emergency', 'purpose' => 'Procurement of 120 food packs for registered senior citizens during the November assistance activity', 'recipient' => 'Kamputhaw Senior Citizens Association', 'state' => 'pending', 'dv' => false, 'signed' => false, 'payment' => null],
+            ['key' => '009', 'amount' => '5400.00', 'requested_date' => '2026-11-28', 'category' => 'Typhoon', 'purpose' => 'Purchase of garbage bags, brooms, rakes, and disinfectant for the community clean-up drive', 'recipient' => 'Kamputhaw Clean and Green Committee', 'state' => 'pending', 'dv' => false, 'signed' => false, 'payment' => null],
         ];
     }
 }

@@ -288,6 +288,17 @@ class DonationsPortalTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_donor_select_displays_anonymous_when_the_empty_option_is_selected(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('donations.create'))
+            ->assertOk()
+            ->assertSee('data-custom-select-empty-label="Anonymous donation"', false)
+            ->assertSee('<option value="">Anonymous donation</option>', false);
+    }
+
     public function test_admin_can_approve_a_pending_cash_contribution_from_donations_portal(): void
     {
         $adminRole = Role::query()->firstOrCreate(

@@ -73,7 +73,10 @@ const refreshCustomSelect = (select) => {
 
     const selected = select.selectedOptions[0];
     const placeholder = wrapper.dataset.customSelectPlaceholder || 'Select an option';
-    value.textContent = selected?.value ? selected.textContent.trim() : placeholder;
+    const selectedLabel = selected?.value
+        ? selected.textContent.trim()
+        : (select.dataset.customSelectEmptyLabel || placeholder);
+    value.textContent = selected ? selectedLabel : placeholder;
     trigger.disabled = select.disabled;
     trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     trigger.setAttribute('aria-invalid', select.getAttribute('aria-invalid') === 'true' ? 'true' : 'false');
