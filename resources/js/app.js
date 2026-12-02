@@ -628,6 +628,7 @@ const populateLocationSelect = (select, items, placeholderText, extraOption = nu
     });
 
     select.disabled = false;
+    select.dispatchEvent(new Event('custom-select-refresh', { bubbles: true }));
 };
 
 document.addEventListener('change', (event) => {
@@ -1487,7 +1488,7 @@ const openAddItemModal = (container, index = null) => {
         resetItemModalFields(row);
     }
 
-    dialog.showModal();
+    if (! dialog.open) dialog.showModal();
 };
 
 const collectItemModalValues = (row) => {
