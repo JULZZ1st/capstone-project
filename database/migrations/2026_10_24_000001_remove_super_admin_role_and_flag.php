@@ -47,7 +47,7 @@ return new class extends Migration
         DB::table('roles')->updateOrInsert(
             ['name' => 'super_admin'],
             [
-                'display_name' => 'Super Administrator',
+                'display_name' => ' istrator',
                 'description' => 'Legacy platform administrator role.',
                 'created_at' => now(),
                 'updated_at' => now(),

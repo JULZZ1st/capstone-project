@@ -11,10 +11,23 @@ use Illuminate\Support\Collection;
 
 class FinancialLedgerReportBuilder
 {
-    public function build(int $year, int $month): array
+    public function build(int $year, int $month, string $periodType = 'monthly', ?string $date = null): array
     {
-        $periodStart = Carbon::create($year, $month, 1)->startOfMonth();
-        $periodEnd = $periodStart->copy()->endOfMonth();
+        $periodStart = match ($periodType) {
+            'daily' => Carbon::parse($date ?? now()->toDateString())->startOfDay(),
+            'yearly' => Carbon::create($year, 1, 1)->startOfYear(),
+            default => Carbon::create($year, $month, 1)->startOfMonth(),
+        };
+        $periodEnd = match ($periodType) {
+            'daily' => $periodStart->copy()->endOfDay(),
+            'yearly' => $periodStart->copy()->endOfYear(),
+            default => $periodStart->copy()->endOfMonth(),
+        };
+        $periodLabel = match ($periodType) {
+            'daily' => $periodStart->format('F j, Y'),
+            'yearly' => $periodStart->format('Y'),
+            default => $periodStart->format('F Y'),
+        };
 
         $contributions = Contribution::query()
             ->with([
@@ -47,7 +60,8 @@ class FinancialLedgerReportBuilder
 
         return [
             'period' => $periodStart,
-            'period_label' => $periodStart->format('F Y'),
+            'period_end' => $periodEnd,
+            'period_label' => $periodLabel,
             'summary' => array_merge($this->summarize($contributions, $disbursements, $actualPaymentTotal), [
                 'actual_payment_total' => $actualPaymentTotal,
                 'bank_cleared_total' => (float) $bankEntries->where('status', 'reconciled')->sum('amount'),
