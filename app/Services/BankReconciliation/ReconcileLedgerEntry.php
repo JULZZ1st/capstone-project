@@ -81,6 +81,38 @@ class ReconcileLedgerEntry
                 'occurred_at' => now(),
             ]);
 
+            // A successful exact match is a valid final resolution for an already
+            // Admin-accepted discrepancy tied to this bank row. Keep the maker-
+            // checker boundary: pending reports are not auto-resolved, and no
+            // unmatched deposit is ever marked resolved without a real match.
+            $resolvedAt = now();
+            foreach ($entry->discrepancies()->where('resolution_status', 'unresolved')->where('admin_review_status', 'accepted')->lockForUpdate()->get() as $discrepancy) {
+                $explanation = "Matched to verified donation #{$contribution->id} ({$contribution->reference_number}) via bank transaction #{$entry->id}.";
+                $discrepancy->update([
+                    'resolution_status' => 'resolved',
+                    'resolution_explanation' => $explanation,
+                    'resolved_by' => $user->id,
+                    'resolved_at' => $resolvedAt,
+                ]);
+                SecurityActivityEvent::query()->create([
+                    'actor_id' => $user->id,
+                    'action' => 'bank_reconciliation_discrepancy_resolved',
+                    'summary' => "{$user->name} resolved discrepancy #{$discrepancy->id} by matching bank transaction #{$entry->id} to verified donation #{$contribution->id}.",
+                    'metadata' => [
+                        'bank_reconciliation_id' => app(ReconciliationPeriodGuard::class)->forDate($entry->transaction_date->toDateString())?->id,
+                        'reconciliation_discrepancy_id' => $discrepancy->id,
+                        'bank_ledger_entry_id' => $entry->id,
+                        'contribution_id' => $contribution->id,
+                        'resolution_method' => 'exact_contribution_match',
+                    ],
+                    'occurred_at' => $resolvedAt,
+                ]);
+            }
+
+            if ($period = app(ReconciliationPeriodGuard::class)->forDate($entry->transaction_date->toDateString())) {
+                app(ReconciliationPeriodService::class)->recalculate($period->fresh());
+            }
+
             return $entry;
         });
     }

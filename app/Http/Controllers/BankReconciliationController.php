@@ -60,6 +60,19 @@ class BankReconciliationController extends Controller
             return view('bank-reconciliation.index', [
                 'bankAccounts' => config('bank_reconciliation.bank_accounts', []),
                 'reconciliationPeriods' => $reconciliationPeriods,
+                'periodRows' => $reconciliationPeriods->map(fn ($period) => [
+                    'id' => $period->id,
+                    'bank_account' => $period->bank_account ?: config('bank_reconciliation.bank_accounts.0'),
+                    'period_start' => $period->period_start?->toDateString(),
+                    'period_end' => $period->period_end?->toDateString(),
+                    'status' => $period->status,
+                ])->values(),
+                'confirmedPeriods' => BankReconciliation::query()
+                    ->whereIn('status', ['locked', 'approved_locked'])
+                    ->whereNotNull('bank_ending_balance')
+                    ->whereNotNull('period_end')
+                    ->orderByDesc('period_end')
+                    ->get(['bank_account', 'period_end', 'bank_ending_balance']),
                 'draftPeriodCount' => $reconciliationPeriods->where('status', 'draft')->count(),
                 'pendingReviewCount' => $reconciliationPeriods->where('status', 'ready_for_review')->count(),
                 'approvedPeriodCount' => $reconciliationPeriods->filter->isApproved()->count(),
