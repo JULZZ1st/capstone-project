@@ -18,7 +18,7 @@
             >
                 <div class="min-w-0 sm:col-span-2">
                     <x-form.label for="item_modal_name">Item Name</x-form.label>
-                    <input id="item_modal_name" type="text" autofocus class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="name">
+                    <input id="item_modal_name" type="text" autofocus class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="name">
                 </div>
                 <div class="min-w-0 sm:col-span-2">
                     <x-form.label for="item_modal_category">Category</x-form.label>
@@ -33,11 +33,11 @@
                 </div>
                 <div class="min-w-0 sm:col-span-2" data-item-category-description hidden>
                     <x-form.label for="item_modal_category_description">Specify Category</x-form.label>
-                    <input id="item_modal_category_description" type="text" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="category_description">
+                    <input id="item_modal_category_description" type="text" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="category_description">
                 </div>
                 <div class="min-w-0">
                     <x-form.label for="item_modal_quantity">Quantity</x-form.label>
-                    <input id="item_modal_quantity" type="number" step="0.01" min="0.01" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="quantity">
+                    <input id="item_modal_quantity" type="number" step="0.01" min="0.01" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="quantity">
                 </div>
                 <div class="min-w-0">
                     <x-form.label for="item_modal_unit">Unit</x-form.label>
@@ -64,28 +64,28 @@
 
                 <div class="min-w-0 sm:col-span-2" data-item-expiration hidden>
                     <x-form.label for="item_modal_expiration_date">Expiration Date <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-                    <input id="item_modal_expiration_date" type="date" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="expiration_date">
+                    <input id="item_modal_expiration_date" type="date" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="expiration_date">
                 </div>
 
                 <div class="min-w-0 contents" data-item-equipment-fields hidden>
                     <div class="min-w-0">
                         <x-form.label for="item_modal_brand">Brand <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-                        <input id="item_modal_brand" type="text" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="brand">
+                        <input id="item_modal_brand" type="text" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="brand">
                     </div>
                     <div class="min-w-0">
                         <x-form.label for="item_modal_model">Model <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-                        <input id="item_modal_model" type="text" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="model">
+                        <input id="item_modal_model" type="text" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="model">
                     </div>
                     <div class="min-w-0 sm:col-span-2">
                         <x-form.label for="item_modal_serial_number">Serial Number <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-                        <input id="item_modal_serial_number" type="text" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400" data-item-field="serial_number">
+                        <input id="item_modal_serial_number" type="text" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400" data-item-field="serial_number">
                         <p class="mt-1 text-xs text-slate-400" data-item-serial-hint hidden>Serial numbers only apply to a single unit &mdash; set Quantity to 1 to record one.</p>
                     </div>
                 </div>
 
                 <div class="min-w-0 sm:col-span-2">
                     <x-form.label for="item_modal_estimated_value">Estimated Total Value (PHP) <span class="font-normal text-slate-400">(optional)</span></x-form.label>
-                    <input id="item_modal_estimated_value" type="number" step="0.01" min="0" class="mt-1.5 block w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="estimated_value">
+                    <input id="item_modal_estimated_value" type="number" step="0.01" min="0" class="mt-1.5 block h-10 w-full min-w-0 rounded-md border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-item-field="estimated_value">
                 </div>
             </div>
 

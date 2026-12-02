@@ -32,12 +32,33 @@ const positionCustomSelectMenu = (wrapper) => {
     if (! trigger || ! menu) return;
 
     const rect = trigger.getBoundingClientRect();
-    const scaleX = trigger.offsetWidth ? rect.width / trigger.offsetWidth : 1;
-    const scaleY = trigger.offsetHeight ? rect.height / trigger.offsetHeight : 1;
-    menu.style.left = `${Math.round(rect.left / scaleX)}px`;
-    menu.style.top = `${Math.round((rect.bottom + 4) / scaleY)}px`;
-    menu.style.width = `${Math.round(rect.width / scaleX)}px`;
-    menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+    const dialog = wrapper.closest('dialog');
+    const dialogStyle = dialog ? getComputedStyle(dialog) : null;
+    const dialogEstablishesFixedContainingBlock = dialogStyle && (
+        dialogStyle.transform !== 'none'
+        || dialogStyle.perspective !== 'none'
+        || dialogStyle.filter !== 'none'
+        || dialogStyle.backdropFilter !== 'none'
+        || /(^|\s)(paint|layout|strict|content)(\s|$)/.test(dialogStyle.contain)
+    );
+
+    if (dialogEstablishesFixedContainingBlock) {
+        const dialogRect = dialog.getBoundingClientRect();
+        const scaleX = dialog.offsetWidth ? dialogRect.width / dialog.offsetWidth : 1;
+        const scaleY = dialog.offsetHeight ? dialogRect.height / dialog.offsetHeight : 1;
+
+        menu.style.left = `${Math.round((rect.left - dialogRect.left) / scaleX)}px`;
+        menu.style.top = `${Math.round((rect.bottom - dialogRect.top + 4) / scaleY)}px`;
+        menu.style.width = `${Math.round(rect.width / scaleX)}px`;
+        menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+
+        return;
+    }
+
+    menu.style.left = `${Math.round(rect.left)}px`;
+    menu.style.top = `${Math.round(rect.bottom + 4)}px`;
+    menu.style.width = `${Math.round(rect.width)}px`;
+    menu.style.maxHeight = `${Math.max(120, window.innerHeight - rect.bottom - 16)}px`;
 };
 
 const refreshCustomSelect = (select) => {
