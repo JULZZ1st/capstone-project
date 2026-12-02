@@ -8,18 +8,12 @@
             :type="$field === 'email' ? 'email' : 'text'" :value="$user?->getAttribute($field)"
             :use-old="$restoreInput" required class="text-sm" />
     @endforeach
-    <div>
-        <x-form.label :for="'staff-'.$formKey.'-role'">Role</x-form.label>
-        @if ($user)
-            <input type="hidden" name="role" value="{{ $user->roleName() }}">
-            <div class="mt-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-700">{{ $user->roleDisplayName() }}</div>
-        @else
-            <select id="staff-{{ $formKey }}-role" name="role" required class="mt-1 w-full rounded border px-2 py-1 text-sm">
-                <option value="staff">Staff</option>
-            </select>
-        @endif
-        @if($restoreInput)<x-form.error name="role" :id="'staff-'.$formKey.'-role-error'" />@endif
-    </div>
+    @if ($user)
+        <div>
+            <x-form.label :for="'staff-'.$formKey.'-role'">Role</x-form.label>
+            <div id="staff-{{ $formKey }}-role" class="mt-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-700">{{ $user->roleDisplayName() }}</div>
+        </div>
+    @endif
     @if(! $user)
         <x-form.input name="password" :id="'staff-'.$formKey.'-password'" label="Initial password" type="password" :use-old="$restoreInput" required />
         <x-form.input name="password_confirmation" :id="'staff-'.$formKey.'-password-confirmation'" label="Confirm password" type="password" :use-old="$restoreInput" required />

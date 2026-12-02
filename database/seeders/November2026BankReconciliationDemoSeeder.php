@@ -225,6 +225,12 @@ class November2026BankReconciliationDemoSeeder extends Seeder
         if ($existing !== null) {
             $this->assertDemoRecord($existing, $definition['amount'], 'amount', self::MARKER);
             $this->assertDemoRecord($existing, 'approved', 'status', self::MARKER);
+            if ($existing->recipient !== $definition['recipient'] || $existing->purpose !== $definition['purpose'].' - TEST DATA') {
+                $existing->forceFill([
+                    'recipient' => $definition['recipient'],
+                    'purpose' => $definition['purpose'].' - TEST DATA',
+                ])->save();
+            }
             return $existing;
         }
 
@@ -311,11 +317,11 @@ class November2026BankReconciliationDemoSeeder extends Seeder
     private function outgoingDefinitions(): array
     {
         return [
-            ['key' => '001', 'reference' => 'TEST-NOV26-DISBURSEMENT-001', 'statement_id' => 'TEST-NOV26-OUT-001', 'amount' => 6500.00, 'date' => '2026-11-04', 'recipient' => 'TEST DATA Supplier One', 'purpose' => 'Relief goods procurement'],
-            ['key' => '002', 'reference' => 'TEST-NOV26-DISBURSEMENT-002', 'statement_id' => 'TEST-NOV26-OUT-002', 'amount' => 9800.00, 'date' => '2026-11-09', 'recipient' => 'TEST DATA Supplier Two', 'purpose' => 'Community health supplies'],
-            ['key' => '003', 'reference' => 'TEST-NOV26-DISBURSEMENT-003', 'statement_id' => 'TEST-NOV26-OUT-003', 'amount' => 12750.00, 'date' => '2026-11-14', 'recipient' => 'TEST DATA Supplier Three', 'purpose' => 'Emergency response materials'],
-            ['key' => '004', 'reference' => 'TEST-NOV26-DISBURSEMENT-004', 'statement_id' => 'TEST-NOV26-OUT-004', 'amount' => 18000.00, 'date' => '2026-11-20', 'recipient' => 'TEST DATA Supplier Four', 'purpose' => 'Nutrition program supplies'],
-            ['key' => '005', 'reference' => 'TEST-NOV26-DISBURSEMENT-005', 'statement_id' => 'TEST-NOV26-OUT-005', 'amount' => 22500.00, 'date' => '2026-11-27', 'recipient' => 'TEST DATA Supplier Five', 'purpose' => 'Barangay equipment purchase'],
+            ['key' => '001', 'reference' => 'TEST-NOV26-DISBURSEMENT-001', 'statement_id' => 'TEST-NOV26-OUT-001', 'amount' => 6500.00, 'date' => '2026-11-04', 'recipient' => 'Maria Lourdes Santos', 'purpose' => 'Procurement of relief goods for barangay distribution'],
+            ['key' => '002', 'reference' => 'TEST-NOV26-DISBURSEMENT-002', 'statement_id' => 'TEST-NOV26-OUT-002', 'amount' => 9800.00, 'date' => '2026-11-09', 'recipient' => 'Roberto Dela Cruz', 'purpose' => 'Purchase of medicines and first-aid supplies for the community health program'],
+            ['key' => '003', 'reference' => 'TEST-NOV26-DISBURSEMENT-003', 'statement_id' => 'TEST-NOV26-OUT-003', 'amount' => 12750.00, 'date' => '2026-11-14', 'recipient' => 'Ana Mae Villanueva', 'purpose' => 'Emergency response materials for disaster preparedness'],
+            ['key' => '004', 'reference' => 'TEST-NOV26-DISBURSEMENT-004', 'statement_id' => 'TEST-NOV26-OUT-004', 'amount' => 18000.00, 'date' => '2026-11-20', 'recipient' => 'Jose Miguel Ramos', 'purpose' => 'Nutrition program food packs for barangay children'],
+            ['key' => '005', 'reference' => 'TEST-NOV26-DISBURSEMENT-005', 'statement_id' => 'TEST-NOV26-OUT-005', 'amount' => 22500.00, 'date' => '2026-11-27', 'recipient' => 'Carlo Benjamin Reyes', 'purpose' => 'Purchase of barangay office equipment'],
         ];
     }
 

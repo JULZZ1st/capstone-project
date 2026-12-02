@@ -38,8 +38,41 @@ class DisbursementController extends Controller
     {
         Gate::authorize('viewAny', CashDisbursement::class);
 
+        $search = trim((string) request()->query('search', ''));
+        $status = (string) request()->query('status', '');
+
         $disbursements = CashDisbursement::query()
             ->with(['requester', 'approver', 'voider', 'treasurerCertifier', 'latestVoucher.uploader', 'latestVoucher.reviewer', 'payment.releaser'])
+            ->when($search !== '', function ($query) use ($search): void {
+                $like = '%'.$search.'%';
+                $query->where(function ($query) use ($like, $search): void {
+                    $query
+                        ->where('requested_date', 'like', $like)
+                        ->orWhere('recipient', 'like', $like)
+                        ->orWhere('payee_address', 'like', $like)
+                        ->orWhere('purpose', 'like', $like)
+                        ->orWhere('amount', 'like', $like)
+                        ->orWhere(function ($statusQuery) use ($like, $search): void {
+                            $statusQuery->where('status', 'like', $like);
+                            if (str_contains(strtolower($search), 'cancel')) {
+                                $statusQuery->orWhereNotNull('voided_at');
+                            }
+                        })
+                        ->orWhere('void_reason', 'like', $like)
+                        ->orWhereHas('requester', fn ($requester) => $requester
+                            ->where('name', 'like', $like)
+                            ->orWhere('first_name', 'like', $like)
+                            ->orWhere('last_name', 'like', $like));
+                });
+            })
+            ->when($status !== '', function ($query) use ($status): void {
+                if ($status === 'cancelled') {
+                    $query->whereNotNull('voided_at');
+                    return;
+                }
+
+                $query->where('status', $status)->whereNull('voided_at');
+            })
             ->latest()
             ->paginate(5)
             ->withQueryString();
@@ -48,6 +81,8 @@ class DisbursementController extends Controller
 
         return view('disbursements.list', [
             'disbursements' => $disbursements,
+            'fundRequestSearch' => $search,
+            'fundRequestStatus' => $status,
             'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
             'fundRequestLocationDefaults' => [
                 'province' => old('province', config('disbursements.barangay.province') ?: 'Cebu'),
