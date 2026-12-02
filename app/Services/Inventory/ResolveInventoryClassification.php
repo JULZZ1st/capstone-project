@@ -3,6 +3,7 @@
 namespace App\Services\Inventory;
 
 use App\Models\InventoryCategory;
+use App\Models\InventoryItem;
 use App\Models\InventorySubcategory;
 use App\Models\User;
 use Illuminate\Support\Str;
@@ -109,7 +110,10 @@ class ResolveInventoryClassification
 
     private function ensureCanCreate(User $user, string $type): void
     {
-        if (! $user->can('create', InventoryCategory::class)) {
+        $canCreateClassificationForInventoryItem = in_array($type, ['category', 'subcategory'], true)
+            && $user->can('create', InventoryItem::class);
+
+        if (! $user->can('create', InventoryCategory::class) && ! $canCreateClassificationForInventoryItem) {
             throw ValidationException::withMessages([
                 $type === 'category' ? 'custom_category' : 'custom_subcategory' => "You are not authorized to create a custom {$type}.",
             ]);

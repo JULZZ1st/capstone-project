@@ -1229,19 +1229,20 @@ const updateInventorySubcategorySelect = (form, preserveSelection = true) => {
     const customSubcategory = form.querySelector('[data-inventory-custom-subcategory]');
     const customSubcategoryInput = customSubcategory?.querySelector('input');
 
+    if (customCategory && customCategoryInput) {
+        const isOtherCategory = category === '__other__';
+        customCategory.hidden = ! isOtherCategory;
+        customCategoryInput.disabled = ! isOtherCategory;
+        customCategoryInput.required = isOtherCategory;
+        if (! isOtherCategory && ! preserveSelection) customCategoryInput.value = '';
+    }
+
     if (! subcategory) {
         return;
     }
 
     const selected = preserveSelection ? (subcategory.value || subcategory.dataset.selectedSubcategory || '') : '';
     const options = category ? (inventorySubcategoriesFor(form)[category] || []) : [];
-
-    if (customCategory && customCategoryInput) {
-        const isOtherCategory = category === '__other__';
-        customCategory.hidden = ! isOtherCategory;
-        customCategoryInput.disabled = ! isOtherCategory;
-        if (! isOtherCategory && ! preserveSelection) customCategoryInput.value = '';
-    }
 
     subcategory.replaceChildren();
 
@@ -1262,13 +1263,15 @@ const updateInventorySubcategorySelect = (form, preserveSelection = true) => {
         subcategory.append(new Option(option.label, option.id, false, String(option.id) === String(selected)));
     });
 
-    subcategory.append(new Option('Other', '__other__', false, selected === '__other__'));
+    if (form.dataset.allowCustomSubcategories === 'true') {
+        subcategory.append(new Option('Other', '__other__', false, selected === '__other__'));
+    }
 
     subcategory.disabled = false;
     subcategory.dataset.selectedSubcategory = subcategory.value;
 
     if (customSubcategory && customSubcategoryInput) {
-        const isOtherSubcategory = subcategory.value === '__other__';
+        const isOtherSubcategory = form.dataset.allowCustomSubcategories === 'true' && subcategory.value === '__other__';
         customSubcategory.hidden = ! isOtherSubcategory;
         customSubcategoryInput.disabled = ! isOtherSubcategory;
         if (! isOtherSubcategory && ! preserveSelection) customSubcategoryInput.value = '';
