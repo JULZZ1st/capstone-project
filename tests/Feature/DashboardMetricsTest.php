@@ -23,6 +23,7 @@ class DashboardMetricsTest extends TestCase
         $response->assertOk()
             ->assertSee('href="'.route('donations.index', ['type' => 'cash']).'"', false)
             ->assertSee('href="'.e(route('donations.index', ['type' => 'cash', 'status' => 'pending'])).'"', false)
+            ->assertSee('href="'.route('disbursements.index').'"', false)
             ->assertSee('href="'.route('inventory.index').'"', false)
             ->assertSee('href="'.route('donors.index').'"', false);
     }
