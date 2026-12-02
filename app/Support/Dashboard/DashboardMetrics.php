@@ -171,9 +171,7 @@ class DashboardMetrics
             'bank_withdrawals_awaiting_reconciliation' => $withdrawalsToReview->count(),
             'discrepancies_requiring_review' => $discrepanciesToReview->count(),
             'unresolved_difference_amount' => (clone $discrepanciesToReview)
-                ->select('discrepancy_amount')
-                ->get()
-                ->sum(fn (BankLedgerEntry $entry): float => abs((float) $entry->discrepancy_amount)),
+                ->sum(DB::raw('ABS(discrepancy_amount)')),
         ];
     }
 
