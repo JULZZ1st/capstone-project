@@ -19,6 +19,7 @@ use App\Services\Disbursements\GenerateDvNumber;
 use App\Services\Disbursements\RecordDisbursementPayment;
 use App\Services\Disbursements\RequestDisbursement;
 use App\Support\Workspaces\WorkspaceContext;
+use App\Support\Disbursements\DemoSignedVoucherPdf;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -211,7 +212,7 @@ class JulyToOctober2026BankReconciliationDemoSeeder extends Seeder
     private function signedVoucher(CashDisbursement $request, User $staff): void
     {
         $path = 'disbursements/'.$request->id.'/signed-vouchers/demo-recon-signed-dv.pdf';
-        $pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+        $pdf = DemoSignedVoucherPdf::make('Demo Reconciliation Signed DV');
         Storage::disk('local')->put($path, $pdf);
         $request->vouchers()->create(['document_type' => 'signed_voucher', 'review_status' => 'pending_review', 'disk' => 'local', 'path' => $path, 'original_name' => 'demo-recon-signed-dv.pdf', 'mime_type' => 'application/pdf', 'size' => strlen($pdf), 'uploaded_by' => $staff->id]);
         $request->forceFill(['signed_voucher_status' => 'pending_review', 'treasurer_certified_by' => $staff->id, 'treasurer_certified_at' => now(), 'treasurer_certification_notes' => 'DEMO fixture certification.'])->save();

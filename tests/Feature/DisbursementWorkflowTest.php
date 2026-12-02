@@ -10,6 +10,7 @@ use App\Models\Donor;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Dashboard\DashboardMetrics;
+use App\Support\Disbursements\DemoSignedVoucherPdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -573,7 +574,7 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('physical_certification_confirmed');
 
         $response = $this->actingAs($requester)->post(route('disbursements.signed-voucher.upload', $disbursement), [
-            'signed_voucher' => UploadedFile::fake()->create('signed-voucher.pdf', 20, 'application/pdf'),
+            'signed_voucher' => UploadedFile::fake()->createWithContent('signed-voucher.pdf', DemoSignedVoucherPdf::make('Test Signed DV')),
             'physical_certification_confirmed' => '1',
         ]);
 
@@ -586,6 +587,7 @@ class DisbursementWorkflowTest extends TestCase
 
         $preview = $this->actingAs($requester)->get(route('disbursements.signed-voucher.preview', $disbursement));
         $preview->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', 'inline; filename="signed-voucher.pdf"; filename*=UTF-8\'\'signed-voucher.pdf');
+        $this->assertStringContainsString('/Count 1', $preview->streamedContent());
     }
 
     public function test_staff_cannot_upload_signed_voucher_after_admin_approval(): void

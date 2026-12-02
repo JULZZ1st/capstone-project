@@ -12,6 +12,7 @@ use App\Services\Disbursements\GenerateDvNumber;
 use App\Services\Disbursements\RecordDisbursementPayment;
 use App\Services\Disbursements\RequestDisbursement;
 use App\Support\Workspaces\WorkspaceContext;
+use App\Support\Disbursements\DemoSignedVoucherPdf;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -110,7 +111,7 @@ class November2026FundRequestDemoSeeder extends Seeder
     private function createSignedVoucher(CashDisbursement $request, User $staff): void
     {
         $path = 'disbursements/'.$request->id.'/signed-vouchers/demo-november-2026-signed-dv.pdf';
-        $pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+        $pdf = DemoSignedVoucherPdf::make('November 2026 Signed DV Demo');
         Storage::disk('local')->put($path, $pdf);
 
         $voucher = $request->vouchers()->first();
