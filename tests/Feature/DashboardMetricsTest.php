@@ -16,6 +16,17 @@ class DashboardMetricsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_dashboard_kpi_cards_link_to_their_record_pages(): void
+    {
+        $response = $this->actingAs(User::factory()->create())->get('/');
+
+        $response->assertOk()
+            ->assertSee('href="'.route('donations.index', ['type' => 'cash']).'"', false)
+            ->assertSee('href="'.e(route('donations.index', ['type' => 'cash', 'status' => 'pending'])).'"', false)
+            ->assertSee('href="'.route('inventory.index').'"', false)
+            ->assertSee('href="'.route('donors.index').'"', false);
+    }
+
     public function test_total_cash_ledger_sums_only_verified_cash_contributions(): void
     {
         $donor = $this->donor();
@@ -38,6 +49,15 @@ class DashboardMetricsTest extends TestCase
         ]);
         Contribution::query()->create([
             'donor_id' => $donor->id,
+            'type' => 'cash',
+            'status' => 'verified',
+            'amount' => 200,
+            'payment_method' => 'cash',
+            'received_at' => now(),
+            'voided_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id,
             'type' => 'in_kind',
             'status' => 'received',
             'received_at' => now(),
@@ -48,6 +68,7 @@ class DashboardMetricsTest extends TestCase
         $response->assertOk();
         $response->assertSee('1,000.00');
         $response->assertDontSee('1,500.00');
+        $response->assertDontSee('1,200.00');
     }
 
     public function test_pending_cash_verification_counts_only_pending_cash_contributions(): void

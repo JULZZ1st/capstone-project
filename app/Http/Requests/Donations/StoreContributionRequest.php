@@ -41,9 +41,16 @@ class StoreContributionRequest extends FormRequest
             ))],
             'payment_method_name' => ['required_if:payment_method,other', 'nullable', 'string', 'max:100'],
             'official_receipt_number' => [Rule::requiredIf(fn () => $this->input('donation_type') === 'cash'), 'nullable', 'string', 'max:100'],
-            'check_number' => ['required_if:payment_method,check', 'nullable', 'string', 'max:100'],
-            'bank_name' => ['required_if:payment_method,check', 'nullable', 'string', 'max:150'],
-            'registered_bank_account' => ['required_if:payment_method,bank_transfer', 'nullable', 'string', 'max:150'],
+            'check_number' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), Rule::requiredIf(fn () => $this->usesPaymentMethod('check')), 'nullable', 'string', 'max:100'],
+            'bank_name' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), Rule::requiredIf(fn () => $this->usesPaymentMethod('check')), 'nullable', 'string', 'max:150'],
+            'check_date' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), Rule::requiredIf(fn () => $this->usesPaymentMethod('check')), 'nullable', 'date_format:Y-m-d'],
+            'check_photo' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'registered_bank_account' => [
+                Rule::excludeIf(fn () => ! $this->usesPaymentMethod('bank_transfer')),
+                Rule::requiredIf(fn () => $this->usesPaymentMethod('bank_transfer')),
+                'nullable', 'string', Rule::in(config('bank_reconciliation.bank_accounts', [])),
+            ],
+            'bank_deposit_date' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('bank_transfer')), Rule::requiredIf(fn () => $this->usesPaymentMethod('bank_transfer')), 'nullable', 'date_format:Y-m-d'],
             'reference_number' => [
                 Rule::requiredIf(fn () => $this->requiresExternalReference()),
                 'nullable',
@@ -55,7 +62,7 @@ class StoreContributionRequest extends FormRequest
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'evidence' => ['nullable', 'array', 'max:5'],
             'evidence.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'bank_transfer_proof' => ['nullable', 'array', 'max:5'],
+            'bank_transfer_proof' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('bank_transfer')), Rule::requiredIf(fn () => $this->usesPaymentMethod('bank_transfer')), 'array', 'min:1', 'max:5'],
             'bank_transfer_proof.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'official_receipt_document' => [Rule::requiredIf(fn () => $this->input('donation_type') === 'cash'), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'deed_of_donation' => [Rule::requiredIf(fn () => $this->requiresAdditionalDocuments()), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
@@ -70,7 +77,7 @@ class StoreContributionRequest extends FormRequest
             'items' => $isInKind ? ['required', 'array', 'min:1'] : ['array'],
             'items.*.name' => ['required_if:donation_type,in_kind', 'string', 'max:255'],
             'items.*.category' => ['required_if:donation_type,in_kind', Rule::in(array_keys(array_merge(
-                config('donations.item_main_categories'),
+                config('donations.item_main_categories', []),
                 config('donations.legacy_item_main_categories', []),
             )))],
             'items.*.category_description' => ['required_if:items.*.category,others', 'nullable', 'string', 'max:255'],
@@ -91,6 +98,14 @@ class StoreContributionRequest extends FormRequest
         return [
             'official_receipt_number.required' => 'Enter the Official Receipt Number before saving this cash donation.',
             'official_receipt_document.required' => 'Upload the Official Receipt before saving this cash donation.',
+            'check_number.required' => 'Enter the check number for this check donation.',
+            'bank_name.required' => 'Enter the issuing bank for this check donation.',
+            'check_date.required' => 'Enter the date printed on the check.',
+            'registered_bank_account.required' => 'Select the barangay bank account that received this transfer.',
+            'registered_bank_account.in' => 'Select a bank account from the approved barangay account list.',
+            'bank_deposit_date.required' => 'Enter the actual date the bank received this deposit.',
+            'bank_transfer_proof.required' => 'Upload a deposit slip or transfer proof for this bank transfer.',
+            'bank_transfer_proof.min' => 'Upload a deposit slip or transfer proof for this bank transfer.',
             'certificate_of_acceptance.required' => 'Upload the Certificate of Acceptance for cash donations of PHP 5,000 or more.',
             'deed_of_donation.required' => 'Upload the Deed of Donation for cash donations of PHP 5,000 or more, or check the exception and explain why the donor declined.',
             'deed_decline_reason.required' => 'Explain why the donor declined to sign the Deed of Donation.',
@@ -142,7 +157,9 @@ class StoreContributionRequest extends FormRequest
             'official_receipt_number' => $this->nullableValue($this->scalarInput('official_receipt_number')),
             'check_number' => $this->nullableValue($this->scalarInput('check_number')),
             'bank_name' => $this->nullableValue($this->scalarInput('bank_name')),
+            'check_date' => $this->nullableValue($this->scalarInput('check_date')),
             'registered_bank_account' => $this->nullableValue($this->scalarInput('registered_bank_account')),
+            'bank_deposit_date' => $this->nullableValue($this->scalarInput('bank_deposit_date')),
             'reference_number' => $this->nullableValue($this->scalarInput('reference_number')),
             'notes' => $this->nullableValue($this->scalarInput('notes')),
             'items' => $items,
@@ -168,6 +185,12 @@ class StoreContributionRequest extends FormRequest
         return $this->input('payment_method') === 'check'
             && blank($this->input('check_number'))
             && blank($this->input('bank_name'));
+    }
+
+    private function usesPaymentMethod(string $method): bool
+    {
+        return $this->input('donation_type') === 'cash'
+            && $this->input('payment_method') === $method;
     }
 
     private function requiresAdditionalDocuments(): bool

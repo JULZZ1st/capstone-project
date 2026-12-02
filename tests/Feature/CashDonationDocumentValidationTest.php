@@ -147,9 +147,10 @@ class CashDonationDocumentValidationTest extends TestCase
         $this->assertDatabaseCount('contributions', 0);
     }
 
-    public function test_cash_always_requires_certificate_of_acceptance(): void
+    public function test_cash_at_threshold_requires_certificate_of_acceptance(): void
     {
-        $payload = $this->cashPayload(1000);
+        $payload = $this->cashPayload(5000);
+        $payload['deed_of_donation'] = UploadedFile::fake()->create('deed.pdf', 20, 'application/pdf');
         unset($payload['certificate_of_acceptance']);
 
         $response = $this->actingAs(User::factory()->create())

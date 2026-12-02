@@ -83,22 +83,63 @@ class DonationsPortalTest extends TestCase
         $this->assertTrue(Schema::hasColumn('cash_disbursements', 'supporting_reference'));
     }
 
-    public function test_donations_portal_retains_live_search_and_type_filters(): void
+    public function test_donations_portal_retains_live_search_and_type_and_status_filters(): void
     {
         $response = $this->actingAs(User::factory()->create())->get(route('donations.index'));
 
         $response->assertOk()
             ->assertSee('Search donations')
             ->assertSee('All types')
+            ->assertSee('All statuses')
             ->assertSee('data-donation-live-search', false)
             ->assertSee('data-donation-live-filter', false)
-            ->assertDontSee('All statuses')
             ->assertDontSee('Cash starts as Pending')
             ->assertDontSee('Reset filters')
             ->assertDontSee('Campaign')
             ->assertDontSee('Total Contributions')
             ->assertDontSee('Log New Contribution')
             ->assertDontSee('<<div', false);
+    }
+
+    public function test_donations_portal_can_filter_only_pending_cash_for_verification(): void
+    {
+        $user = User::factory()->create();
+        $donor = $this->donor();
+
+        Contribution::query()->create([
+            'donor_id' => $donor->id,
+            'created_by' => $user->id,
+            'type' => 'cash',
+            'status' => 'pending',
+            'amount' => 125,
+            'payment_method' => 'cash',
+            'received_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id,
+            'created_by' => $user->id,
+            'type' => 'cash',
+            'status' => 'verified',
+            'amount' => 350,
+            'payment_method' => 'cash',
+            'received_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id,
+            'created_by' => $user->id,
+            'type' => 'in_kind',
+            'status' => 'received',
+            'received_at' => now(),
+        ]);
+
+        $response = $this->actingAs($user)->get(route('donations.index', [
+            'type' => 'cash',
+            'status' => 'pending',
+        ]));
+
+        $response->assertOk()
+            ->assertSee('125.00')
+            ->assertDontSee('350.00');
     }
 
     public function test_donation_portal_filters_in_kind_contributions_by_date_donor_item_and_category(): void
@@ -280,6 +321,7 @@ class DonationsPortalTest extends TestCase
 
     public function test_staff_can_log_a_bank_transfer_contribution_for_an_active_workspace_donor(): void
     {
+        Storage::fake('local');
         $donor = $this->donor();
         $staff = User::factory()->create();
 
@@ -288,8 +330,10 @@ class DonationsPortalTest extends TestCase
             'donor_id' => $donor->id,
             'amount' => 75000,
             'payment_method' => 'bank_transfer',
-            'registered_bank_account' => 'LANDBANK · ending 1234',
+            'registered_bank_account' => config('bank_reconciliation.bank_accounts.0'),
             'reference_number' => 'TRF-26001',
+            'bank_deposit_date' => now()->toDateString(),
+            'bank_transfer_proof' => [UploadedFile::fake()->create('deposit-slip.pdf', 20, 'application/pdf')],
             ...$this->cashDocuments(75000),
         ]);
 
@@ -300,8 +344,13 @@ class DonationsPortalTest extends TestCase
             'amount' => 75000,
             'payment_method' => 'bank_transfer',
             'reference_number' => 'TRF-26001',
+            'registered_bank_account' => config('bank_reconciliation.bank_accounts.0'),
             'created_by' => $staff->id,
         ]);
+        $contribution = Contribution::query()->where('reference_number', 'TRF-26001')->firstOrFail();
+        $this->assertSame(now()->toDateString(), $contribution->bank_deposit_date->toDateString());
+        $proof = ContributionEvidence::query()->where('contribution_id', $contribution->id)->where('document_type', 'bank_transfer_proof')->firstOrFail();
+        Storage::disk('local')->assertExists($proof->path);
     }
 
     public function test_cash_donations_below_five_thousand_do_not_require_additional_documents(): void
@@ -330,6 +379,7 @@ class DonationsPortalTest extends TestCase
 
     public function test_staff_can_log_a_check_contribution_with_check_details_and_official_receipt(): void
     {
+        Storage::fake('local');
         $donor = $this->donor();
         $staff = User::factory()->create();
 
@@ -341,6 +391,11 @@ class DonationsPortalTest extends TestCase
             ...$this->cashDocuments(12500),
             'check_number' => 'CHK-1001',
             'bank_name' => 'LANDBANK',
+            'check_date' => now()->toDateString(),
+            'check_photo' => UploadedFile::fake()->createWithContent(
+                'check.png',
+                base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII='),
+            ),
             'official_receipt_number' => 'OR-2026-1001',
         ]);
 
@@ -352,6 +407,60 @@ class DonationsPortalTest extends TestCase
             'official_receipt_number' => 'OR-2026-1001',
             'reference_number' => null,
         ]);
+        $contribution = Contribution::query()->where('check_number', 'CHK-1001')->firstOrFail();
+        $this->assertSame(now()->toDateString(), $contribution->check_date->toDateString());
+        $checkPhoto = ContributionEvidence::query()->where('contribution_id', $contribution->id)->where('document_type', 'check_photo')->firstOrFail();
+        Storage::disk('local')->assertExists($checkPhoto->path);
+    }
+
+    public function test_bank_transfer_requires_account_reference_deposit_date_and_proof(): void
+    {
+        $donor = $this->donor();
+        $response = $this->actingAs(User::factory()->create())->post(route('donations.store'), [
+            'donation_type' => 'cash',
+            'donor_id' => $donor->id,
+            'amount' => 900,
+            'payment_method' => 'bank_transfer',
+            ...$this->cashDocuments(900),
+        ]);
+
+        $response->assertSessionHasErrors([
+            'registered_bank_account', 'reference_number', 'bank_deposit_date', 'bank_transfer_proof',
+        ]);
+        $this->assertDatabaseMissing('contributions', ['donor_id' => $donor->id, 'amount' => 900]);
+    }
+
+    public function test_check_requires_a_date_and_rejects_non_image_check_photos(): void
+    {
+        $donor = $this->donor();
+        $staff = User::factory()->create();
+        $response = $this->actingAs($staff)->post(route('donations.store'), [
+            'donation_type' => 'cash',
+            'donor_id' => $donor->id,
+            'amount' => 900,
+            'payment_method' => 'check',
+            'check_number' => 'CHK-MISSING-DATE',
+            'bank_name' => 'BDO',
+            ...$this->cashDocuments(900),
+        ]);
+
+        $response->assertSessionHasErrors('check_date');
+        $this->assertDatabaseMissing('contributions', ['check_number' => 'CHK-MISSING-DATE']);
+
+        $response = $this->actingAs($staff)->post(route('donations.store'), [
+            'donation_type' => 'cash',
+            'donor_id' => $donor->id,
+            'amount' => 900,
+            'payment_method' => 'check',
+            'check_number' => 'CHK-BAD-PHOTO',
+            'bank_name' => 'BDO',
+            'check_date' => now()->toDateString(),
+            'check_photo' => UploadedFile::fake()->create('not-an-image.pdf', 20, 'application/pdf'),
+            ...$this->cashDocuments(900),
+        ]);
+
+        $response->assertSessionHasErrors('check_photo');
+        $this->assertDatabaseMissing('contributions', ['check_number' => 'CHK-BAD-PHOTO']);
     }
 
     public function test_inactive_donor_is_rejected_before_contribution_is_saved(): void

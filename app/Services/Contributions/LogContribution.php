@@ -49,6 +49,12 @@ class LogContribution
                     'bank_name' => $type === 'cash' && ($data['payment_method'] ?? null) === 'check'
                         ? ($data['bank_name'] ?? null)
                         : null,
+                    'check_date' => $type === 'cash' && ($data['payment_method'] ?? null) === 'check'
+                        ? ($data['check_date'] ?? null)
+                        : null,
+                    'bank_deposit_date' => $type === 'cash' && ($data['payment_method'] ?? null) === 'bank_transfer'
+                        ? ($data['bank_deposit_date'] ?? null)
+                        : null,
                     'registered_bank_account' => $type === 'cash' && ($data['payment_method'] ?? null) === 'bank_transfer'
                         ? ($data['registered_bank_account'] ?? null)
                         : null,
@@ -120,6 +126,10 @@ class LogContribution
 
                 foreach ($data['bank_transfer_proof'] ?? [] as $file) {
                     $this->storeDocument($contribution, $file, 'bank_transfer_proof', $user, $storedPaths);
+                }
+
+                if ($type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ! empty($data['check_photo'])) {
+                    $this->storeDocument($contribution, $data['check_photo'], 'check_photo', $user, $storedPaths);
                 }
 
                 foreach ([

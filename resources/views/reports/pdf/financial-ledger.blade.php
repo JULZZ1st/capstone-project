@@ -16,7 +16,7 @@
 </head>
 <body>
     <h1>Barangay Financial Audit Summary</h1>
-    <p class="subtitle">Month Cycle: {{ $report['period']->format('F Y') }}</p>
+    <p class="subtitle">Period: {{ $report['period_label'] ?? $report['period']->format('F Y') }}</p>
 
     <table class="summary-table">
         <tr>
@@ -28,12 +28,12 @@
             <td class="text-right">PHP {{ number_format($report['summary']['pending_clearing_total'], 2) }}</td>
         </tr>
         <tr>
-            <td><strong>Total Recorded Receipts</strong></td>
-            <td class="text-right">PHP {{ number_format($report['summary']['recorded_total'], 2) }}</td>
+            <td><strong>Total Verified Receipts</strong></td>
+            <td class="text-right">PHP {{ number_format($report['summary']['verified_total'], 2) }}</td>
         </tr>
         <tr>
-            <td><strong>Total Disbursed (Approved Only)</strong></td>
-            <td class="text-right">PHP {{ number_format($report['summary']['disbursement_total'], 2) }}</td>
+            <td><strong>Approved Unpaid Commitments</strong></td>
+            <td class="text-right">PHP {{ number_format($report['summary']['unpaid_commitment_total'], 2) }}</td>
         </tr>
         <tr>
             <td><strong>Net Total</strong></td>

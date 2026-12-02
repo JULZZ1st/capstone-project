@@ -30,7 +30,7 @@ class FinancialLedgerReportBuilder
             ->get();
 
         $disbursements = CashDisbursement::query()
-            ->with('requester:id,name')
+            ->with(['requester:id,name', 'payment:id,cash_disbursement_id,amount'])
             ->whereBetween('created_at', [$periodStart, $periodEnd])
             ->orderByDesc('created_at')
             ->get();
@@ -47,7 +47,7 @@ class FinancialLedgerReportBuilder
 
         return [
             'period' => $periodStart,
-            'summary' => array_merge($this->summarize($contributions, $disbursements), [
+            'summary' => array_merge($this->summarize($contributions, $disbursements, $actualPaymentTotal), [
                 'actual_payment_total' => $actualPaymentTotal,
                 'bank_cleared_total' => (float) $bankEntries->where('status', 'reconciled')->sum('amount'),
                 'bank_unmatched_total' => (float) $bankEntries->whereIn('status', ['unmatched', 'unreconciled'])->sum('amount'),
@@ -58,22 +58,36 @@ class FinancialLedgerReportBuilder
         ];
     }
 
-    private function summarize(Collection $contributions, Collection $disbursements): array
+    private function summarize(Collection $contributions, Collection $disbursements, float $actualPaymentTotal): array
     {
         $activeContributions = $contributions->reject(fn (Contribution $contribution) => $contribution->isVoided());
-        $reconciled = $activeContributions->filter(fn (Contribution $contribution) => $this->isReconciled($contribution));
+        // Only verified, active donations are eligible financial inflows. Pending,
+        // rejected, cancelled, and voided records may remain visible in the detail
+        // ledger for audit history, but must not increase available funds.
+        $verifiedContributions = $activeContributions->filter(fn (Contribution $contribution) => $contribution->status === 'verified');
+        $reconciled = $verifiedContributions->filter(fn (Contribution $contribution) => $this->isReconciled($contribution));
         $pending = $activeContributions->filter(
-            fn (Contribution $contribution) => ! $this->isReconciled($contribution) && $this->isElectronic($contribution)
+            fn (Contribution $contribution) => $contribution->status === 'verified'
+                && ! $this->isReconciled($contribution)
+                && $this->isElectronic($contribution)
         );
         $approvedDisbursements = $disbursements->filter(fn (CashDisbursement $disbursement) => $disbursement->status === 'approved' && ! $disbursement->isVoided());
         $disbursementTotal = (float) $approvedDisbursements->sum('amount');
+        $paidOnApproved = (float) $approvedDisbursements->sum(fn (CashDisbursement $disbursement) => $disbursement->paymentAmount());
+        $unpaidCommitments = max(0, $disbursementTotal - $paidOnApproved);
+        $verifiedTotal = (float) $verifiedContributions->sum('amount');
 
         return [
             'reconciled_total' => (float) $reconciled->sum('amount'),
             'pending_clearing_total' => (float) $pending->sum('amount'),
-            'recorded_total' => (float) $activeContributions->sum('amount'),
+            'verified_total' => $verifiedTotal,
+            'recorded_total' => $verifiedTotal,
             'disbursement_total' => $disbursementTotal,
-            'net_total' => (float) $activeContributions->sum('amount') - $disbursementTotal,
+            'approved_commitment_total' => $disbursementTotal,
+            'unpaid_commitment_total' => $unpaidCommitments,
+            // Do not subtract approved requests here: approval is a commitment;
+            // actual payment is the cash-out event.
+            'net_total' => $verifiedTotal - $actualPaymentTotal,
         ];
     }
 
@@ -81,7 +95,9 @@ class FinancialLedgerReportBuilder
     {
         $methodLabels = array_merge(config('donations.payment_methods'), config('donations.legacy_payment_methods'));
 
-        $totals = $contributions->reject(fn (Contribution $contribution) => $contribution->isVoided())
+        $totals = $contributions
+            ->reject(fn (Contribution $contribution) => $contribution->isVoided())
+            ->filter(fn (Contribution $contribution) => $contribution->status === 'verified')
             ->groupBy('payment_method')
             ->map(fn (Collection $group) => (float) $group->sum('amount'))
             ->sortDesc();

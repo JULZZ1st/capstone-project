@@ -11,10 +11,23 @@ class InKindAuditReportBuilder
     /**
      * @return array{period: Carbon, summary: array{movement_count: int, item_count: int, stock_in_quantity: float, stock_out_quantity: float, adjustment_quantity: float}, movements: Collection}
      */
-    public function build(int $year, int $month): array
+    public function build(int $year, int $month, string $periodType = 'monthly', ?string $date = null): array
     {
-        $start = Carbon::create($year, $month, 1)->startOfMonth();
-        $end = $start->copy()->endOfMonth();
+        $start = match ($periodType) {
+            'daily' => Carbon::parse($date ?? now()->toDateString())->startOfDay(),
+            'yearly' => Carbon::create($year, 1, 1)->startOfYear(),
+            default => Carbon::create($year, $month, 1)->startOfMonth(),
+        };
+        $end = match ($periodType) {
+            'daily' => $start->copy()->endOfDay(),
+            'yearly' => $start->copy()->endOfYear(),
+            default => $start->copy()->endOfMonth(),
+        };
+        $periodLabel = match ($periodType) {
+            'daily' => $start->format('F j, Y'),
+            'yearly' => $start->format('Y'),
+            default => $start->format('F Y'),
+        };
 
         $movements = InventoryStockMovement::query()
             ->with([
@@ -29,6 +42,8 @@ class InKindAuditReportBuilder
 
         return [
             'period' => $start,
+            'period_end' => $end,
+            'period_label' => $periodLabel,
             'summary' => [
                 'movement_count' => $movements->count(),
                 'item_count' => $movements->pluck('inventory_item_id')->unique()->count(),

@@ -6,8 +6,8 @@
         <section class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
             <h3 class="text-sm font-semibold text-slate-900">Upload Missing Deed of Donation</h3>
             <p class="mt-1 text-sm text-slate-600">Attach the signed deed, then verify the donation after reviewing its documents.</p>
-            @if ($contribution->document_request_reason)
-                <p class="mt-2 text-sm text-amber-900">{{ $contribution->document_request_reason }}</p>
+            @if ($contribution->document_request_reason || $contribution->deed_decline_reason)
+                <p class="mt-2 text-sm text-amber-900">{{ $contribution->document_request_reason ?: $contribution->deed_decline_reason }}</p>
             @endif
             <form method="POST" action="{{ route('donations.deed.upload', $contribution) }}" enctype="multipart/form-data" class="mt-3 space-y-3">
                 @csrf

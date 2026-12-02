@@ -11,6 +11,7 @@
 
     <div class="space-y-6" data-inventory-live>
         <form method="GET" action="{{ route('inventory.index') }}" id="inventory-filter-form" class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <input type="hidden" name="sort" value="{{ $filters['sort'] ?? 'updated_desc' }}">
             <div class="min-w-0 lg:max-w-sm lg:flex-1">
                 <div class="relative">
                     <x-icon name="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -21,7 +22,7 @@
                         placeholder="Search by item name, category, batch, location, or notes"
                         autocomplete="off"
                         aria-label="Search inventory"
-                        class="ui-control block h-10 w-full py-2 pl-9 pr-3"
+                        class="ui-control block h-10 w-full border-2 border-slate-300 bg-white py-2 pl-9 pr-3 shadow-sm transition placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
                         data-inventory-autosearch
                     >
                 </div>

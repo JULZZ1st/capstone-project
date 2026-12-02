@@ -14,8 +14,24 @@ class InventoryReportBuilder
      */
     public function build(array $filters = []): array
     {
-        $periodStart = Carbon::create((int) ($filters['year'] ?? now()->year), (int) ($filters['month'] ?? now()->month), 1)->startOfMonth();
-        $periodEnd = $periodStart->copy()->endOfMonth();
+        $periodType = $filters['period_type'] ?? 'monthly';
+        $year = (int) ($filters['year'] ?? now()->year);
+        $month = (int) ($filters['month'] ?? now()->month);
+        $periodStart = match ($periodType) {
+            'daily' => Carbon::parse($filters['date'] ?? now()->toDateString())->startOfDay(),
+            'yearly' => Carbon::create($year, 1, 1)->startOfYear(),
+            default => Carbon::create($year, $month, 1)->startOfMonth(),
+        };
+        $periodEnd = match ($periodType) {
+            'daily' => $periodStart->copy()->endOfDay(),
+            'yearly' => $periodStart->copy()->endOfYear(),
+            default => $periodStart->copy()->endOfMonth(),
+        };
+        $periodLabel = match ($periodType) {
+            'daily' => $periodStart->format('F j, Y'),
+            'yearly' => $periodStart->format('Y'),
+            default => $periodStart->format('F Y'),
+        };
 
         $items = InventoryItem::query()
             ->with('subcategory:id,key,label')
@@ -61,6 +77,8 @@ class InventoryReportBuilder
                 'expired' => (int) InventoryItem::query()->expired()->count(),
             ],
             'period' => $periodStart,
+            'period_end' => $periodEnd,
+            'period_label' => $periodLabel,
             'filters' => $filters,
         ];
     }

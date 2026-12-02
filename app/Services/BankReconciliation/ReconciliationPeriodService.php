@@ -58,6 +58,9 @@ class ReconciliationPeriodService
         if ($end->lt($start)) {
             throw ValidationException::withMessages(['period_end' => 'The period end must be on or after the period start.']);
         }
+        if (! $start->isStartOfMonth() || ! $end->isLastOfMonth() || ! $start->isSameMonth($end)) {
+            throw ValidationException::withMessages(['period_start' => 'A reconciliation period must cover the complete calendar month, from the 1st through the last day.']);
+        }
 
         return DB::transaction(function () use ($data, $bankAccount, $start, $end) {
             if (BankReconciliation::query()

@@ -21,18 +21,30 @@ class DonorGivingSummaryReportBuilder
         $workspaceId = app(WorkspaceContext::class)->requireId();
         $year = $filters['year'] ?? null;
         $month = $filters['month'] ?? null;
+        $periodType = $filters['period_type'] ?? 'monthly';
+        $date = $filters['date'] ?? now()->toDateString();
         $search = $filters['search'] ?? null;
         $sort = $filters['sort'] ?? null;
+        $periodLabel = match ($periodType) {
+            'daily' => Carbon::parse($date)->format('F j, Y'),
+            'yearly' => $year ? (string) $year : 'All time',
+            default => $year && $month
+                ? Carbon::create((int) $year, (int) $month, 1)->format('F Y')
+                : ($year ? (string) $year : 'All time'),
+        };
 
-        $scopeToPeriod = function ($query) use ($year, $month) {
+        $scopeToPeriod = function ($query) use ($year, $month, $periodType, $date) {
             $query->where('status', '!=', 'cancelled')->whereNull('voided_at');
 
-            if ($year) {
+            if ($periodType === 'daily') {
+                $query->whereDate('received_at', $date);
+            } elseif ($year && $periodType === 'yearly') {
                 $query->whereYear('received_at', $year);
-            }
-
-            if ($month) {
-                $query->whereMonth('received_at', $month);
+            } elseif ($year) {
+                $query->whereYear('received_at', $year);
+                if ($month) {
+                    $query->whereMonth('received_at', $month);
+                }
             }
 
             return $query;
@@ -54,8 +66,10 @@ class DonorGivingSummaryReportBuilder
             ->whereIn('contributions.donor_id', $donors->pluck('id'))
             ->where('contributions.status', '!=', 'cancelled')
             ->whereNull('contributions.voided_at')
-            ->when($year, fn ($q) => $q->whereYear('contributions.received_at', $year))
-            ->when($month, fn ($q) => $q->whereMonth('contributions.received_at', $month))
+            ->when($periodType === 'daily', fn ($q) => $q->whereDate('contributions.received_at', $date))
+            ->when($periodType === 'yearly' && $year, fn ($q) => $q->whereYear('contributions.received_at', $year))
+            ->when($periodType === 'monthly' && $year, fn ($q) => $q->whereYear('contributions.received_at', $year))
+            ->when($periodType === 'monthly' && $month, fn ($q) => $q->whereMonth('contributions.received_at', $month))
             ->groupBy('contributions.donor_id')
             ->select('contributions.donor_id', DB::raw('COALESCE(SUM(contribution_items.estimated_value), 0) as total'))
             ->pluck('total', 'donor_id');
@@ -89,9 +103,12 @@ class DonorGivingSummaryReportBuilder
         return [
             'rows' => $rows,
             'total_donors' => $rows->count(),
+            'period_label' => $periodLabel,
             'filters' => [
                 'year' => $year,
                 'month' => $month,
+                'period_type' => $periodType,
+                'date' => $date,
                 'search' => $search,
                 'sort' => $sort,
             ],

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Reports;
 use App\Http\Requests\Concerns\ReadsScalarInput;
 use App\Support\Authorization\ReportAccess;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use App\Support\Workspaces\WorkspaceValidationRules;
 
@@ -35,6 +36,8 @@ class ReportIndexRequest extends FormRequest
             'tab' => ['nullable', Rule::in(['financial', 'inventory', 'audit', 'financial-ledgers', 'in-kind-audits', 'philanthropy-roster', 'reconciliation'])],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
+            'period_type' => ['nullable', Rule::in(['daily', 'monthly', 'yearly'])],
+            'date' => ['nullable', 'date'],
             'search' => ['nullable', 'string', 'max:255'],
             'sort' => ['nullable', Rule::in(['highest', 'lowest', 'most_contributions', 'latest'])],
             'from' => ['nullable', 'date'],
@@ -56,6 +59,34 @@ class ReportIndexRequest extends FormRequest
     public function month(): int
     {
         return (int) ($this->validated('month') ?? now()->month);
+    }
+
+    public function periodType(): string
+    {
+        return $this->validated('period_type') ?? 'monthly';
+    }
+
+    public function reportDate(): string
+    {
+        return (string) ($this->validated('date') ?? now()->toDateString());
+    }
+
+    public function periodLabel(): string
+    {
+        return match ($this->periodType()) {
+            'daily' => Carbon::parse($this->reportDate())->format('F j, Y'),
+            'yearly' => (string) $this->year(),
+            default => Carbon::create($this->year(), $this->month(), 1)->format('F Y'),
+        };
+    }
+
+    public function periodSuffix(): string
+    {
+        return match ($this->periodType()) {
+            'daily' => Carbon::parse($this->reportDate())->format('Y-m-d'),
+            'yearly' => (string) $this->year(),
+            default => sprintf('%04d-%02d', $this->year(), $this->month()),
+        };
     }
 
     public function search(): ?string

@@ -74,6 +74,7 @@ desktop.ini
 
 # Presentation and image artifacts
 *.png
+!public/images/barangay-donation-logo.png
 *.ppt
 *.pptx
 ~$*.ppt*

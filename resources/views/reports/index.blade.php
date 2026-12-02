@@ -17,8 +17,10 @@
         ];
         $tabs = array_intersect_key($tabs, array_flip(($allowedTabs ?? collect())->all()));
         $monthTabs = ['financial', 'inventory', 'financial-ledgers', 'in-kind-audits', 'philanthropy-roster'];
+        $periodType = request('period_type', 'monthly');
+        $date = request('date', now()->toDateString());
         $periodId = request('period_id', $reconciliationPeriods->first()?->id);
-        $exportParams = ['year' => $year, 'month' => $month];
+        $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date];
         if ($tab === 'audit') $exportParams = ['from' => $from, 'to' => $to];
         if ($tab === 'reconciliation') $exportParams = ['period_id' => $periodId];
         if ($tab === 'philanthropy-roster') $exportParams += ['search' => $search, 'sort' => $sort];
@@ -33,8 +35,8 @@
         ];
     @endphp
     <div class="report-page flex h-full min-h-0 flex-col gap-4">
-        <div class="report-toolbar sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-2">
-            <form method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-report-filter-form>
+        <div class="report-toolbar sticky top-0 z-10 flex shrink-0 flex-wrap items-end gap-2">
+            <form method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2" data-report-filter-form>
                 <div class="min-w-48 flex-1 sm:max-w-64">
                     <label for="report-type" class="sr-only">Report Type</label>
                     <select id="report-type" name="tab" class="report-filter-select w-full" data-report-autosubmit>
@@ -42,13 +44,20 @@
                     </select>
                 </div>
                 @if (in_array($tab, $monthTabs, true))
-                    <div><label for="report-month" class="sr-only">Month</label><select id="report-month" name="month" class="report-filter-select" data-report-autosubmit>@foreach(range(1, 12) as $monthOption)<option value="{{ $monthOption }}" @selected($month === $monthOption)>{{ date('F', mktime(0, 0, 0, $monthOption, 1)) }}</option>@endforeach</select></div>
-                    <div><label for="report-year" class="sr-only">Year</label><select id="report-year" name="year" class="report-filter-select" data-report-autosubmit>@foreach(range(now()->year - 3, now()->year) as $yearOption)<option value="{{ $yearOption }}" @selected($year === $yearOption)>{{ $yearOption }}</option>@endforeach</select></div>
+                    <div><label for="report-period-type" class="sr-only">Report period</label><select id="report-period-type" name="period_type" class="report-filter-select" data-report-autosubmit><option value="monthly" @selected($periodType === 'monthly')>Monthly</option><option value="daily" @selected($periodType === 'daily')>Daily</option><option value="yearly" @selected($periodType === 'yearly')>Yearly</option></select></div>
+                    @if ($periodType === 'daily')
+                        <div><label for="report-date" class="sr-only">Report date</label><input id="report-date" name="date" type="date" value="{{ $date }}" class="report-filter-input" data-report-autosubmit></div>
+                    @else
+                        @if ($periodType === 'monthly')
+                            <div><label for="report-month" class="sr-only">Month</label><select id="report-month" name="month" class="report-filter-select" data-report-autosubmit>@foreach(range(1, 12) as $monthOption)<option value="{{ $monthOption }}" @selected($month === $monthOption)>{{ date('F', mktime(0, 0, 0, $monthOption, 1)) }}</option>@endforeach</select></div>
+                        @endif
+                        <div><label for="report-year" class="sr-only">Year</label><select id="report-year" name="year" class="report-filter-select" data-report-autosubmit>@foreach(range(now()->year - 10, now()->year) as $yearOption)<option value="{{ $yearOption }}" @selected($year === $yearOption)>{{ $yearOption }}</option>@endforeach</select></div>
+                    @endif
                 @elseif ($tab === 'audit')
                     <div><label for="audit-from" class="block text-xs font-semibold text-slate-600">From</label><input id="audit-from" name="from" type="date" value="{{ $from }}" class="report-filter-input mt-1" data-report-autosubmit></div>
                     <div><label for="audit-to" class="block text-xs font-semibold text-slate-600">To</label><input id="audit-to" name="to" type="date" value="{{ $to }}" class="report-filter-input mt-1" data-report-autosubmit></div>
                 @elseif ($tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty())
-                    <div class="min-w-64 flex-1"><label for="reconciliation-period" class="block text-xs font-semibold text-slate-600">Period</label><select id="reconciliation-period" name="period_id" class="report-filter-select mt-1 w-full" data-report-autosubmit>@foreach($reconciliationPeriods as $periodOption)<option value="{{ $periodOption->id }}" @selected((int)$periodId === $periodOption->id)>{{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }}</option>@endforeach</select></div>
+                    <div class="w-full shrink-0 sm:w-48"><label for="reconciliation-period" class="block text-xs font-semibold text-slate-600">Period</label><select id="reconciliation-period" name="period_id" class="report-filter-select mt-1 w-full" data-report-autosubmit>@foreach($reconciliationPeriods as $periodOption)<option value="{{ $periodOption->id }}" @selected((int)$periodId === $periodOption->id)>{{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }}</option>@endforeach</select></div>
                 @endif
                 @if ($tab === 'philanthropy-roster')
                     <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search Donor</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Name, email, or phone" data-report-search></div>
@@ -59,8 +68,8 @@
                 <details class="relative shrink-0">
                     <summary class="ui-button ui-button--primary min-h-10 cursor-pointer list-none px-4">Export</summary>
                     <div class="absolute right-0 z-30 mt-2 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                        <a href="{{ route($exportRoutes[$tab][0], $exportParams) }}" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
-                        <a href="{{ route($exportRoutes[$tab][1], $exportParams) }}" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
+                        <a href="{{ route($exportRoutes[$tab][0], $exportParams) }}" onclick="return confirm('Do you want to download this PDF report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
+                        <a href="{{ route($exportRoutes[$tab][1], $exportParams) }}" onclick="return confirm('Do you want to download this CSV report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
                     </div>
                 </details>
             @endif
@@ -70,12 +79,12 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Financial Report</p>
-                        <h2 class="text-lg font-bold text-slate-950">{{ $report['period']->format('F Y') }}</h2>
+                        <h2 class="text-lg font-bold text-slate-950">{{ $report['period_label'] }}</h2>
                     </div>
                     <span class="text-xs text-slate-500">Incoming, outgoing, and reconciliation activity</span>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                    @foreach ([['Incoming Funds Recorded', $report['summary']['recorded_total']], ['Approved Outgoing Funds', $report['summary']['disbursement_total']], ['Actual Payments Released', $report['summary']['actual_payment_total']], ['Reconciled Incoming Funds', $report['summary']['reconciled_total']], ['Pending Reconciliation', $report['summary']['pending_clearing_total']], ['Net After Approved Funds', $report['summary']['net_total']]] as [$label, $value])
+                    @foreach ([['Verified Funds Recorded', $report['summary']['verified_total']], ['Approved Unpaid Commitments', $report['summary']['unpaid_commitment_total']], ['Actual Payments Released', $report['summary']['actual_payment_total']], ['Reconciled Incoming Funds', $report['summary']['reconciled_total']], ['Pending Reconciliation', $report['summary']['pending_clearing_total']], ['Net After Actual Payments', $report['summary']['net_total']]] as [$label, $value])
                         <div class="rounded-lg border border-slate-100 bg-slate-50 p-3">
                             <p class="text-xs font-semibold text-slate-500">{{ $label }}</p>
                             <p class="mt-2 text-lg font-bold text-slate-950">₱{{ number_format($value, 2) }}</p>
@@ -103,17 +112,36 @@
                 </div>
             </section>
         @elseif ($tab === 'inventory')
-            <section class="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                <div>
-                    <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Inventory Report</p>
-                    <h2 class="text-lg font-bold text-slate-950">{{ $inventoryReport['period']->format('F Y') }}</h2>
+            <section class="space-y-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50 via-white to-white px-5 py-4">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700" aria-hidden="true">
+                            <x-icon name="archive" class="h-5 w-5" />
+                        </span>
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Inventory Report</p>
+                            <h2 class="mt-0.5 text-lg font-bold text-slate-950">{{ $inventoryReport['period_label'] }}</h2>
+                            <p class="mt-0.5 text-sm text-slate-500">Stock levels, movements, and item condition</p>
+                        </div>
+                    </div>
+                    <span class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
+                        {{ $inventoryReport['items']->count() }} {{ \Illuminate\Support\Str::plural('item', $inventoryReport['items']->count()) }}
+                    </span>
                 </div>
-                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="grid gap-3 px-5 sm:grid-cols-2 lg:grid-cols-4">
                     @foreach ([['In-kind Received', $inventoryReport['movement_totals']['in_kind_received']], ['Stock-in', $inventoryReport['movement_totals']['stock_in']], ['Stock-out', $inventoryReport['movement_totals']['stock_out']], ['Current Stock', $inventoryReport['movement_totals']['current_stock']], ['Low Items', $inventoryReport['movement_totals']['low_stock']], ['Critical Items', $inventoryReport['movement_totals']['critical_stock']], ['Expired Items', $inventoryReport['movement_totals']['expired']]] as [$label, $value])
-                        <div class="rounded-lg border border-slate-100 bg-slate-50 p-3"><p class="text-xs font-semibold text-slate-500">{{ $label }}</p><p class="mt-2 text-lg font-bold text-slate-950">{{ is_float($value) ? number_format($value, 2) : number_format($value) }}</p></div>
+                        <div @class([
+                            'rounded-lg border p-3',
+                            'border-amber-200 bg-amber-50/70' => $label === 'Low Items',
+                            'border-rose-200 bg-rose-50/70' => in_array($label, ['Critical Items', 'Expired Items'], true),
+                            'border-slate-100 bg-slate-50' => !in_array($label, ['Low Items', 'Critical Items', 'Expired Items'], true),
+                        ])>
+                            <p class="text-xs font-semibold text-slate-500">{{ $label }}</p>
+                            <p class="mt-2 text-xl font-bold text-slate-950">{{ is_float($value) ? number_format($value, 2) : number_format($value) }}</p>
+                        </div>
                     @endforeach
                 </div>
-                <div class="min-w-0">
+                <div class="min-w-0 px-5 pb-5">
                     <x-data-table caption="Inventory report records" min-width="47rem" class="report-table" style="--report-table-offset: 27rem">
 <x-slot:head><x-data-table.heading>Item</x-data-table.heading>
 <x-data-table.heading>Category</x-data-table.heading>
@@ -124,7 +152,14 @@
 </x-slot:head>
 
                             @forelse ($inventoryReport['items'] as $item)
-                                <tr class="border-t border-slate-100"><td class="p-3">{{ $item->name }}</td><td class="p-3">{{ config('inventory.categories.'.$item->category, $item->category) }}</td><td class="data-table__number">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->unit }}</td><td class="data-table__number">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</td><td class="p-3">{{ ucwords(str_replace('_', ' ', $item->stockStatus())) }}</td><td class="p-3">{{ $item->expires_at?->format('M d, Y') ?? '—' }}</td></tr>
+                                <tr class="border-t border-slate-100 hover:bg-slate-50/70">
+                                    <td class="p-3 font-medium text-slate-900">{{ $item->name }}</td>
+                                    <td class="p-3 text-slate-600">{{ config('inventory.categories.'.$item->category, $item->category) }}</td>
+                                    <td class="data-table__number font-semibold text-slate-900">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->unit }}</td>
+                                    <td class="data-table__number">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</td>
+                                    <td class="p-3"><x-inventory.status-badge :status="$item->stockStatus()" /></td>
+                                    <td class="p-3 text-slate-600">{{ $item->expires_at?->format('M d, Y') ?? '—' }}</td>
+                                </tr>
                             @empty
                                 <x-data-table.empty :columns="6" title="No inventory items found." />
                             @endforelse
@@ -154,37 +189,57 @@
                 </div>
             </section>
         @elseif ($tab === 'reconciliation')
-            <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                @if ($reconciliationPeriods->isNotEmpty())
-                    <form method="GET" action="{{ route('reports.index') }}" class="hidden">
-                        <input type="hidden" name="tab" value="reconciliation">
+            @if ($reconciliationReport)
+                @php($reconciliationPeriod = $reconciliationReport['period'])
+                <section class="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                            <label for="reconciliation-period" class="block text-xs font-semibold uppercase text-slate-500">Period</label>
-                            <select id="reconciliation-period" name="period_id" class="report-filter-select mt-1">
-                                @foreach ($reconciliationPeriods as $periodOption)
-                                    <option value="{{ $periodOption->id }}" @selected((int) request('period_id', $reconciliationPeriods->first()->id) === $periodOption->id)>
-                                        {{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }} ({{ str_replace('_', ' ', $periodOption->status) }})
-                                    </option>
-                                @endforeach
-                            </select>
+                            <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Bank Reconciliation</p>
+                            <h2 class="mt-1 text-lg font-bold text-slate-950">{{ $reconciliationPeriod->period_start?->format('F j, Y') }} – {{ $reconciliationPeriod->period_end?->format('F j, Y') }}</h2>
+                            <p class="mt-1 text-sm text-slate-500">{{ $reconciliationPeriod->bank_account ?: 'Bank account not specified' }}</p>
                         </div>
-                        <x-button class="w-auto">Apply</x-button>
-                    </form>
-                    <p class="text-sm text-slate-600">Select a period above to download the complete reconciliation report, including balances, movements, outstanding items, and differences.</p>
+                        <span @class(['rounded-full px-3 py-1.5 text-xs font-semibold capitalize', 'bg-emerald-50 text-emerald-700' => $reconciliationPeriod->isApproved(), 'bg-amber-50 text-amber-700' => !$reconciliationPeriod->isApproved()])>
+                            {{ str_replace('_', ' ', $reconciliationPeriod->status) }}
+                        </span>
+                    </div>
+                    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        @foreach ([
+                            ['Beginning balance', $reconciliationPeriod->opening_balance],
+                            ['Deposits', $reconciliationPeriod->calculated_bank_cash_in],
+                            ['Withdrawals', $reconciliationPeriod->calculated_bank_cash_out],
+                            ['Bank ending balance', $reconciliationPeriod->bank_ending_balance],
+                            ['Ledger ending balance', $reconciliationPeriod->financial_ledger_ending_balance],
+                            ['Difference', $reconciliationPeriod->reconciliation_difference],
+                            ['Transactions', $reconciliationReport['entries']->count()],
+                            ['Unresolved items', $reconciliationReport['outstanding']->count()],
+                        ] as [$label, $value])
+                            <div class="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                                <p class="text-xs font-semibold text-slate-500">{{ $label }}</p>
+                                <p class="mt-2 text-lg font-bold text-slate-950">{{ is_numeric($value) && !in_array($label, ['Transactions', 'Unresolved items'], true) ? '₱'.number_format((float) $value, 2) : number_format((int) $value) }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 text-sm text-slate-500">
+                        <span>Prepared {{ $reconciliationPeriod->preparer?->name ? 'by '.$reconciliationPeriod->preparer->name : '—' }}{{ $reconciliationPeriod->approver?->name ? ' · Approved by '.$reconciliationPeriod->approver->name : '' }}</span>
+                        <span>Choose PDF or CSV from Export to download the full report.</span>
+                    </div>
+                </section>
                 @else
-                    <p class="text-sm text-slate-600">No reconciliation periods are available.</p>
-                @endif
-            </section>
+                <section class="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm">
+                    <h2 class="text-base font-semibold text-slate-900">No reconciliation periods yet</h2>
+                    <p class="mt-1 text-sm text-slate-600">Create a bank reconciliation period to view its summary and export the report.</p>
+                </section>
+            @endif
         @elseif ($tab === 'financial-ledgers')
             <section class="rounded-lg border border-slate-200 bg-white shadow-sm">
                 <div class="flex flex-col gap-1 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div><p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Report Status: Final Auditable Ledger</p><h2 class="text-sm font-bold uppercase text-slate-950">Barangay Financial Audit Summary</h2></div>
-                    <p class="text-xs text-slate-400">Month Cycle: {{ $report['period']->format('F Y') }}</p>
+                    <p class="text-xs text-slate-400">{{ ucfirst($periodType) }} Cycle: {{ $report['period_label'] }}</p>
                 </div>
                 <div class="grid gap-4 border-b border-slate-100 p-5 sm:grid-cols-3">
                     <x-dashboard.summary-card tone="positive" label="Total Reconciled Funds" value="₱{{ number_format($report['summary']['reconciled_total'], 0) }}" description="Cleared in Bank Statement" />
                     <x-dashboard.summary-card tone="warning" label="Total Pending Clearing" value="₱{{ number_format($report['summary']['pending_clearing_total'], 0) }}" description="Direct receipts awaiting audit" />
-                    <x-dashboard.summary-card label="Total Recorded Receipts" value="₱{{ number_format($report['summary']['recorded_total'], 0) }}" description="Cash grant operations cumulative" />
+                    <x-dashboard.summary-card label="Total Verified Receipts" value="₱{{ number_format($report['summary']['verified_total'], 0) }}" description="Verified cash donations in the selected period" />
                 </div>
                 <div class="border-b border-slate-100 p-5">
                     <h3 class="mb-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Cash Intake Breakdown by Wire Source</h3>
@@ -208,7 +263,7 @@
                 </div>
             </section>
         @elseif ($tab === 'philanthropy-roster')
-            @include('reports.partials.donor-giving-summary', compact('donorSummary', 'year', 'month', 'search', 'sort'))
+            @include('reports.partials.donor-giving-summary', compact('donorSummary', 'year', 'month', 'search', 'sort', 'periodLabel'))
         @elseif ($tab === 'in-kind-audits')
             @include('reports.partials.in-kind-audit', ['report' => $inKindAudit])
         @endif

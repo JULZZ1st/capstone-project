@@ -75,6 +75,41 @@ class ReconciliationPeriodTest extends TestCase
         $service->create(['period_start' => '2026-10-15', 'period_end' => '2026-11-15', 'opening_balance' => 0]);
     }
 
+    public function test_periods_must_cover_a_complete_calendar_month(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        app(ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-10-02',
+            'period_end' => '2026-10-31',
+            'opening_balance' => 0,
+        ]);
+    }
+
+    public function test_admin_reopen_is_audited_and_blocked_when_a_later_period_exists(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $period = BankReconciliation::query()->create([
+            'date' => '2026-10-31', 'period_start' => '2026-10-01', 'period_end' => '2026-10-31',
+            'opening_balance' => 1000, 'bank_ending_balance' => 1100,
+            'status' => 'approved_locked', 'locked_at' => now(),
+        ]);
+
+        app(\App\Services\BankReconciliation\ReconciliationApprovalService::class)->reopen($period, $admin, 'Correct a documented bank charge.');
+        $this->assertDatabaseHas('bank_reconciliations', ['id' => $period->id, 'status' => 'draft', 'correction_count' => 1]);
+        $this->assertDatabaseHas('security_activity_events', ['actor_id' => $admin->id, 'action' => 'bank_reconciliation_reopened']);
+
+        $later = BankReconciliation::query()->create([
+            'date' => '2026-11-30', 'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 1100, 'status' => 'draft',
+        ]);
+        $period->forceFill(['status' => 'approved_locked', 'locked_at' => now()])->save();
+
+        $this->expectException(ValidationException::class);
+        app(\App\Services\BankReconciliation\ReconciliationApprovalService::class)->reopen($period->fresh(), $admin, 'Attempt after a later period exists.');
+        $this->assertDatabaseHas('bank_reconciliations', ['id' => $later->id, 'status' => 'draft']);
+    }
+
     public function test_new_period_must_follow_previous_locked_period_and_use_its_bank_ending_balance(): void
     {
         BankReconciliation::query()->create([

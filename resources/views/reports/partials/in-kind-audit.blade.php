@@ -4,7 +4,7 @@
             <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Report Status: Inventory Movement Audit</p>
             <h2 class="text-sm font-bold uppercase text-slate-950">In-Kind Stock Activity</h2>
         </div>
-        <p class="text-xs text-slate-500">Period: {{ $report['period']->format('F Y') }}</p>
+        <p class="text-xs text-slate-500">Period: {{ $report['period_label'] }}</p>
     </div>
 
     <div class="grid gap-3 border-b border-slate-100 p-5 sm:grid-cols-2 xl:grid-cols-5">

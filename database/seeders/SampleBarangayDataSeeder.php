@@ -339,9 +339,37 @@ class SampleBarangayDataSeeder extends Seeder
 
     private function seedReconciliationPeriods(int $workspaceId, int $adminId): void
     {
+        $today = now();
+        $approvedOpening = 250000;
+        $approvedEnd = $today->copy()->subDays(5);
+        // Anchor the approved period to the month containing its end date so
+        // the sample remains valid even when the seeder runs early in a month.
+        $approvedStart = $approvedEnd->copy()->startOfMonth();
+        $draftStart = $today->copy()->subDays(4);
+        $draftEnd = $today->copy();
+
+        // Keep seeded reconciliation movements tied to the same dated bank
+        // transactions that the reconciliation engine reads. This intentionally
+        // uses the engine's transaction-type/date rules rather than hand-entered
+        // sample totals.
+        $approvedCashIn = (float) BankLedgerEntry::query()
+            ->where('workspace_id', $workspaceId)
+            ->whereDate('transaction_date', '>=', $approvedStart->toDateString())
+            ->whereDate('transaction_date', '<=', $approvedEnd->toDateString())
+            ->where('transaction_type', 'deposit')
+            ->sum('amount');
+        $approvedCashOut = (float) BankLedgerEntry::query()
+            ->where('workspace_id', $workspaceId)
+            ->whereDate('transaction_date', '>=', $approvedStart->toDateString())
+            ->whereDate('transaction_date', '<=', $approvedEnd->toDateString())
+            ->where('transaction_type', 'withdrawal')
+            ->sum('amount');
+        $approvedClosing = $approvedOpening + $approvedCashIn - $approvedCashOut;
         $periods = [
-            ['key' => 'approved', 'start' => now()->startOfMonth()->toDateString(), 'end' => now()->subDays(5)->toDateString(), 'opening' => 250000, 'cash_in' => 52000, 'cash_out' => 49600, 'status' => 'approved_locked'],
-            ['key' => 'draft', 'start' => now()->subDays(4)->toDateString(), 'end' => now()->toDateString(), 'opening' => 248400, 'cash_in' => 0, 'cash_out' => 0, 'status' => 'draft'],
+            ['key' => 'approved', 'start' => $approvedStart->toDateString(), 'end' => $approvedEnd->toDateString(), 'opening' => $approvedOpening, 'cash_in' => $approvedCashIn, 'cash_out' => $approvedCashOut, 'status' => 'approved_locked'],
+            // A following period must start at the preceding locked bank ending
+            // balance. Keep this derived rather than maintaining a second literal.
+            ['key' => 'draft', 'start' => $draftStart->toDateString(), 'end' => $draftEnd->toDateString(), 'opening' => $approvedClosing, 'cash_in' => 0, 'cash_out' => 0, 'status' => 'draft'],
         ];
 
         foreach ($periods as $period) {

@@ -50,13 +50,15 @@ class DonationPortalController extends Controller
                 'reference_number',
                 'check_number',
                 'bank_name',
+                'check_date',
+                'bank_deposit_date',
                 'registered_bank_account',
                 'official_receipt_number',
                 'certificate_requested',
                 'certificate_status',
                 'deed_declined',
-                'deed_decline_reason',
                 'document_request_reason',
+                'deed_decline_reason',
                 'voided_at',
                 'voided_by',
                 'void_reason',
@@ -79,6 +81,7 @@ class DonationPortalController extends Controller
             ->withSum('items', 'estimated_value')
             ->search($filters['search'] ?? null)
             ->type($filters['type'] ?? null)
+            ->status($filters['status'] ?? null)
             ->receivedBetween($filters['date_from'] ?? null, $filters['date_to'] ?? null)
             ->donorId(isset($filters['donor_id']) ? (int) $filters['donor_id'] : null)
             ->itemName($filters['item'] ?? null)

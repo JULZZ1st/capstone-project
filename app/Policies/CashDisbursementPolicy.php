@@ -54,21 +54,36 @@ class CashDisbursementPolicy
             && ! $disbursement->payment()->exists();
     }
 
+    public function review(User $user, CashDisbursement $disbursement): bool
+    {
+        return $this->canCheckRequest($user, $disbursement)
+            && in_array($disbursement->latestVoucher?->review_status, ['pending_review', 'approved'], true)
+            && $disbursement->hasSignedVoucherForApproval();
+    }
+
     public function approve(User $user, CashDisbursement $disbursement): bool
     {
-        return $this->sameWorkspace($user, $disbursement)
-            && $user->hasRole('admin')
-            && $disbursement->isPending()
-            && (int) $disbursement->requested_by !== (int) $user->id
-            && filled($disbursement->dv_number)
+        return $this->canDecide($user, $disbursement)
             && $disbursement->hasSignedVoucherForApproval();
     }
 
     public function reject(User $user, CashDisbursement $disbursement): bool
     {
+        return $this->canDecide($user, $disbursement);
+    }
+
+    private function canDecide(User $user, CashDisbursement $disbursement): bool
+    {
+        return $this->canCheckRequest($user, $disbursement)
+            && $disbursement->hasReviewedVoucher();
+    }
+
+    private function canCheckRequest(User $user, CashDisbursement $disbursement): bool
+    {
         return $this->sameWorkspace($user, $disbursement)
             && $user->hasRole('admin')
             && $disbursement->isPending()
+            && ! $disbursement->isVoided()
             && (int) $disbursement->requested_by !== (int) $user->id
             && filled($disbursement->dv_number);
     }
@@ -79,7 +94,6 @@ class CashDisbursementPolicy
             && $user->hasRole('staff')
             && $disbursement->isPending()
             && ! $disbursement->isVoided()
-            && (int) $disbursement->requested_by === (int) $user->id
             && blank($disbursement->dv_number);
     }
 
@@ -88,8 +102,7 @@ class CashDisbursementPolicy
         return $this->sameWorkspace($user, $disbursement)
             && $user->hasRole(['admin', 'staff'])
             && filled($disbursement->dv_number)
-            && ! $disbursement->isVoided()
-            && ($user->hasRole('admin') || (int) $disbursement->requested_by === (int) $user->id);
+            && ! $disbursement->isVoided();
     }
 
     public function void(User $user, CashDisbursement $disbursement): bool

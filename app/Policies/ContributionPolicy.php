@@ -19,7 +19,7 @@ class ContributionPolicy
 
     public function create(User $user): bool
     {
-        return $this->active($user) && $user->hasRole('staff');
+        return $this->active($user) && $user->hasRole(['admin', 'staff']);
     }
 
     public function update(User $user, Contribution $contribution): bool

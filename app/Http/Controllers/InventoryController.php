@@ -26,6 +26,7 @@ class InventoryController extends Controller
     public function index(InventoryIndexRequest $request): View|JsonResponse
     {
         $filters = $request->validated();
+        $sortDirection = ($filters['sort'] ?? 'updated_desc') === 'updated_asc' ? 'asc' : 'desc';
 
         $items = InventoryItem::query()
             ->select([
@@ -51,7 +52,18 @@ class InventoryController extends Controller
             ->search($filters['search'] ?? null)
             ->category($filters['category'] ?? null)
             ->status($filters['status'] ?? null)
-            ->latest('updated_at')
+            ->orderByRaw(
+                'CASE
+                    WHEN expires_at < ? AND current_quantity > 0 THEN 4
+                    WHEN current_quantity <= 0 THEN 3
+                    WHEN current_quantity <= minimum_reserve_quantity * ? THEN 2
+                    WHEN current_quantity <= minimum_reserve_quantity THEN 1
+                    ELSE 0
+                END ASC',
+                [now()->toDateString(), (float) config('inventory.critical_stock_ratio')],
+            )
+            ->orderBy('updated_at', $sortDirection)
+            ->orderBy('id', $sortDirection)
             ->paginate(config('inventory.pagination.per_page'))
             ->withQueryString();
 

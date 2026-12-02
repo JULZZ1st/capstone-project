@@ -310,7 +310,7 @@ const refreshDonorResults = async (form, targetUrl) => {
         window.history.replaceState({}, '', targetUrl);
     } catch (error) {
         if (error.name !== 'AbortError') {
-            window.location.assign(targetUrl);
+            openAppConfirm('The search could not be completed right now. Please try again.', { type: 'message' }, 'Search unavailable');
         }
     } finally {
         if (donorSearchRequests.get(form) === controller) {
@@ -377,6 +377,81 @@ if (successToast) {
         window.setTimeout(() => successToast.remove(), 300);
     }, 4000);
 }
+
+// Replace browser confirm() popups from legacy action markup with the app modal.
+const appConfirmDialog = document.getElementById('app-confirm-dialog');
+let pendingConfirmAction = null;
+
+const openAppConfirm = (message, action, title = 'Please confirm', okLabel = 'OK') => {
+    if (!(appConfirmDialog instanceof HTMLDialogElement)) return;
+    pendingConfirmAction = action;
+    appConfirmDialog.querySelector('#app-confirm-title').textContent = title;
+    appConfirmDialog.querySelector('[data-confirm-message]').textContent = message || 'Are you sure you want to continue?';
+    appConfirmDialog.querySelector('[data-confirm-ok]').textContent = okLabel;
+    appConfirmDialog.showModal();
+};
+
+document.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-confirm-title], [data-confirm-message], [onclick*="confirm"]');
+    if (!target) return;
+
+    const inlineConfirm = target.getAttribute('onclick') || '';
+    const match = inlineConfirm.match(/confirm\(['"]([^'"]+)['"]\)/);
+    const message = target.dataset.confirmMessage || match?.[1];
+    if (!message) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openAppConfirm(
+        message,
+        { type: 'link', element: target },
+        target.dataset.confirmTitle || 'Please confirm',
+        target.dataset.confirmOkLabel || 'OK',
+    );
+}, true);
+
+document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.__confirmBypass) return;
+
+    const inlineConfirm = form.getAttribute('onsubmit');
+    const dataConfirm = form.getAttribute('data-confirm-submit');
+    const match = inlineConfirm?.match(/confirm\(['"]([^'"]+)['"]\)/);
+    const message = dataConfirm || match?.[1];
+    if (!message) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openAppConfirm(message, { type: 'form', element: form });
+}, true);
+
+appConfirmDialog?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-confirm-cancel]')) {
+        appConfirmDialog.close();
+        pendingConfirmAction = null;
+    }
+
+    if (event.target.closest('[data-confirm-ok]') && pendingConfirmAction) {
+        const action = pendingConfirmAction;
+        pendingConfirmAction = null;
+        appConfirmDialog.close();
+
+        if (action.type === 'message') {
+            return;
+        }
+
+        if (action.type === 'link') {
+            action.element.removeAttribute('onclick');
+            action.element.removeAttribute('data-confirm-message');
+            action.element.removeAttribute('data-confirm-title');
+            action.element.removeAttribute('data-confirm-ok-label');
+            action.element.click();
+        } else {
+            action.element.__confirmBypass = true;
+            action.element.requestSubmit();
+        }
+    }
+});
 
 document.addEventListener('click', (event) => {
     const previewButton = event.target.closest('[data-document-preview-open]');
@@ -688,7 +763,10 @@ const setDonorWizardStep = (wizard, stepIndex) => {
 
     wizard.querySelector('[data-wizard-current]').textContent = String(currentIndex + 1);
     wizard.querySelector('[data-wizard-title]').textContent = steps[currentIndex].dataset.wizardStepTitle;
-    if (controls.back) controls.back.disabled = currentIndex === 0;
+    if (controls.back) {
+        controls.back.hidden = Boolean(wizard.closest('[data-donor-create-form]')) && currentIndex === 0;
+        controls.back.disabled = currentIndex === 0;
+    }
     if (controls.next) controls.next.hidden = isLastStep;
     if (controls.submit) controls.submit.hidden = ! isLastStep;
     wizard.dataset.currentWizardStep = String(currentIndex);
@@ -1003,9 +1081,7 @@ const updateReferenceRequirement = (form) => {
         field.hidden = ! active;
         if (input) {
             input.disabled = ! active;
-            input.required = active && ['check_number', 'bank_name', 'registered_bank_account'].includes(input.name);
-
-            if (! active && isCash) input.value = '';
+            input.required = active && ['check_number', 'bank_name', 'check_date', 'registered_bank_account', 'bank_deposit_date'].includes(input.name);
         }
     });
 
@@ -1024,9 +1100,13 @@ const updateReferenceRequirement = (form) => {
     if (! reference || ! referenceField) {
         const bankProofSection = form.querySelector('[data-bank-proof-section]');
         const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
+        const isBankTransfer = isCash && method === 'bank_transfer';
 
-        if (bankProofSection) bankProofSection.hidden = ! isCash || method !== 'bank_transfer';
-        if (bankProofInput) bankProofInput.disabled = ! isCash || method !== 'bank_transfer';
+        if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
+        if (bankProofInput) {
+            bankProofInput.disabled = ! isBankTransfer;
+            bankProofInput.required = isBankTransfer;
+        }
         return;
     }
 
@@ -1034,15 +1114,16 @@ const updateReferenceRequirement = (form) => {
     referenceField.hidden = ! isBankTransfer;
     reference.disabled = ! isBankTransfer;
     reference.required = isBankTransfer;
-    referenceLabel.textContent = 'Bank Reference Number';
-    reference.placeholder = 'Enter bank reference number';
-
-    if (! isBankTransfer && isCash) reference.value = '';
+    referenceLabel.textContent = 'Bank Reference / Trace Number';
+    reference.placeholder = 'Enter bank reference or trace number';
 
     const bankProofSection = form.querySelector('[data-bank-proof-section]');
     const bankProofInput = bankProofSection?.querySelector('[name="bank_transfer_proof[]"]');
     if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
-    if (bankProofInput) bankProofInput.disabled = ! isBankTransfer;
+    if (bankProofInput) {
+        bankProofInput.disabled = ! isBankTransfer;
+        bankProofInput.required = isBankTransfer;
+    }
 };
 
 const updateCashPurposeFields = (form) => {
