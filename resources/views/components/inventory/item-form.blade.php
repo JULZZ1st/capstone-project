@@ -107,23 +107,25 @@
             <x-form.input name="batch_number" label="Batch Number" :value="$item?->batch_number" class="h-10 rounded-lg text-sm" />
             <x-form.input name="storage_location" label="Storage Location" :value="$item?->storage_location" required class="h-10 rounded-lg text-sm" />
 
-            <div>
-                <x-form.label for="status">Status</x-form.label>
-                @if ($statusLocked)
-                    <input id="status" type="text" value="{{ config('inventory.item_statuses.archived.label') }}" class="{{ $fieldClass }} bg-slate-50" readonly aria-describedby="inventory-status-help">
-                    <input type="hidden" name="status" value="archived">
-                    <p id="inventory-status-help" class="mt-1 text-xs leading-5 text-slate-500">Only an Admin can restore an archived item.</p>
-                @else
-                    <select id="status" name="status" class="{{ $fieldClass }}" required>
-                        @foreach (config('inventory.item_statuses') as $key => $status)
-                            @if ($key !== 'archived' || $canArchive)
-                                <option value="{{ $key }}" @selected(old('status', $item?->status ?? config('inventory.defaults.status')) === $key)>{{ $status['label'] }}</option>
-                            @endif
-                        @endforeach
-                    </select>
-                @endif
-                <x-form.error name="status" />
-            </div>
+            @if ($item)
+                <div>
+                    <x-form.label for="status">Status</x-form.label>
+                    @if ($statusLocked)
+                        <input id="status" type="text" value="{{ config('inventory.item_statuses.archived.label') }}" class="{{ $fieldClass }} bg-slate-50" readonly aria-describedby="inventory-status-help">
+                        <input type="hidden" name="status" value="archived">
+                        <p id="inventory-status-help" class="mt-1 text-xs leading-5 text-slate-500">Only an Admin can restore an archived item.</p>
+                    @else
+                        <select id="status" name="status" class="{{ $fieldClass }}" required>
+                            @foreach (config('inventory.item_statuses') as $key => $status)
+                                @if ($key !== 'archived' || $canArchive)
+                                    <option value="{{ $key }}" @selected(old('status', $item->status ?? config('inventory.defaults.status')) === $key)>{{ $status['label'] }}</option>
+                                @endif
+                            @endforeach
+                        </select>
+                    @endif
+                    <x-form.error name="status" />
+                </div>
+            @endif
         </div>
     </section>
 

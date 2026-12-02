@@ -220,6 +220,11 @@ class DonationsPortalTest extends TestCase
             ->assertOk()
             ->assertSee('Back to Donations Portal')
             ->assertSee('Donor')
+            ->assertSee('value="food"', false)
+            ->assertSee('value="medicine"', false)
+            ->assertSee('value="water"', false)
+            ->assertSee('value="others"', false)
+            ->assertSee('Specify Category')
             ->assertSee('(optional)')
             ->assertDontSee('What is the donation for?');
 
