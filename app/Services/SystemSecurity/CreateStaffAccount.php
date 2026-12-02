@@ -13,11 +13,12 @@ class CreateStaffAccount
 {
     public function handle(array $data, User $actor): User
     {
-        abort_unless(app(WorkspaceAuthorizer::class)->canManageStaffRole($actor, $data['role']), 403);
+        $staffRole = Role::STAFF;
+        abort_unless(app(WorkspaceAuthorizer::class)->canManageStaffRole($actor, $staffRole), 403);
         return DB::transaction(function () use ($data, $actor): User {
             $role = Role::query()->firstOrCreate(
-                ['name' => $data['role']],
-                ['display_name' => ucfirst($data['role']), 'description' => ucfirst($data['role'])]
+                ['name' => Role::STAFF],
+                ['display_name' => ucfirst(Role::STAFF), 'description' => ucfirst(Role::STAFF)]
             );
 
             $user = User::query()->create([

@@ -10,13 +10,23 @@
     $selectedCategoryIsOther = old('category') === '__other__';
     $selectedSubcategory = old('subcategory_selection', $item?->subcategory?->key);
     $selectedCategory = old('category', $item?->category);
+    $standardEntryCategories = [
+        'food' => 'Food',
+        'medical_supplies' => 'Medicine',
+        'water_beverages' => 'Water',
+    ];
+    $canCreateCustomSubcategories = auth()->user()->can('create', \App\Models\InventoryCategory::class)
+        || auth()->user()->can('create', \App\Models\InventoryItem::class);
+    $selectableCategories = $item
+        ? $categories
+        : $categories->whereIn('key', array_keys($standardEntryCategories));
     $unitLocked = $item && ! $item->canChangeUnit();
     $canArchive = $item ? auth()->user()->can('archive', $item) : auth()->user()->hasRole('admin');
     $statusLocked = $item?->status === 'archived' && ! $canArchive;
     $fieldClass = 'mt-1 block h-10 w-full rounded-lg border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500';
 @endphp
 
-<div class="space-y-5" data-inventory-item-form data-subcategories='@json($subcategoryOptions)'>
+<div class="space-y-5" data-inventory-item-form data-allow-custom-subcategories="{{ $canCreateCustomSubcategories ? 'true' : 'false' }}" data-subcategories='@json($subcategoryOptions)'>
     <section>
         <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-800">Item Information</h3>
         <div class="mt-2.5 grid gap-x-4 gap-y-3 sm:grid-cols-2">
@@ -44,8 +54,8 @@
                         <x-form.label for="category">Category</x-form.label>
                         <select id="category" name="category" data-inventory-category class="{{ $fieldClass }}" required>
                             <option value="">Select category</option>
-                            @foreach ($categories as $category)
-                                <option value="{{ $category->key }}" @selected($selectedCategory === $category->key)>{{ $category->label }}{{ $category->is_active ? '' : ' (inactive)' }}</option>
+                            @foreach ($selectableCategories as $category)
+                                <option value="{{ $category->key }}" @selected($selectedCategory === $category->key)>{{ $item ? $category->label : $standardEntryCategories[$category->key] }}{{ $category->is_active ? '' : ' (inactive)' }}</option>
                             @endforeach
                             <option value="__other__" @selected($selectedCategoryIsOther)>Other</option>
                         </select>
@@ -107,23 +117,25 @@
             <x-form.input name="batch_number" label="Batch Number" :value="$item?->batch_number" class="h-10 rounded-lg text-sm" />
             <x-form.input name="storage_location" label="Storage Location" :value="$item?->storage_location" required class="h-10 rounded-lg text-sm" />
 
-            <div>
-                <x-form.label for="status">Status</x-form.label>
-                @if ($statusLocked)
-                    <input id="status" type="text" value="{{ config('inventory.item_statuses.archived.label') }}" class="{{ $fieldClass }} bg-slate-50" readonly aria-describedby="inventory-status-help">
-                    <input type="hidden" name="status" value="archived">
-                    <p id="inventory-status-help" class="mt-1 text-xs leading-5 text-slate-500">Only an Admin can restore an archived item.</p>
-                @else
-                    <select id="status" name="status" class="{{ $fieldClass }}" required>
-                        @foreach (config('inventory.item_statuses') as $key => $status)
-                            @if ($key !== 'archived' || $canArchive)
-                                <option value="{{ $key }}" @selected(old('status', $item?->status ?? config('inventory.defaults.status')) === $key)>{{ $status['label'] }}</option>
-                            @endif
-                        @endforeach
-                    </select>
-                @endif
-                <x-form.error name="status" />
-            </div>
+            @if ($item)
+                <div>
+                    <x-form.label for="status">Status</x-form.label>
+                    @if ($statusLocked)
+                        <input id="status" type="text" value="{{ config('inventory.item_statuses.archived.label') }}" class="{{ $fieldClass }} bg-slate-50" readonly aria-describedby="inventory-status-help">
+                        <input type="hidden" name="status" value="archived">
+                        <p id="inventory-status-help" class="mt-1 text-xs leading-5 text-slate-500">Only an Admin can restore an archived item.</p>
+                    @else
+                        <select id="status" name="status" class="{{ $fieldClass }}" required>
+                            @foreach (config('inventory.item_statuses') as $key => $status)
+                                @if ($key !== 'archived' || $canArchive)
+                                    <option value="{{ $key }}" @selected(old('status', $item->status ?? config('inventory.defaults.status')) === $key)>{{ $status['label'] }}</option>
+                                @endif
+                            @endforeach
+                        </select>
+                    @endif
+                    <x-form.error name="status" />
+                </div>
+            @endif
         </div>
     </section>
 

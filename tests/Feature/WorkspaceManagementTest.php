@@ -26,7 +26,7 @@ class WorkspaceManagementTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_workspace_admin_cannot_create_another_admin_from_staff_console(): void
+    public function test_staff_console_always_creates_staff_accounts(): void
     {
         $admin = $this->userWithRole('admin');
 
@@ -41,9 +41,12 @@ class WorkspaceManagementTest extends TestCase
                 'password_confirmation' => 'LongPassword123!',
             ])
             ->assertRedirect(route('system-security.index'))
-            ->assertSessionHasErrors('role');
+            ->assertSessionDoesntHaveErrors();
 
-        $this->assertDatabaseMissing('users', ['email' => 'second.admin@example.test']);
+        $this->assertDatabaseHas('users', [
+            'email' => 'second.admin@example.test',
+            'role_id' => Role::query()->where('name', 'staff')->value('id'),
+        ]);
     }
 
     public function test_admin_can_open_workspace_management_without_an_active_workspace(): void

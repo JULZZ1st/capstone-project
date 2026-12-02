@@ -181,14 +181,14 @@ class SampleBarangayDataSeeder extends Seeder
     private function seedDisbursements(int $workspaceId, int $adminId, int $staffId): array
     {
         $definitions = [
-            ['key' => '001', 'amount' => 18000, 'purpose' => 'Livelihood starter kits for 12 qualified families', 'recipient' => 'Poblacion Livelihood Association', 'status' => 'approved'],
-            ['key' => '002', 'amount' => 9500, 'purpose' => 'Emergency food packs for senior citizens', 'recipient' => 'Barangay Senior Citizens Office', 'status' => 'approved'],
-            ['key' => '003', 'amount' => 12400, 'purpose' => 'Tarpaulins and repair materials after heavy rain', 'recipient' => 'Barangay Disaster Risk Reduction Team', 'status' => 'approved'],
-            ['key' => '004', 'amount' => 7200, 'purpose' => 'First-aid and over-the-counter medicines', 'recipient' => 'Barangay Health Station', 'status' => 'approved'],
-            ['key' => '005', 'amount' => 6400, 'purpose' => 'School supplies for the community learning hub', 'recipient' => 'Poblacion Learning Hub', 'status' => 'pending'],
-            ['key' => '006', 'amount' => 5800, 'purpose' => 'Additional sound system rental for assembly', 'recipient' => 'Barangay Events Committee', 'status' => 'rejected'],
-            ['key' => '007', 'amount' => 3000, 'purpose' => 'Replacement storage labels and bins', 'recipient' => 'Barangay Supply Office', 'status' => 'voided'],
-            ['key' => '008', 'amount' => 4100, 'purpose' => 'Community garden seedling procurement', 'recipient' => 'Urban Gardening Volunteers', 'status' => 'pending'],
+            ['key' => '001', 'amount' => 18000, 'purpose' => 'Livelihood starter kits for 12 qualified families', 'recipient' => 'Nestor Villarama', 'status' => 'approved'],
+            ['key' => '002', 'amount' => 9500, 'purpose' => 'Emergency food packs for senior citizens', 'recipient' => 'Celia Mae Navarro', 'status' => 'approved'],
+            ['key' => '003', 'amount' => 12400, 'purpose' => 'Tarpaulins and repair materials after heavy rain', 'recipient' => 'Ramon Dela Peña', 'status' => 'approved'],
+            ['key' => '004', 'amount' => 7200, 'purpose' => 'First-aid and over-the-counter medicines', 'recipient' => 'Leah Grace Mendoza', 'status' => 'approved'],
+            ['key' => '005', 'amount' => 6400, 'purpose' => 'School supplies for the community learning hub', 'recipient' => 'Mark Anthony Soriano', 'status' => 'pending'],
+            ['key' => '006', 'amount' => 5800, 'purpose' => 'Additional sound system rental for barangay assembly', 'recipient' => 'Diana Rose Bautista', 'status' => 'rejected'],
+            ['key' => '007', 'amount' => 3000, 'purpose' => 'Replacement storage labels and bins', 'recipient' => 'Edgar Luis Aquino', 'status' => 'voided'],
+            ['key' => '008', 'amount' => 4100, 'purpose' => 'Community garden seedling procurement', 'recipient' => 'Patricia Anne Flores', 'status' => 'pending'],
         ];
 
         $disbursements = [];

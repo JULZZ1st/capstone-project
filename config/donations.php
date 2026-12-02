@@ -80,8 +80,9 @@ return [
     // module — these keys are never created/edited by users.
     'item_main_categories' => [
         'food' => 'Food',
-        'water' => 'Water',
         'medicine' => 'Medicine',
+        'water' => 'Water',
+        'others' => 'Other',
     ],
 
     // Accepted for backward-compatible direct submissions and historical records.

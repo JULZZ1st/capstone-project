@@ -11,7 +11,9 @@
 
     <div class="space-y-6">
         <div>
-            <a href="{{ route('inventory.index') }}" class="text-sm font-semibold text-blue-700 hover:text-blue-800">&larr; Back to In-Kind Inventory</a>
+            <a href="{{ route('inventory.index') }}" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
+                Back to In-Kind Inventory
+            </a>
         </div>
 
         <form method="POST" action="{{ route('inventory.store') }}" class="ui-card overflow-hidden">

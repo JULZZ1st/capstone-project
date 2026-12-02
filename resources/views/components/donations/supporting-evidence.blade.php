@@ -9,7 +9,7 @@
         </div>
     </div>
 
-    <input type="file" name="{{ $inputName }}[]" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="sr-only" data-evidence-input @if($required) required @endif>
+    <input type="file" name="{{ $inputName }}[]" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="sr-only" data-evidence-input data-required="{{ $required ? 'true' : 'false' }}">
 
     <button type="button" class="flex min-h-24 w-full flex-col items-center justify-center rounded-lg border-2 border-dashed border-blue-300 bg-blue-50/30 px-4 py-4 text-center transition hover:border-blue-500 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500" data-evidence-dropzone>
         <x-icon name="upload" class="h-7 w-7 text-blue-600" />

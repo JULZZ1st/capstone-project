@@ -31,15 +31,9 @@
             <div class="flex flex-wrap items-center gap-2">
                 <select id="inventory-filter-category" name="category" aria-label="Category" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Categories</option>
-                    @foreach ($categories as $category)
-                        <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $category->label }}</option>
-                    @endforeach
-                </select>
-
-                <select id="inventory-filter-status" name="status" aria-label="Status" class="ui-control ui-select--compact h-10 w-40 py-2" data-inventory-autosubmit>
-                    <option value="">All statuses</option>
-                    @foreach (config('inventory.item_statuses') as $key => $status)
-                        <option value="{{ $key }}" @selected(($filters['status'] ?? null) === $key)>{{ $status['label'] }}</option>
+                    @foreach ($filterCategories as $category)
+                        @php($filterCategoryLabel = ['food' => 'Food', 'medical_supplies' => 'Medicine', 'water_beverages' => 'Water'][$category->key] ?? $category->label)
+                        <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $filterCategoryLabel }}</option>
                     @endforeach
                 </select>
 
@@ -49,12 +43,6 @@
                     </a>
                 @endcan
 
-                @can('create', App\Models\InventoryItem::class)
-                    <a href="{{ route('inventory.create') }}" class="ui-button ui-button--primary w-auto gap-2">
-                        <x-icon name="plus" class="h-4 w-4" />
-                        Add New Inventory Item
-                    </a>
-                @endcan
             </div>
         </form>
 

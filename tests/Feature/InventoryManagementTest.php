@@ -178,6 +178,10 @@ class InventoryManagementTest extends TestCase
     {
         $user = User::factory()->create();
 
+        $this->actingAs($user)->get(route('inventory.create'))
+            ->assertOk()
+            ->assertDontSee('for="status"', false);
+
         $response = $this->actingAs($user)->post(route('inventory.store'), [
             'name' => 'Hygiene Kits',
             'category' => 'hygiene_supplies',
@@ -190,7 +194,6 @@ class InventoryManagementTest extends TestCase
             'batch_number' => 'HK-001',
             'storage_location' => 'Supply Room',
             'notes' => 'For evacuation center use.',
-            'status' => 'active',
         ]);
 
         $response->assertRedirect(route('inventory.index'));
@@ -200,6 +203,7 @@ class InventoryManagementTest extends TestCase
             'current_quantity' => 25,
             'minimum_reserve_quantity' => 10,
             'created_by' => $user->id,
+            'status' => config('inventory.defaults.status'),
         ]);
         $this->assertDatabaseHas('inventory_stock_movements', [
             'movement_type' => 'stock_in',

@@ -19,6 +19,45 @@ class DisbursementWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_fund_request_index_supports_search_and_status_filters(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $workspaceId = $staff->workspaceMemberships()->firstOrFail()->workspace_id;
+
+        CashDisbursement::query()->create([
+            'workspace_id' => $workspaceId, 'amount' => 2450.75, 'purpose' => 'Medical assistance payout',
+            'recipient' => 'Juan Dela Cruz', 'payee_address' => 'Poblacion', 'requested_date' => '2026-09-12',
+            'requested_by' => $staff->id, 'status' => 'pending',
+        ]);
+        CashDisbursement::query()->create([
+            'workspace_id' => $workspaceId, 'amount' => 8500, 'purpose' => 'Relief food pack procurement',
+            'recipient' => 'Maria Santos', 'payee_address' => 'Lahug', 'requested_date' => '2026-09-13',
+            'requested_by' => $staff->id, 'status' => 'approved',
+        ]);
+
+        $this->actingAs($staff)
+            ->get(route('disbursements.index'))
+            ->assertOk()
+            ->assertSee('fund-request-search')
+            ->assertSee('fund-request-status')
+            ->assertDontSee('fund-request-recipient-suggestions')
+            ->assertSee('All statuses');
+
+        $this->get(route('disbursements.index', ['search' => 'Juan Dela Cruz']))
+            ->assertOk()
+            ->assertSee('Medical assistance payout')
+            ->assertDontSee('Relief food pack procurement');
+
+        $this->get(route('disbursements.index', ['search' => '2450.75']))
+            ->assertOk()
+            ->assertSee('Juan Dela Cruz');
+
+        $this->get(route('disbursements.index', ['status' => 'approved']))
+            ->assertOk()
+            ->assertSee('Relief food pack procurement')
+            ->assertDontSee('Medical assistance payout');
+    }
+
     public function test_existing_staff_permission_assignments_are_preserved_when_defaults_are_updated(): void
     {
         $staff = $this->userWithRole('staff');

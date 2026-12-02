@@ -32,12 +32,33 @@ const positionCustomSelectMenu = (wrapper) => {
     if (! trigger || ! menu) return;
 
     const rect = trigger.getBoundingClientRect();
-    const scaleX = trigger.offsetWidth ? rect.width / trigger.offsetWidth : 1;
-    const scaleY = trigger.offsetHeight ? rect.height / trigger.offsetHeight : 1;
-    menu.style.left = `${Math.round(rect.left / scaleX)}px`;
-    menu.style.top = `${Math.round((rect.bottom + 4) / scaleY)}px`;
-    menu.style.width = `${Math.round(rect.width / scaleX)}px`;
-    menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+    const dialog = wrapper.closest('dialog');
+    const dialogStyle = dialog ? getComputedStyle(dialog) : null;
+    const dialogEstablishesFixedContainingBlock = dialogStyle && (
+        dialogStyle.transform !== 'none'
+        || dialogStyle.perspective !== 'none'
+        || dialogStyle.filter !== 'none'
+        || dialogStyle.backdropFilter !== 'none'
+        || /(^|\s)(paint|layout|strict|content)(\s|$)/.test(dialogStyle.contain)
+    );
+
+    if (dialogEstablishesFixedContainingBlock) {
+        const dialogRect = dialog.getBoundingClientRect();
+        const scaleX = dialog.offsetWidth ? dialogRect.width / dialog.offsetWidth : 1;
+        const scaleY = dialog.offsetHeight ? dialogRect.height / dialog.offsetHeight : 1;
+
+        menu.style.left = `${Math.round((rect.left - dialogRect.left) / scaleX)}px`;
+        menu.style.top = `${Math.round((rect.bottom - dialogRect.top + 4) / scaleY)}px`;
+        menu.style.width = `${Math.round(rect.width / scaleX)}px`;
+        menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+
+        return;
+    }
+
+    menu.style.left = `${Math.round(rect.left)}px`;
+    menu.style.top = `${Math.round(rect.bottom + 4)}px`;
+    menu.style.width = `${Math.round(rect.width)}px`;
+    menu.style.maxHeight = `${Math.max(120, window.innerHeight - rect.bottom - 16)}px`;
 };
 
 const refreshCustomSelect = (select) => {
@@ -52,7 +73,10 @@ const refreshCustomSelect = (select) => {
 
     const selected = select.selectedOptions[0];
     const placeholder = wrapper.dataset.customSelectPlaceholder || 'Select an option';
-    value.textContent = selected?.value ? selected.textContent.trim() : placeholder;
+    const selectedLabel = selected?.value || selected?.hasAttribute('data-none-province')
+        ? selected.textContent.trim()
+        : (select.dataset.customSelectEmptyLabel || placeholder);
+    value.textContent = selected ? selectedLabel : placeholder;
     trigger.disabled = select.disabled;
     trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     trigger.setAttribute('aria-invalid', select.getAttribute('aria-invalid') === 'true' ? 'true' : 'false');
@@ -695,8 +719,17 @@ document.addEventListener('change', (event) => {
 
     if (citySelect) {
         const section = addressSection(citySelect);
+        const province = section?.querySelector('[data-address-province]');
         const barangay = section?.querySelector('[data-address-barangay]');
-        if (! barangay) return;
+        if (! province || ! barangay) return;
+
+        const independentCity = citySelect.selectedOptions[0]?.hasAttribute('data-independent-city');
+        if (independentCity) {
+            province.value = '';
+            const noneProvince = province.querySelector('[data-none-province]');
+            if (noneProvince) noneProvince.selected = true;
+            province.dispatchEvent(new Event('custom-select-refresh', { bubbles: true }));
+        }
 
         const cityCode = selectedLocationCode(citySelect);
         if (! cityCode) {
@@ -1039,6 +1072,9 @@ const initializeEvidenceUploader = (uploader) => {
         setEvidenceFiles(input, valid);
         error.textContent = errors.join(' ');
         error.classList.toggle('hidden', errors.length === 0);
+        dropzone.setAttribute('aria-invalid', errors.length ? 'true' : 'false');
+        dropzone.classList.toggle('ring-2', errors.length > 0);
+        dropzone.classList.toggle('ring-rose-200', errors.length > 0);
         renderEvidenceFiles(uploader, valid);
     };
 
@@ -1105,7 +1141,8 @@ const updateReferenceRequirement = (form) => {
         if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
         if (bankProofInput) {
             bankProofInput.disabled = ! isBankTransfer;
-            bankProofInput.required = isBankTransfer;
+            bankProofInput.required = false;
+            bankProofInput.dataset.required = isBankTransfer ? 'true' : 'false';
         }
         return;
     }
@@ -1122,7 +1159,8 @@ const updateReferenceRequirement = (form) => {
     if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
     if (bankProofInput) {
         bankProofInput.disabled = ! isBankTransfer;
-        bankProofInput.required = isBankTransfer;
+        bankProofInput.required = false;
+        bankProofInput.dataset.required = isBankTransfer ? 'true' : 'false';
     }
 };
 
@@ -1208,19 +1246,20 @@ const updateInventorySubcategorySelect = (form, preserveSelection = true) => {
     const customSubcategory = form.querySelector('[data-inventory-custom-subcategory]');
     const customSubcategoryInput = customSubcategory?.querySelector('input');
 
+    if (customCategory && customCategoryInput) {
+        const isOtherCategory = category === '__other__';
+        customCategory.hidden = ! isOtherCategory;
+        customCategoryInput.disabled = ! isOtherCategory;
+        customCategoryInput.required = isOtherCategory;
+        if (! isOtherCategory && ! preserveSelection) customCategoryInput.value = '';
+    }
+
     if (! subcategory) {
         return;
     }
 
     const selected = preserveSelection ? (subcategory.value || subcategory.dataset.selectedSubcategory || '') : '';
     const options = category ? (inventorySubcategoriesFor(form)[category] || []) : [];
-
-    if (customCategory && customCategoryInput) {
-        const isOtherCategory = category === '__other__';
-        customCategory.hidden = ! isOtherCategory;
-        customCategoryInput.disabled = ! isOtherCategory;
-        if (! isOtherCategory && ! preserveSelection) customCategoryInput.value = '';
-    }
 
     subcategory.replaceChildren();
 
@@ -1241,13 +1280,15 @@ const updateInventorySubcategorySelect = (form, preserveSelection = true) => {
         subcategory.append(new Option(option.label, option.id, false, String(option.id) === String(selected)));
     });
 
-    subcategory.append(new Option('Other', '__other__', false, selected === '__other__'));
+    if (form.dataset.allowCustomSubcategories === 'true') {
+        subcategory.append(new Option('Other', '__other__', false, selected === '__other__'));
+    }
 
     subcategory.disabled = false;
     subcategory.dataset.selectedSubcategory = subcategory.value;
 
     if (customSubcategory && customSubcategoryInput) {
-        const isOtherSubcategory = subcategory.value === '__other__';
+        const isOtherSubcategory = form.dataset.allowCustomSubcategories === 'true' && subcategory.value === '__other__';
         customSubcategory.hidden = ! isOtherSubcategory;
         customSubcategoryInput.disabled = ! isOtherSubcategory;
         if (! isOtherSubcategory && ! preserveSelection) customSubcategoryInput.value = '';
@@ -1276,7 +1317,7 @@ const getItemsState = (container) => {
 const itemModalRow = () => document.querySelector('#add-item-dialog [data-item-row]');
 
 const itemLabelFor = (container, kind, key, customValue) => {
-    if (key === 'others') return customValue ? `Others — ${customValue}` : 'Others';
+    if (key === 'others') return customValue ? `Other — ${customValue}` : 'Other';
     if (! key) return '—';
     try {
         const labels = JSON.parse(container.dataset[kind] || '{}');
@@ -1618,6 +1659,28 @@ document.addEventListener('submit', (event) => {
     const submit = form?.querySelector('[data-contribution-submit]');
 
     if (! form || ! submit) {
+        return;
+    }
+
+    const missingEvidence = Array.from(form.querySelectorAll('[data-evidence-input][data-required="true"]'))
+        .find((input) => ! input.disabled && input.files.length === 0);
+
+    if (missingEvidence) {
+        event.preventDefault();
+        const uploader = missingEvidence.closest('[data-evidence-uploader]');
+        const dropzone = uploader?.querySelector('[data-evidence-dropzone]');
+        const error = uploader?.querySelector('[data-evidence-error]');
+
+        if (error && ! error.textContent) {
+            error.textContent = 'Upload a deposit slip or transfer proof for this bank transfer.';
+        }
+        error?.classList.remove('hidden');
+        if (dropzone) {
+            dropzone.setAttribute('aria-invalid', 'true');
+            dropzone.classList.add('ring-2', 'ring-rose-200');
+            dropzone.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            dropzone.focus({ preventScroll: true });
+        }
         return;
     }
 
@@ -1978,56 +2041,6 @@ document.querySelectorAll('[data-table]').forEach((table) => {
     observer.observe(scroll.querySelector('table'));
     updateOverflow();
 });
-
-// Mobile navigation stays compact; desktop keeps its independent collapse preference.
-const sidebar = document.getElementById('app-sidebar');
-const sidebarToggle = document.getElementById('sidebar-toggle');
-if (sidebar && sidebarToggle && !sidebar.dataset.sidebarControllerInitialized) {
-    sidebar.dataset.sidebarControllerInitialized = 'true';
-    const desktop = window.matchMedia('(min-width: 1024px)');
-    const storageKey = 'sidebarCollapsed';
-    let collapsed = false;
-    let mobileOpen = false;
-    try { collapsed = ['1', 'true'].includes(localStorage.getItem(storageKey)); } catch {}
-    const applySidebar = () => {
-        sidebar.classList.toggle('collapsed', desktop.matches && collapsed);
-        sidebar.classList.toggle('mobile-open', !desktop.matches && mobileOpen);
-        const expanded = desktop.matches ? !collapsed : mobileOpen;
-        sidebarToggle.setAttribute('aria-expanded', String(expanded));
-        sidebarToggle.setAttribute('aria-label', desktop.matches ? (collapsed ? 'Expand sidebar' : 'Collapse sidebar') : (expanded ? 'Close navigation' : 'Open navigation'));
-        sidebarToggle.setAttribute('title', desktop.matches ? (collapsed ? 'Expand sidebar' : 'Collapse sidebar') : (expanded ? 'Close navigation' : 'Open navigation'));
-        sidebarToggle.querySelector('.sidebar-expanded-icon')?.classList.toggle('hidden', !expanded);
-        sidebarToggle.querySelector('.sidebar-collapsed-icon')?.classList.toggle('hidden', expanded);
-    };
-    sidebarToggle.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (desktop.matches) {
-            collapsed = !collapsed;
-            try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch {}
-        } else {
-            mobileOpen = !mobileOpen;
-        }
-        applySidebar();
-    });
-    desktop.addEventListener('change', () => { mobileOpen = false; applySidebar(); });
-    document.addEventListener('click', (event) => {
-        if (!desktop.matches && mobileOpen && !sidebar.contains(event.target)) {
-            mobileOpen = false;
-            applySidebar();
-        }
-    });
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !desktop.matches && mobileOpen) {
-            mobileOpen = false;
-            applySidebar();
-            sidebarToggle.focus();
-        }
-    });
-    applySidebar();
-    // State is now hydrated; allow the existing toggle transitions for explicit user actions.
-    document.documentElement.classList.remove('sidebar-preload');
-}
 
 {
     const FOCUS_KEY = 'inventory-search-focus';

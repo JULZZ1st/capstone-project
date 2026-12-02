@@ -8,9 +8,10 @@
                 <x-form.custom-select
                     :id="$id"
                     name="donor_id"
-                    placeholder="Search and select a donor..."
+                    placeholder="Anonymous donation"
                     searchable
                     data-donor-select-native
+                    data-custom-select-empty-label="Anonymous donation"
                     aria-label="Donor"
                 >
                     <option value="">Anonymous donation</option>

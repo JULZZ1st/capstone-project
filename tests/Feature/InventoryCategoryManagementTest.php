@@ -625,14 +625,14 @@ class InventoryCategoryManagementTest extends TestCase
         $this->assertDatabaseHas('inventory_items', ['name' => 'Custom Kitchen Item', 'category' => $category->key, 'inventory_subcategory_id' => $subcategory->id]);
     }
 
-    public function test_non_admin_cannot_create_custom_inventory_classifications(): void
+    public function test_staff_can_create_custom_inventory_classifications_for_an_inventory_item(): void
     {
         $response = $this->actingAs($this->userWithRole('staff'))->post(route('inventory.store'), [
-            'name' => 'Unauthorized Custom Item',
+            'name' => 'Staff Custom Inventory Item',
             'category' => '__other__',
-            'custom_category' => 'Restricted Category',
+            'custom_category' => 'Staff Created Category',
             'subcategory_selection' => '__other__',
-            'custom_subcategory' => 'Restricted Subcategory',
+            'custom_subcategory' => 'Staff Created Subcategory',
             'unit' => 'piece',
             'initial_quantity' => 1,
             'minimum_reserve_quantity' => 0,
@@ -640,8 +640,19 @@ class InventoryCategoryManagementTest extends TestCase
             'status' => 'active',
         ]);
 
-        $response->assertSessionHasErrors('custom_category');
-        $this->assertDatabaseMissing('inventory_categories', ['label' => 'Restricted Category']);
+        $response->assertRedirect(route('inventory.index'))
+            ->assertSessionDoesntHaveErrors();
+        $category = InventoryCategory::query()->where('label', 'Staff Created Category')->firstOrFail();
+        $subcategory = InventorySubcategory::query()
+            ->where('inventory_category_id', $category->id)
+            ->where('label', 'Staff Created Subcategory')
+            ->firstOrFail();
+
+        $this->assertDatabaseHas('inventory_items', [
+            'name' => 'Staff Custom Inventory Item',
+            'category' => $category->key,
+            'inventory_subcategory_id' => $subcategory->id,
+        ]);
     }
 
     public function test_existing_inventory_item_without_subcategory_remains_visible(): void

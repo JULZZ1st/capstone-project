@@ -76,6 +76,13 @@ class InventoryController extends Controller
         return view('inventory.index', [
             'items' => $items,
             'filters' => $filters,
+            'filterCategories' => InventoryCategory::query()
+                ->active()
+                ->where(fn ($query) => $query
+                    ->whereIn('key', ['food', 'medical_supplies', 'water_beverages', 'other'])
+                    ->orWhereNotIn('key', array_keys(config('inventory.categories'))))
+                ->orderBy('label')
+                ->get(),
             ...$this->referenceData(),
         ]);
     }

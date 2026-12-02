@@ -128,10 +128,21 @@ class DonorInteractionRegressionTest extends TestCase
         $region = Region::query()->create(['code' => '700000000', 'name' => 'Region VII (Central Visayas)']);
         Province::query()->create(['code' => '722000000', 'name' => 'Cebu', 'region_code' => $region->code]);
         City::query()->create(['code' => '730600000', 'name' => 'City of Cebu', 'region_code' => $region->code, 'province_code' => null]);
+        City::query()->create(['code' => '723000000', 'name' => 'City of Toledo', 'region_code' => $region->code, 'province_code' => '722000000']);
         $xpath = $this->page('donors.index');
 
         $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@data-none-province]')->length);
         $this->assertSame($region->code, $xpath->evaluate('string(//dialog[@id="create-donor-modal"]//input[@name="region"]/@data-code)'));
+        $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="city_municipality"]/option[@data-independent-city and @value="City of Cebu"]')->length);
+        $cityOptions = [];
+        foreach ($xpath->query('//dialog[@id="create-donor-modal"]//select[@name="city_municipality"]/option') as $option) {
+            $cityOptions[] = $option->getAttribute('value');
+        }
+        $toledoIndex = array_search('City of Toledo', $cityOptions, true);
+        $cebuIndex = array_search('City of Cebu', $cityOptions, true);
+        $this->assertIsInt($toledoIndex);
+        $this->assertIsInt($cebuIndex);
+        $this->assertLessThan($cebuIndex, $toledoIndex);
         $this->getJson(route('locations.cities', ['region_code' => $region->code]))
             ->assertOk()->assertJsonFragment(['name' => 'City of Cebu']);
     }
