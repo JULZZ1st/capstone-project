@@ -7,11 +7,11 @@
     'menuMaxHeight' => null,
 ])
 
-<div class="relative min-w-0" data-custom-select data-custom-select-placeholder="{{ $placeholder }}" @if($searchable) data-custom-select-searchable @endif>
+<div class="relative min-w-0" data-custom-select data-custom-select-id="{{ $id }}" data-custom-select-placeholder="{{ $placeholder }}" @if($searchable) data-custom-select-searchable @endif>
     <select
-        id="{{ $id }}"
+        id="{{ $id }}-native"
         name="{{ $name }}"
-        class="sr-only"
+        class="sr-only pointer-events-none"
         tabindex="-1"
         aria-hidden="true"
         data-custom-select-native
@@ -23,7 +23,7 @@
     <button
         type="button"
         class="flex h-10 w-full min-w-0 items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-left text-sm text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-        id="{{ $id }}-trigger"
+        id="{{ $id }}"
         aria-haspopup="listbox"
         aria-expanded="false"
         aria-controls="{{ $id }}-menu"

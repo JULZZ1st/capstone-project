@@ -67,6 +67,20 @@ class SystemSecurityAdministrationTest extends TestCase
         $response->assertSee('Reviewed administrative security permissions.');
     }
 
+    public function test_account_action_panels_use_shared_single_open_behavior(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $this->seed(SystemSecuritySeeder::class);
+
+        $content = $this->actingAs($admin)
+            ->get(route('system-security.index'))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertSame(1, substr_count($content, 'data-account-actions'));
+        $this->assertStringContainsString("document.querySelectorAll('[data-account-actions][open]')", file_get_contents(resource_path('js/app.js')));
+    }
+
     public function test_unused_two_factor_controls_are_disabled_without_dropping_legacy_storage(): void
     {
         $admin = $this->userWithRole('admin');

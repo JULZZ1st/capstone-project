@@ -88,8 +88,9 @@ const refreshCustomSelect = (select) => {
     trigger.disabled = select.disabled;
     trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     trigger.setAttribute('aria-invalid', select.getAttribute('aria-invalid') === 'true' ? 'true' : 'false');
-    trigger.id = `${select.id}-trigger`;
-    menu.id = `${select.id}-menu`;
+    const publicId = wrapper.dataset.customSelectId || select.id.replace(/-native$/, '');
+    trigger.id = publicId;
+    menu.id = `${publicId}-menu`;
     menu.dataset.customSelectOwner = select.id;
     trigger.setAttribute('aria-controls', menu.id);
     menu.setAttribute('aria-labelledby', trigger.id);
@@ -2134,10 +2135,16 @@ document.querySelectorAll('[data-account-actions]').forEach((menu) => {
     menu.addEventListener('toggle', () => {
         const panel = menu.querySelector(':scope > div');
         const trigger = menu.querySelector('summary');
-        if (! panel || ! trigger || ! menu.open) {
+        if (! menu.open) {
             panel?.removeAttribute('style');
             return;
         }
+
+        document.querySelectorAll('[data-account-actions][open]').forEach((otherMenu) => {
+            if (otherMenu !== menu) otherMenu.removeAttribute('open');
+        });
+
+        if (! panel || ! trigger) return;
 
         const triggerRect = trigger.getBoundingClientRect();
         const panelHeight = panel.offsetHeight;
