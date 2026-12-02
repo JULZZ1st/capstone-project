@@ -6,7 +6,6 @@
     $modalId = 'contribution-details-'.$contribution->id;
     $attachmentsModalId = 'view-contribution-attachments-'.$contribution->id;
     $previewModalId = 'view-contribution-preview-'.$contribution->id;
-    $updateModalId = 'update-contribution-'.$contribution->id;
     $documentLabel = fn ($evidence) => str($evidence->document_type)->replace('_', ' ')->title();
 @endphp
 
@@ -60,7 +59,6 @@
                             <button type="submit" class="rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Reject Donation</button>
                         </form>
                     @endif
-                    <button type="button" class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800" data-dialog-open="{{ $updateModalId }}">Update Record</button>
                 @endcan
             </div>
         </footer>
@@ -75,22 +73,3 @@
         <div class="min-h-0 flex-1 overflow-auto bg-slate-800 p-2 sm:p-4" data-preview-content><div class="flex min-h-[65vh] items-center justify-center rounded-lg bg-slate-700 p-4 text-center text-sm text-slate-200" data-preview-loading>Loading document preview…</div><iframe class="hidden h-[70vh] min-h-[420px] w-full rounded-lg bg-white" title="Document preview" data-preview-pdf></iframe><img class="hidden max-h-[76vh] max-w-full rounded-lg object-contain mx-auto" alt="" data-preview-image><div class="hidden min-h-[65vh] items-center justify-center rounded-lg bg-rose-950/40 p-6 text-center text-sm text-rose-100" data-preview-error role="alert"></div></div>
     </div>
 </dialog>
-
-@can('update', $contribution)
-    <dialog id="{{ $updateModalId }}" class="m-auto w-[min(520px,calc(100vw-2rem))] rounded-2xl p-0 shadow-xl backdrop:bg-slate-950/50" aria-labelledby="{{ $updateModalId }}-title">
-        <form method="POST" action="{{ route('donations.update', $contribution) }}" class="flex max-h-[90vh] flex-col">
-            @csrf @method('PATCH')
-            <header class="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4">
-                <div><h2 id="{{ $updateModalId }}-title" class="text-lg font-semibold text-slate-950">Update Contribution</h2><p class="text-sm text-slate-500">{{ $contribution->receipt_number ?? '#'.str_pad((string) $contribution->id, 5, '0', STR_PAD_LEFT) }}</p></div>
-                <button type="button" class="rounded-md px-2 py-1 text-2xl leading-none text-slate-400 hover:bg-slate-100" data-dialog-close="{{ $updateModalId }}" aria-label="Close update modal">&times;</button>
-            </header>
-            <div class="space-y-5 overflow-y-auto px-5 py-5">
-                <x-donations.update-fields :contribution="$contribution" :prefix="$updateModalId.'-'" />
-            </div>
-            <footer class="flex shrink-0 justify-end gap-3 border-t border-slate-200 px-5 py-4">
-                <button type="button" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-dialog-close="{{ $updateModalId }}">Close</button>
-                <x-button class="w-auto">Save Update</x-button>
-            </footer>
-        </form>
-    </dialog>
-@endcan

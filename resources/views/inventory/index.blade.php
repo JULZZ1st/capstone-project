@@ -43,12 +43,6 @@
                     </a>
                 @endcan
 
-                @can('create', App\Models\InventoryItem::class)
-                    <a href="{{ route('inventory.create') }}" class="ui-button ui-button--primary w-auto gap-2">
-                        <x-icon name="plus" class="h-4 w-4" />
-                        Add New Inventory Item
-                    </a>
-                @endcan
             </div>
         </form>
 

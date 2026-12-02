@@ -1063,6 +1063,9 @@ const initializeEvidenceUploader = (uploader) => {
         setEvidenceFiles(input, valid);
         error.textContent = errors.join(' ');
         error.classList.toggle('hidden', errors.length === 0);
+        dropzone.setAttribute('aria-invalid', errors.length ? 'true' : 'false');
+        dropzone.classList.toggle('ring-2', errors.length > 0);
+        dropzone.classList.toggle('ring-rose-200', errors.length > 0);
         renderEvidenceFiles(uploader, valid);
     };
 
@@ -1129,7 +1132,8 @@ const updateReferenceRequirement = (form) => {
         if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
         if (bankProofInput) {
             bankProofInput.disabled = ! isBankTransfer;
-            bankProofInput.required = isBankTransfer;
+            bankProofInput.required = false;
+            bankProofInput.dataset.required = isBankTransfer ? 'true' : 'false';
         }
         return;
     }
@@ -1146,7 +1150,8 @@ const updateReferenceRequirement = (form) => {
     if (bankProofSection) bankProofSection.hidden = ! isBankTransfer;
     if (bankProofInput) {
         bankProofInput.disabled = ! isBankTransfer;
-        bankProofInput.required = isBankTransfer;
+        bankProofInput.required = false;
+        bankProofInput.dataset.required = isBankTransfer ? 'true' : 'false';
     }
 };
 
@@ -1645,6 +1650,28 @@ document.addEventListener('submit', (event) => {
     const submit = form?.querySelector('[data-contribution-submit]');
 
     if (! form || ! submit) {
+        return;
+    }
+
+    const missingEvidence = Array.from(form.querySelectorAll('[data-evidence-input][data-required="true"]'))
+        .find((input) => ! input.disabled && input.files.length === 0);
+
+    if (missingEvidence) {
+        event.preventDefault();
+        const uploader = missingEvidence.closest('[data-evidence-uploader]');
+        const dropzone = uploader?.querySelector('[data-evidence-dropzone]');
+        const error = uploader?.querySelector('[data-evidence-error]');
+
+        if (error && ! error.textContent) {
+            error.textContent = 'Upload a deposit slip or transfer proof for this bank transfer.';
+        }
+        error?.classList.remove('hidden');
+        if (dropzone) {
+            dropzone.setAttribute('aria-invalid', 'true');
+            dropzone.classList.add('ring-2', 'ring-rose-200');
+            dropzone.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            dropzone.focus({ preventScroll: true });
+        }
         return;
     }
 
