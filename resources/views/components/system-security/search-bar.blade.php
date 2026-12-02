@@ -1,15 +1,16 @@
 @props(['filters', 'actions'])
 
-<form method="GET" action="{{ route('system-security.index') }}" {{ $attributes->merge(['class' => 'flex flex-col gap-2 sm:flex-row sm:items-center']) }}>
+<form method="GET" action="{{ route('system-security.index') }}" {{ $attributes->merge(['class' => 'security-filter-bar flex min-w-0 flex-col gap-3 sm:w-[28rem] sm:flex-row sm:items-center']) }}>
     <x-system-security.filter-dropdown :actions="$actions" :selected="$filters['action'] ?? null" />
-    <input
-        type="search"
-        name="search"
-        value="{{ $filters['search'] ?? '' }}"
-        placeholder="Search logs details..."
-        class="h-9 rounded-md border-slate-300 text-xs shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:w-64"
-    >
-    <button class="rounded-md bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">
-        Search
-    </button>
+    <div class="security-search-field relative min-w-0 flex-1">
+        <x-icon name="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+            type="search"
+            name="search"
+            value="{{ $filters['search'] ?? '' }}"
+            placeholder="Search logs details..."
+            aria-label="Search security activity"
+            class="block h-10 w-full rounded-lg border-slate-300 py-0 pl-9 pr-3 text-sm leading-5 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
+        >
+    </div>
 </form>

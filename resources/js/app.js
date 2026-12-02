@@ -656,7 +656,7 @@ const populateLocationSelect = (select, items, placeholderText, extraOption = nu
 
     if (extraOption) {
         const none = document.createElement('option');
-        none.value = '';
+        none.value = '__none_province__';
         none.dataset.noneProvince = 'true';
         none.textContent = extraOption;
         select.appendChild(none);
@@ -824,9 +824,9 @@ const setDonorWizardStep = (wizard, stepIndex) => {
     wizard.dataset.currentWizardStep = String(currentIndex);
 };
 
-const invalidDonorWizardField = (step) => Array.from(step.querySelectorAll('input, select, textarea'))
+const invalidDonorWizardField = (step, includeHidden = false) => Array.from(step.querySelectorAll('input, select, textarea'))
     .find((field) => ! field.disabled
-        && ! field.closest('[data-wizard-step]')?.hidden
+        && (includeHidden || ! field.closest('[data-wizard-step]')?.hidden)
         && ! field.checkValidity());
 
 const donorWizardFieldLabel = (field) => {
@@ -907,9 +907,14 @@ document.addEventListener('submit', (event) => {
         return;
     }
 
+    const province = form.querySelector('[data-address-province]');
+    if (province?.selectedOptions[0]?.hasAttribute('data-none-province')) {
+        province.value = '';
+    }
+
     const wizard = form.querySelector('[data-donor-form]');
     const steps = donorWizardSteps(wizard);
-    const invalidIndex = steps.findIndex((step) => invalidDonorWizardField(step));
+    const invalidIndex = steps.findIndex((step) => invalidDonorWizardField(step, true));
 
     if (invalidIndex !== -1) {
         event.preventDefault();
@@ -2129,13 +2134,6 @@ document.querySelectorAll('[data-inventory-reference-tabs]').forEach((tabs) => {
 });
 
 {
-    const search = document.querySelector('[data-staff-account-search]');
-    let timer = null;
-    search?.addEventListener('input', () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => search.form?.requestSubmit(), 350);
-    });
-
     document.querySelectorAll('[data-staff-account-filter]').forEach((filter) => {
         filter.addEventListener('change', () => filter.form?.requestSubmit());
     });

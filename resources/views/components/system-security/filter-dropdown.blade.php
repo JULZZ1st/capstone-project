@@ -1,11 +1,16 @@
 @props(['actions', 'selected' => null])
 
-<select
-    name="action"
-    class="h-9 rounded-md border-slate-300 text-xs shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
->
-    <option value="">All Actions</option>
-    @foreach ($actions as $value => $label)
-        <option value="{{ $value }}" @selected($selected === $value)>{{ $label }}</option>
-    @endforeach
-</select>
+<div class="security-action-filter min-w-0">
+    <x-form.custom-select
+        id="security-action-filter"
+        name="action"
+        placeholder="All Actions"
+        data-staff-account-filter
+        aria-label="Filter security activity by action"
+    >
+        <option value="">All Actions</option>
+        @foreach ($actions as $value => $label)
+            <option value="{{ $value }}" @selected($selected === $value)>{{ $label }}</option>
+        @endforeach
+    </x-form.custom-select>
+</div>

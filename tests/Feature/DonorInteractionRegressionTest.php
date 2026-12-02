@@ -131,7 +131,10 @@ class DonorInteractionRegressionTest extends TestCase
         City::query()->create(['code' => '723000000', 'name' => 'City of Toledo', 'region_code' => $region->code, 'province_code' => '722000000']);
         $xpath = $this->page('donors.index');
 
-        $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@data-none-province]')->length);
+        $noneProvince = $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@data-none-province]')->item(0);
+        $this->assertNotNull($noneProvince);
+        $this->assertSame('__none_province__', $noneProvince->getAttribute('value'));
+        $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@selected]')->length);
         $this->assertSame($region->code, $xpath->evaluate('string(//dialog[@id="create-donor-modal"]//input[@name="region"]/@data-code)'));
         $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="city_municipality"]/option[@data-independent-city and @value="City of Cebu"]')->length);
         $cityOptions = [];
@@ -145,6 +148,20 @@ class DonorInteractionRegressionTest extends TestCase
         $this->assertLessThan($cebuIndex, $toledoIndex);
         $this->getJson(route('locations.cities', ['region_code' => $region->code]))
             ->assertOk()->assertJsonFragment(['name' => 'City of Cebu']);
+    }
+
+    public function test_donor_wizard_final_submit_validates_hidden_steps(): void
+    {
+        $script = file_get_contents(resource_path('js/app.js'));
+
+        $this->assertStringContainsString(
+            'const invalidDonorWizardField = (step, includeHidden = false)',
+            $script,
+        );
+        $this->assertStringContainsString(
+            'steps.findIndex((step) => invalidDonorWizardField(step, true))',
+            $script,
+        );
     }
 
     public function test_donor_forms_have_unique_field_ids_on_directory_and_donation_entry_pages(): void
