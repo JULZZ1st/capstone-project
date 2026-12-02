@@ -201,7 +201,7 @@ class ReconciliationPeriodService
             ->whereIn('payment_method', config('donations.electronic_payment_methods'))
             ->where('status', 'verified')
             ->whereNull('voided_at')
-            ->whereBetween('received_at', [$start, $end])
+            ->whereReconciliationDateBetween($start, $end)
             ->sum('amount');
         $ledgerOut = (float) CashDisbursementPayment::query()
             ->forBankAccount($period->bank_account)
@@ -288,7 +288,7 @@ class ReconciliationPeriodService
                         ->eligibleForReconciliation()
                         ->forReconciliationBankAccount($bankAccount)
                         ->whereKey($item->system_record_id)
-                        ->whereDate('received_at', '<=', $entry->transaction_date->toDateString())
+                        ->whereReconciliationDateOnOrBefore($entry->transaction_date->toDateString())
                         ->where('amount', $entry->amount)
                         ->lockForUpdate()
                         ->first();

@@ -126,7 +126,7 @@ class ReconciliationDiscrepancyService
         }
 
         $recordDate = $model instanceof Contribution
-            ? $model->received_at
+            ? $model->reconciliationDate()
             : $model->payment?->payment_date;
         if ($recordDate !== null && $recordDate->gt($period->period_end->endOfDay())) {
             throw ValidationException::withMessages([

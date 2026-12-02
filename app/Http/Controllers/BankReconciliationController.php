@@ -126,7 +126,7 @@ class BankReconciliationController extends Controller
             ->eligibleForReconciliation()
             ->when($activePeriod, fn ($query, $period) => $query
                 ->forReconciliationBankAccount($period->bank_account)
-                ->whereDate('received_at', '<=', $period->period_end))
+                ->whereReconciliationDateOnOrBefore($period->period_end))
             ->with('donor:id,full_name')
             ->latest('received_at')
             ->limit(config('bank_reconciliation.limits.pending_receipts'))
@@ -175,9 +175,9 @@ class BankReconciliationController extends Controller
             : collect();
         $boardContributions = Contribution::query()->where('type', 'cash')->whereIn('payment_method', config('donations.electronic_payment_methods'))->where('status', 'verified')->whereNull('voided_at')->with(['donor:id,full_name', 'ledgerEntry'])->when($activePeriod, fn ($query, $period) => $query
             ->forReconciliationBankAccount($period->bank_account)
-            ->whereDate('received_at', '<=', $period->period_end)
+            ->whereReconciliationDateOnOrBefore($period->period_end)
             ->where(function ($query) use ($period) {
-                $query->whereDate('received_at', '>=', $period->period_start)
+                $query->whereReconciliationDateBetween($period->period_start, $period->period_end)
                     ->orWhereDoesntHave('ledgerEntry');
             }))->orderBy('received_at')->get();
         $boardDisbursements = CashDisbursement::query()

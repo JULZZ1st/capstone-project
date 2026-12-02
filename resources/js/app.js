@@ -32,6 +32,14 @@ const positionCustomSelectMenu = (wrapper) => {
     if (! trigger || ! menu) return;
 
     const rect = trigger.getBoundingClientRect();
+    const configuredMaxHeight = Number.parseFloat(getComputedStyle(menu).maxHeight);
+    const fitToViewport = (availableHeight) => {
+        const maxHeight = Number.isFinite(configuredMaxHeight)
+            ? Math.min(configuredMaxHeight, availableHeight)
+            : availableHeight;
+
+        return `${Math.max(120, maxHeight)}px`;
+    };
     const dialog = wrapper.closest('dialog');
     const dialogStyle = dialog ? getComputedStyle(dialog) : null;
     const dialogEstablishesFixedContainingBlock = dialogStyle && (
@@ -50,7 +58,7 @@ const positionCustomSelectMenu = (wrapper) => {
         menu.style.left = `${Math.round((rect.left - dialogRect.left) / scaleX)}px`;
         menu.style.top = `${Math.round((rect.bottom - dialogRect.top + 4) / scaleY)}px`;
         menu.style.width = `${Math.round(rect.width / scaleX)}px`;
-        menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+        menu.style.maxHeight = fitToViewport((window.innerHeight - rect.bottom - 16) / scaleY);
 
         return;
     }
@@ -58,7 +66,7 @@ const positionCustomSelectMenu = (wrapper) => {
     menu.style.left = `${Math.round(rect.left)}px`;
     menu.style.top = `${Math.round(rect.bottom + 4)}px`;
     menu.style.width = `${Math.round(rect.width)}px`;
-    menu.style.maxHeight = `${Math.max(120, window.innerHeight - rect.bottom - 16)}px`;
+    menu.style.maxHeight = fitToViewport(window.innerHeight - rect.bottom - 16);
 };
 
 const refreshCustomSelect = (select) => {

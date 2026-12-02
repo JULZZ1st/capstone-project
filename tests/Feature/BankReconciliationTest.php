@@ -1304,6 +1304,41 @@ XML);
             ->assertDontSee('FUTURE-EXCLUDED');
     }
 
+    public function test_bank_deposit_date_controls_donation_period_visibility_and_matching(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 1000, 'prepared_by' => $staff->id,
+        ]);
+        $entry = $this->ledgerEntry([
+            'reference_number' => 'DEPOSIT-DATE-001',
+            'transaction_date' => '2026-11-15',
+            'amount' => 1000,
+        ]);
+        $contribution = $this->electronicContribution([
+            'reference_number' => 'DEPOSIT-DATE-001',
+            'received_at' => '2026-12-01',
+            'bank_deposit_date' => '2026-11-15',
+            'amount' => 1000,
+        ]);
+
+        $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee($contribution->receipt_number);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.reconcile'), [
+            'bank_ledger_entry_id' => $entry->id,
+            'contribution_id' => $contribution->id,
+        ])->assertRedirect(route('bank-reconciliation.index'));
+
+        $this->assertDatabaseHas('bank_ledger_entries', [
+            'id' => $entry->id,
+            'status' => 'reconciled',
+            'matched_contribution_id' => $contribution->id,
+        ]);
+    }
+
     public function test_deposit_cannot_match_a_future_dated_contribution(): void
     {
         $staff = $this->userWithRole('staff');
