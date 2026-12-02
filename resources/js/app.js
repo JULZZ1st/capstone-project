@@ -73,7 +73,7 @@ const refreshCustomSelect = (select) => {
 
     const selected = select.selectedOptions[0];
     const placeholder = wrapper.dataset.customSelectPlaceholder || 'Select an option';
-    const selectedLabel = selected?.value
+    const selectedLabel = selected?.value || selected?.hasAttribute('data-none-province')
         ? selected.textContent.trim()
         : (select.dataset.customSelectEmptyLabel || placeholder);
     value.textContent = selected ? selectedLabel : placeholder;
@@ -719,8 +719,17 @@ document.addEventListener('change', (event) => {
 
     if (citySelect) {
         const section = addressSection(citySelect);
+        const province = section?.querySelector('[data-address-province]');
         const barangay = section?.querySelector('[data-address-barangay]');
-        if (! barangay) return;
+        if (! province || ! barangay) return;
+
+        const independentCity = citySelect.selectedOptions[0]?.hasAttribute('data-independent-city');
+        if (independentCity) {
+            province.value = '';
+            const noneProvince = province.querySelector('[data-none-province]');
+            if (noneProvince) noneProvince.selected = true;
+            province.dispatchEvent(new Event('custom-select-refresh', { bubbles: true }));
+        }
 
         const cityCode = selectedLocationCode(citySelect);
         if (! cityCode) {
@@ -2032,56 +2041,6 @@ document.querySelectorAll('[data-table]').forEach((table) => {
     observer.observe(scroll.querySelector('table'));
     updateOverflow();
 });
-
-// Mobile navigation stays compact; desktop keeps its independent collapse preference.
-const sidebar = document.getElementById('app-sidebar');
-const sidebarToggle = document.getElementById('sidebar-toggle');
-if (sidebar && sidebarToggle && !sidebar.dataset.sidebarControllerInitialized) {
-    sidebar.dataset.sidebarControllerInitialized = 'true';
-    const desktop = window.matchMedia('(min-width: 1024px)');
-    const storageKey = 'sidebarCollapsed';
-    let collapsed = false;
-    let mobileOpen = false;
-    try { collapsed = ['1', 'true'].includes(localStorage.getItem(storageKey)); } catch {}
-    const applySidebar = () => {
-        sidebar.classList.toggle('collapsed', desktop.matches && collapsed);
-        sidebar.classList.toggle('mobile-open', !desktop.matches && mobileOpen);
-        const expanded = desktop.matches ? !collapsed : mobileOpen;
-        sidebarToggle.setAttribute('aria-expanded', String(expanded));
-        sidebarToggle.setAttribute('aria-label', desktop.matches ? (collapsed ? 'Expand sidebar' : 'Collapse sidebar') : (expanded ? 'Close navigation' : 'Open navigation'));
-        sidebarToggle.setAttribute('title', desktop.matches ? (collapsed ? 'Expand sidebar' : 'Collapse sidebar') : (expanded ? 'Close navigation' : 'Open navigation'));
-        sidebarToggle.querySelector('.sidebar-expanded-icon')?.classList.toggle('hidden', !expanded);
-        sidebarToggle.querySelector('.sidebar-collapsed-icon')?.classList.toggle('hidden', expanded);
-    };
-    sidebarToggle.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (desktop.matches) {
-            collapsed = !collapsed;
-            try { localStorage.setItem(storageKey, collapsed ? '1' : '0'); } catch {}
-        } else {
-            mobileOpen = !mobileOpen;
-        }
-        applySidebar();
-    });
-    desktop.addEventListener('change', () => { mobileOpen = false; applySidebar(); });
-    document.addEventListener('click', (event) => {
-        if (!desktop.matches && mobileOpen && !sidebar.contains(event.target)) {
-            mobileOpen = false;
-            applySidebar();
-        }
-    });
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !desktop.matches && mobileOpen) {
-            mobileOpen = false;
-            applySidebar();
-            sidebarToggle.focus();
-        }
-    });
-    applySidebar();
-    // State is now hydrated; allow the existing toggle transitions for explicit user actions.
-    document.documentElement.classList.remove('sidebar-preload');
-}
 
 {
     const FOCUS_KEY = 'inventory-search-focus';
