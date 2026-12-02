@@ -6,6 +6,10 @@
     $restoreInput = old('_modal') === $modalKey || ($mode === 'create' && old('_modal') === null);
     $formValue = fn (string $key, mixed $fallback = null) => $restoreInput ? old($key, $fallback) : $fallback;
     $donorType = $formValue('donor_type', $donor->donor_type ?? config('donors.defaults.type'));
+    $donorStatus = $formValue('status', $donor->status ?? config('donors.defaults.status'));
+    if (! is_string($donorStatus) || ! array_key_exists($donorStatus, config('donors.statuses'))) {
+        $donorStatus = 'inactive';
+    }
     $isOrganization = $donorType === 'organization';
     $barangay = $formValue('barangay', $donor->barangay ?? $donor->barangay_area ?? null);
     $stepTitles = ['Basic & Contact Information', 'Address Information', 'Additional Information'];
@@ -86,7 +90,7 @@
                         <label for="{{ $prefix }}status" class="block text-sm font-medium text-slate-700">Status</label>
                         <select id="{{ $prefix }}status" name="status" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 px-3 pr-10 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
                             @foreach (config('donors.statuses') as $value => $label)
-                                <option value="{{ $value }}" @selected($formValue('status', $donor->status ?? config('donors.defaults.status')) === $value)>{{ $label }}</option>
+                                <option value="{{ $value }}" @selected($donorStatus === $value)>{{ $label }}</option>
                             @endforeach
                         </select>
                         <x-form.error name="status" />

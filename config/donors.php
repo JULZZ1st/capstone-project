@@ -9,7 +9,6 @@ return [
     'statuses' => [
         'active' => 'Active',
         'inactive' => 'Inactive',
-        'blocked' => 'Blocked',
     ],
 
     'contact_methods' => [

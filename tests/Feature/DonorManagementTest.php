@@ -90,6 +90,19 @@ class DonorManagementTest extends TestCase
         $response->assertSee('data-wizard-error role="alert" hidden', false);
     }
 
+    public function test_blocked_status_is_removed_and_legacy_blocked_donors_default_to_inactive(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $donor = $this->donor();
+        $donor->forceFill(['status' => 'blocked'])->save();
+
+        $response = $this->actingAs($admin)->get(route('donors.index'));
+
+        $response->assertOk()
+            ->assertDontSee('value="blocked"', false)
+            ->assertSee('value="inactive" selected', false);
+    }
+
     public function test_donor_can_be_created_with_cascading_address_selection(): void
     {
         $admin = $this->userWithRole('admin');

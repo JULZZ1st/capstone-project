@@ -57,7 +57,7 @@
                     <div><label for="audit-from" class="block text-xs font-semibold text-slate-600">From</label><input id="audit-from" name="from" type="date" value="{{ $from }}" class="report-filter-input mt-1" data-report-autosubmit></div>
                     <div><label for="audit-to" class="block text-xs font-semibold text-slate-600">To</label><input id="audit-to" name="to" type="date" value="{{ $to }}" class="report-filter-input mt-1" data-report-autosubmit></div>
                 @elseif ($tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty())
-                    <div class="w-full shrink-0 sm:w-48"><label for="reconciliation-period" class="block text-xs font-semibold text-slate-600">Period</label><select id="reconciliation-period" name="period_id" class="report-filter-select mt-1 w-full" data-report-autosubmit>@foreach($reconciliationPeriods as $periodOption)<option value="{{ $periodOption->id }}" @selected((int)$periodId === $periodOption->id)>{{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }}</option>@endforeach</select></div>
+                    <div class="w-full shrink-0 sm:w-64"><label for="reconciliation-period" class="block text-xs font-semibold text-slate-600">Period</label><select id="reconciliation-period" name="period_id" class="report-filter-select mt-1 w-full px-4" data-report-autosubmit>@foreach($reconciliationPeriods as $periodOption)<option value="{{ $periodOption->id }}" @selected((int)$periodId === $periodOption->id)>{{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }}</option>@endforeach</select></div>
                 @endif
                 @if ($tab === 'philanthropy-roster')
                     <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search Donor</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Name, email, or phone" data-report-search></div>
@@ -234,7 +234,7 @@
             <section class="rounded-lg border border-slate-200 bg-white shadow-sm">
                 <div class="flex flex-col gap-1 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div><p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Report Status: Final Auditable Ledger</p><h2 class="text-sm font-bold uppercase text-slate-950">Barangay Financial Audit Summary</h2></div>
-                    <p class="text-xs text-slate-400">{{ ucfirst($periodType) }} Cycle: {{ $report['period_label'] }}</p>
+                    <p class="text-xs text-slate-400">{{ ucfirst($periodType) }} Cycle: {{ $periodLabel }}</p>
                 </div>
                 <div class="grid gap-4 border-b border-slate-100 p-5 sm:grid-cols-3">
                     <x-dashboard.summary-card tone="positive" label="Total Reconciled Funds" value="₱{{ number_format($report['summary']['reconciled_total'], 0) }}" description="Cleared in Bank Statement" />
