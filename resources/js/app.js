@@ -84,7 +84,12 @@ const refreshCustomSelect = (select) => {
     const selectedLabel = selected?.value || selected?.hasAttribute('data-none-province')
         ? selected.textContent.trim()
         : (select.dataset.customSelectEmptyLabel || placeholder);
-    value.textContent = selected ? selectedLabel : placeholder;
+    if (value.matches('input')) {
+        value.value = selected ? selectedLabel : '';
+        value.placeholder = placeholder;
+    } else {
+        value.textContent = selected ? selectedLabel : placeholder;
+    }
     trigger.disabled = select.disabled;
     trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     trigger.setAttribute('aria-invalid', select.getAttribute('aria-invalid') === 'true' ? 'true' : 'false');
@@ -123,7 +128,7 @@ const refreshCustomSelect = (select) => {
     empty.classList.toggle('hidden', optionsContainer.children.length > 0);
 };
 
-const openCustomSelect = (wrapper) => {
+const openCustomSelect = (wrapper, clearSearch = true) => {
     const trigger = wrapper.querySelector('[data-custom-select-trigger]');
     const menu = customSelectMenu(wrapper);
     const search = wrapper.querySelector('[data-custom-select-search]');
@@ -141,7 +146,7 @@ const openCustomSelect = (wrapper) => {
     refreshCustomSelect(wrapper.querySelector('[data-custom-select-native]'));
 
     if (search) {
-        search.value = '';
+        if (clearSearch) search.value = '';
         search.focus();
     } else {
         menu.querySelector('[data-custom-select-option][aria-selected="true"]')?.focus();
@@ -163,6 +168,7 @@ const closeCustomSelect = (wrapper, restoreFocus = false) => {
     menu.style.maxHeight = '';
     trigger.setAttribute('aria-expanded', 'false');
     trigger.querySelector('[data-custom-select-chevron]')?.classList.remove('rotate-180');
+    refreshCustomSelect(wrapper.querySelector('[data-custom-select-native]'));
     if (restoreFocus) trigger.focus();
 };
 
@@ -202,7 +208,7 @@ document.addEventListener('click', (event) => {
 
     if (trigger) {
         const parent = trigger.closest('[data-custom-select]');
-        if (parent?.hasAttribute('data-custom-select-open')) {
+        if (parent?.hasAttribute('data-custom-select-open') && ! parent.hasAttribute('data-custom-select-combobox')) {
             closeCustomSelect(parent);
         } else if (parent) {
             openCustomSelect(parent);
@@ -225,7 +231,11 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
     const search = event.target.closest('[data-custom-select-search]');
-    if (search) filterCustomSelectOptions(customSelectWrapperForTarget(search), search.value);
+    const wrapper = search && customSelectWrapperForTarget(search);
+
+    if (! search || ! wrapper) return;
+    if (! wrapper.hasAttribute('data-custom-select-open')) openCustomSelect(wrapper, false);
+    filterCustomSelectOptions(wrapper, search.value);
 });
 
 document.addEventListener('keydown', (event) => {
