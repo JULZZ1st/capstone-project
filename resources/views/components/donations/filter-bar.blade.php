@@ -36,75 +36,8 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
-
-        <label class="w-[185px] shrink-0">
-            <span class="sr-only">Date from</span>
-
-            <input
-                id="date_from"
-                name="date_from"
-                type="date"
-                value="{{ $filters['date_from'] ?? '' }}"
-                aria-label="Date from"
-                class="block h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:ring-blue-500"
-                data-donation-live-filter
-            >
-        </label>
-
-        <label class="w-[185px] shrink-0">
-            <span class="sr-only">Date to</span>
-
-            <input
-                id="date_to"
-                name="date_to"
-                type="date"
-                value="{{ $filters['date_to'] ?? '' }}"
-                aria-label="Date to"
-                class="block h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-sm focus:border-blue-500 focus:ring-blue-500"
-                data-donation-live-filter
-            >
-        </label>
-
-        <select
-            id="type"
-            name="type"
-            aria-label="Donation type"
-            class="block h-10 w-[150px] shrink-0 rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-sm leading-5 text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            data-donation-live-filter
-        >
-            <option value="">All types</option>
-
-            @foreach ($types as $value => $label)
-                <option
-                    value="{{ $value }}"
-                    @selected(($filters['type'] ?? '') === $value)
-                >
-                    {{ $label }}
-                </option>
-            @endforeach
-        </select>
-
-        <select
-            id="status"
-            name="status"
-            aria-label="Donation status"
-            class="block h-10 w-[145px] shrink-0 rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-sm leading-5 text-slate-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            data-donation-live-filter
-        >
-            <option value="">All statuses</option>
-
-            @foreach ($statuses as $value => $status)
-                @continue($value === 'received')
-                <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>
-                    {{ $status['label'] }}
-                </option>
-            @endforeach
-        </select>
-
-        {{-- Action Buttons --}}
         <div class="flex shrink-0 items-center gap-2">
             {{ $slot }}
         </div>
-
     </div>
 </form>

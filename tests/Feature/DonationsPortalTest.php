@@ -83,16 +83,18 @@ class DonationsPortalTest extends TestCase
         $this->assertTrue(Schema::hasColumn('cash_disbursements', 'supporting_reference'));
     }
 
-    public function test_donations_portal_retains_live_search_and_type_and_status_filters(): void
+    public function test_donations_portal_retains_live_search_without_extra_filter_controls(): void
     {
         $response = $this->actingAs(User::factory()->create())->get(route('donations.index'));
 
         $response->assertOk()
             ->assertSee('Search donations')
-            ->assertSee('All types')
-            ->assertSee('All statuses')
+            ->assertDontSee('All types')
+            ->assertDontSee('All statuses')
+            ->assertDontSee('aria-label="Date from"', false)
+            ->assertDontSee('aria-label="Date to"', false)
             ->assertSee('data-donation-live-search', false)
-            ->assertSee('data-donation-live-filter', false)
+            ->assertDontSee('data-donation-live-filter', false)
             ->assertDontSee('Cash starts as Pending')
             ->assertDontSee('Reset filters')
             ->assertDontSee('Campaign')

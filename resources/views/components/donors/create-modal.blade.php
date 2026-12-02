@@ -34,7 +34,7 @@
 
         <div class="flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-6">
             <button type="button" class="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45" data-wizard-back disabled>Back</button>
-            <div class="flex items-center gap-2">
+            <div class="ml-auto flex items-center gap-3">
                 <button type="button" class="h-9 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-dialog-close="{{ $dialogId }}">Cancel</button>
                 <button type="button" class="h-9 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800" data-wizard-next>Next</button>
                 <x-button class="h-9 w-auto rounded-lg px-5" data-wizard-submit hidden>Save Donor Profile</x-button>
