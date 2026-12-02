@@ -58,8 +58,55 @@ class BankReconciliationTest extends TestCase
         $details->assertSee('data-transaction-view-panel="needs"', false);
         $details->assertSee('class="hidden" data-transaction-view-panel="all" data-bank-transaction-table', false);
         $details->assertSee('data-dialog-open="bank-period-modal"', false);
+        $details->assertSee('expectedDate.setUTCDate(1)', false);
         $details->assertDontSee('data-period-selector', false);
         $details->assertDontSee('h-[calc(100dvh-12rem)]', false);
+    }
+
+    public function test_new_period_modal_exposes_locked_balances_for_automatic_carry_forward(): void
+    {
+        $staff = $this->userWithRole('staff');
+        BankReconciliation::query()->create([
+            'date' => '2026-10-31', 'period_start' => '2026-10-01', 'period_end' => '2026-10-31',
+            'opening_balance' => 198800, 'bank_ending_balance' => 201200,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
+        ]);
+
+        $response = $this->actingAs($staff)->get(route('bank-reconciliation.index'));
+
+        $response->assertOk();
+        $response->assertSee('data-new-period-form', false);
+        $response->assertSee('data-opening-balance', false);
+        $response->assertSee('data-opening-explanation-wrap', false);
+        $response->assertSee('Automatically carried forward from the locked period ending', false);
+        $response->assertSee('201200', false);
+        $response->assertSee('expectedNext.setUTCDate(1)', false);
+    }
+
+    public function test_admin_accepted_discrepancies_are_complete_for_staff_submission_tracker(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = BankReconciliation::query()->create([
+            'date' => '2026-11-30', 'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 1000, 'bank_ending_balance' => 1100,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'draft', 'prepared_by' => $staff->id,
+        ]);
+        ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'type' => 'outstanding_check', 'classification' => 'timing_difference', 'amount' => 100,
+            'explanation' => 'Issued check remains outstanding.', 'resolution_status' => 'unresolved',
+            'admin_review_status' => 'accepted', 'admin_reviewed_by' => $this->userWithRole('admin')->id,
+            'admin_reviewed_at' => now(), 'carry_forward' => true, 'adjustment_amount' => 0,
+        ]);
+        app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->recalculate($period);
+
+        $response = $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period));
+
+        $response->assertOk();
+        $response->assertSee('3. Resolve discrepancies', false);
+        $response->assertSee('bg-emerald-50 font-semibold text-emerald-800">3. Resolve discrepancies', false);
+        $response->assertDontSee('Submission is blocked by:', false);
     }
 
     public function test_incoming_matching_uses_documented_received_date_not_encoding_or_verification_time(): void
@@ -474,6 +521,49 @@ class BankReconciliationTest extends TestCase
         $response->assertRedirect();
         $period = \App\Models\BankReconciliation::query()->whereDate('period_start', '2026-11-01')->latest('id')->firstOrFail();
         $this->assertSame(5250.0, (float) $period->opening_balance);
+    }
+
+    public function test_tampered_carried_forward_starting_balance_is_rejected(): void
+    {
+        $staff = $this->userWithRole('staff');
+        BankReconciliation::query()->create([
+            'date' => '2026-10-31', 'period_start' => '2026-10-01', 'period_end' => '2026-10-31',
+            'opening_balance' => 4000, 'bank_ending_balance' => 5250,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
+        ]);
+
+        $response = $this->actingAs($staff)->post(route('bank-reconciliation.periods.store'), [
+            'period_month' => 11,
+            'period_year' => 2026,
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+            'opening_balance' => 5249.99,
+        ]);
+
+        $response->assertSessionHasErrors('opening_balance');
+        $this->assertDatabaseMissing('bank_reconciliations', ['period_start' => '2026-11-01']);
+    }
+
+    public function test_previous_locked_period_without_an_ending_balance_returns_a_clear_error(): void
+    {
+        $staff = $this->userWithRole('staff');
+        BankReconciliation::query()->create([
+            'date' => '2026-10-31', 'period_start' => '2026-10-01', 'period_end' => '2026-10-31',
+            'opening_balance' => 4000, 'bank_ending_balance' => null,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
+        ]);
+
+        $response = $this->actingAs($staff)->post(route('bank-reconciliation.periods.store'), [
+            'period_month' => 11,
+            'period_year' => 2026,
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+            'opening_balance' => 4000,
+            'opening_balance_explanation' => 'Temporary demo explanation.',
+        ]);
+
+        $response->assertSessionHasErrors([
+            'opening_balance' => 'The previous locked period has no bank ending balance to carry forward.',
+        ]);
+        $this->assertDatabaseMissing('bank_reconciliations', ['period_start' => '2026-11-01']);
     }
 
     public function test_previous_draft_period_blocks_starting_a_new_period(): void
@@ -1386,7 +1476,7 @@ XML);
             ->assertDontSee('discrepancy(ies) still need further action.');
     }
 
-    public function test_accepted_timing_difference_missing_evidence_still_needs_action_with_reason(): void
+    public function test_accepted_timing_difference_with_written_explanation_needs_no_file_upload(): void
     {
         $staff = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
@@ -1407,15 +1497,14 @@ XML);
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $missingEvidence, 'accepted']))->assertRedirect();
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $ineligibleType, 'accepted']))->assertRedirect();
 
-        $this->assertSame('missing_evidence', $missingEvidence->fresh()->remainingActionReason());
+        $this->assertNull($missingEvidence->fresh()->remainingActionReason());
         $this->assertSame('ineligible_type', $ineligibleType->fresh()->remainingActionReason());
         $this->assertSame('unresolved', $missingEvidence->fresh()->resolution_status);
         $this->assertSame('unresolved', $ineligibleType->fresh()->resolution_status);
 
         $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
             ->assertOk()
-            ->assertSee('2 discrepancy(ies) still need further action.')
-            ->assertSee('accepted but missing an evidence reference')
+            ->assertSee('1 discrepancy(ies) still need further action.')
             ->assertSee('accepted but not an eligible carry-forward type');
     }
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BankLedgerEntry;
+use App\Models\BankReconciliation;
 use App\Models\CashDisbursement;
 use App\Models\Role;
 use App\Models\SecurityActivityEvent;
@@ -88,6 +89,55 @@ class WithdrawalMatchSuggestionTest extends TestCase
         $this->assertSame('unreconciled', $entry->fresh()->status);
         $this->assertDatabaseHas('bank_match_suggestions', ['bank_ledger_entry_id' => $entry->id, 'cash_disbursement_id' => $request->id, 'status' => 'rejected']);
         $this->assertDatabaseHas('security_activity_events', ['action' => 'bank_reconciliation_suggestion_rejected']);
+    }
+
+    public function test_rejected_suggestion_is_absent_from_the_refreshed_reconciliation_page(): void
+    {
+        $admin = $this->admin();
+        $period = BankReconciliation::query()->create([
+            'date' => '2026-11-30', 'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 201200, 'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'draft',
+        ]);
+        $request = $this->approvedRequest($admin, ['amount' => 100, 'purpose' => 'Supplies']);
+        $request->payment()->create(['payment_date' => '2026-11-10', 'amount' => 100, 'payment_method' => 'bank_transfer', 'reference_number' => 'SUP-REFRESH-1', 'released_by' => $admin->id, 'released_at' => '2026-11-10 10:00:00', 'bank_account' => 'LANDBANK Barangay Operating Account']);
+        $entry = $this->withdrawal(['amount' => 100, 'description' => 'Supplies', 'reference_number' => 'SUP-REFRESH-1', 'bank_account' => 'LANDBANK Barangay Operating Account']);
+
+        $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee('suggestion-confirm-form', false);
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.withdrawals.suggestions.reject', $entry), [
+            'cash_disbursement_id' => $request->id,
+            'suggestion_withdrawal_id' => $entry->id,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertDontSee('suggestion-confirm-form', false)
+            ->assertSee('No eligible suggested matches are available.');
+    }
+
+    public function test_confirmed_suggestion_reconciles_the_withdrawal_and_removes_it_after_refresh(): void
+    {
+        $admin = $this->admin();
+        $period = BankReconciliation::query()->create([
+            'date' => '2026-11-30', 'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 201200, 'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'draft',
+        ]);
+        $request = $this->approvedRequest($admin, ['amount' => 100, 'purpose' => 'Supplies']);
+        $request->payment()->create(['payment_date' => '2026-11-10', 'amount' => 100, 'payment_method' => 'bank_transfer', 'reference_number' => 'SUP-CONFIRM-1', 'released_by' => $admin->id, 'released_at' => '2026-11-10 10:00:00', 'bank_account' => 'LANDBANK Barangay Operating Account']);
+        $entry = $this->withdrawal(['amount' => 100, 'description' => 'Supplies', 'reference_number' => 'SUP-CONFIRM-1', 'bank_account' => 'LANDBANK Barangay Operating Account']);
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.withdrawals.reconcile', $entry), [
+            'disbursement_ids' => [$request->id],
+            'suggestion_withdrawal_id' => $entry->id,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('bank_ledger_entries', ['id' => $entry->id, 'status' => 'reconciled']);
+        $this->assertDatabaseHas('bank_withdrawal_disbursement_matches', ['bank_ledger_entry_id' => $entry->id, 'cash_disbursement_id' => $request->id]);
+        $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertDontSee('suggestion-confirm-form', false);
     }
 
     private function admin(): User
