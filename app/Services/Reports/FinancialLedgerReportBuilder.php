@@ -47,6 +47,7 @@ class FinancialLedgerReportBuilder
 
         return [
             'period' => $periodStart,
+            'period_label' => $periodStart->format('F Y'),
             'summary' => array_merge($this->summarize($contributions, $disbursements, $actualPaymentTotal), [
                 'actual_payment_total' => $actualPaymentTotal,
                 'bank_cleared_total' => (float) $bankEntries->where('status', 'reconciled')->sum('amount'),
