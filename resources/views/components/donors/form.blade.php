@@ -30,6 +30,16 @@
     $addressOptions = app(\App\Services\Donors\ResolveDonorAddressOptions::class)
         ->handle($selectedRegionName, $selectedProvinceName, $selectedCityName, $selectedBarangayName);
 
+    // Keep the commonly used independent city available even when the create
+    // form starts with Cebu province selected. The province is adjusted by
+    // the address cascade when this option is chosen.
+    $cityOfCebu = $addressOptions['region']?->code === '700000000'
+        ? \Schoolees\Psgc\Models\City::query()
+            ->where('name', 'City of Cebu')
+            ->where('region_code', '700000000')
+            ->first(['code', 'name'])
+        : null;
+
     // A matched city with no matched province can only come from the
     // province-independent (HUC/ICC) branch of the resolver, so this is a
     // reliable "no province applies" signal rather than "no match yet".
@@ -201,8 +211,16 @@
                             <option value="{{ $selectedCityName }}" selected>{{ $selectedCityName }}</option>
                         @endif
                         @foreach ($addressOptions['cities'] as $city)
-                            <option value="{{ $city->name }}" data-code="{{ $city->code }}" @selected($addressOptions['city']?->code === $city->code)>{{ $city->name }}</option>
+                            @if (! $cityOfCebu || $city->code !== $cityOfCebu->code)
+                                <option value="{{ $city->name }}" data-code="{{ $city->code }}" @selected($addressOptions['city']?->code === $city->code)>{{ $city->name }}</option>
+                            @endif
+                            @if ($cityOfCebu && $city->name === 'City of Toledo')
+                                <option value="{{ $cityOfCebu->name }}" data-code="{{ $cityOfCebu->code }}" data-independent-city @selected($selectedCityName === $cityOfCebu->name)>{{ $cityOfCebu->name }}</option>
+                            @endif
                         @endforeach
+                        @if ($cityOfCebu && ! $addressOptions['cities']->contains('name', 'City of Toledo'))
+                            <option value="{{ $cityOfCebu->name }}" data-code="{{ $cityOfCebu->code }}" data-independent-city @selected($selectedCityName === $cityOfCebu->name)>{{ $cityOfCebu->name }}</option>
+                        @endif
                     </x-form.custom-select>
                 </div>
                 <x-form.error name="city_municipality" />

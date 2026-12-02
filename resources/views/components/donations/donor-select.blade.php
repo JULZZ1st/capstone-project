@@ -11,6 +11,7 @@
                     placeholder="Anonymous donation"
                     searchable
                     data-donor-select-native
+                    data-custom-select-empty-label="Anonymous donation"
                     aria-label="Donor"
                 >
                     <option value="">Anonymous donation</option>
