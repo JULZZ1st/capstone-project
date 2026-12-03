@@ -166,6 +166,16 @@ class DonorController extends Controller
 
         return Donor::query()
             ->select(['id', 'donor_type', 'first_name', 'last_name', 'full_name', 'email', 'contact_number'])
+            ->where(function ($query) use ($email, $contactNumber): void {
+                if ($email !== null) {
+                    $query->where('email', $email);
+                }
+
+                if ($contactNumber !== '') {
+                    $method = $email !== null ? 'orWhere' : 'where';
+                    $query->{$method}('contact_number', $contactNumber);
+                }
+            })
             ->get()
             ->contains(function (Donor $donor) use ($data, $email, $contactNumber): bool {
                 if ($this->normalizedDonorIdentity($donor->getAttributes()) !== $this->normalizedDonorIdentity($data)) {

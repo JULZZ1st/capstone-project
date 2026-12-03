@@ -190,7 +190,7 @@
                 <div class="mt-1.5 min-w-0">
                     <x-form.custom-select id="{{ $prefix }}province" name="province" placeholder="Select Province" compact data-address-province aria-label="Province" :disabled="! $addressOptions['region'] && blank($selectedProvinceName)">
                         <option value="" @selected(blank($selectedProvinceName) && ! $provinceIsNoneApplicable)>Select Province</option>
-                        <option value="" data-none-province @selected($provinceIsNoneApplicable)>Not Applicable (Independent City)</option>
+                        <option value="__none_province__" data-none-province @selected($provinceIsNoneApplicable)>Not Applicable (Independent City)</option>
                         @if (filled($selectedProvinceName) && ! $addressOptions['province'])
                             <option value="{{ $selectedProvinceName }}" selected>{{ $selectedProvinceName }}</option>
                         @endif

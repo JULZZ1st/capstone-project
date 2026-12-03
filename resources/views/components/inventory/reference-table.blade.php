@@ -1,4 +1,4 @@
-@props(['title', 'items', 'storeRoute', 'updateRouteName', 'deleteRouteName', 'deactivateRouteName', 'reactivateRouteName', 'dialogId', 'panelId'])
+@props(['title', 'items', 'storeRoute', 'updateRouteName', 'deleteRouteName', 'deactivateRouteName', 'reactivateRouteName', 'dialogId', 'panelId', 'showLifecycleActions' => true])
 
 <section id="{{ $panelId }}" role="tabpanel" data-reference-panel="{{ Illuminate\Support\Str::lower($title) }}" @hidden($title !== 'Categories') class="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
     <div class="mb-3 flex justify-end">
@@ -40,15 +40,15 @@
                                 <div class="flex justify-end gap-2">
                                     <button type="button" class="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50" data-dialog-open="{{ $dialogId }}-edit-{{ $item->id }}">Edit</button>
 
-                                    @if ($item->is_active && $inUse)
+                                    @if ($showLifecycleActions && $item->is_active && $inUse)
                                         <button type="button" class="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50" data-dialog-open="{{ $dialogId }}-deactivate-{{ $item->id }}">Deactivate</button>
                                     @endif
 
-                                    @if (! $item->is_active)
+                                    @if ($showLifecycleActions && ! $item->is_active)
                                         <button type="button" class="rounded-md border border-emerald-300 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50" data-dialog-open="{{ $dialogId }}-reactivate-{{ $item->id }}">Reactivate</button>
                                     @endif
 
-                                    @if (! $inUse)
+                                    @if (! $inUse || ! $showLifecycleActions)
                                         <button type="button" class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50" data-dialog-open="{{ $dialogId }}-delete-{{ $item->id }}">Delete</button>
                                     @endif
                                 </div>
@@ -81,7 +81,7 @@
         :title="'Edit '.Illuminate\Support\Str::singular($title)"
     />
 
-    @if ($item->is_active && $inUse)
+    @if ($showLifecycleActions && $item->is_active && $inUse)
         <x-inventory.confirm-action-dialog
             :dialog-id="$dialogId.'-deactivate-'.$item->id"
             :action="route($deactivateRouteName, $item)"
@@ -97,7 +97,7 @@
         </x-inventory.confirm-action-dialog>
     @endif
 
-    @if (! $item->is_active)
+    @if ($showLifecycleActions && ! $item->is_active)
         <x-inventory.confirm-action-dialog
             :dialog-id="$dialogId.'-reactivate-'.$item->id"
             :action="route($reactivateRouteName, $item)"
@@ -109,7 +109,7 @@
         </x-inventory.confirm-action-dialog>
     @endif
 
-    @if (! $inUse)
+    @if (! $inUse || ! $showLifecycleActions)
         <x-inventory.confirm-action-dialog
             :dialog-id="$dialogId.'-delete-'.$item->id"
             :action="route($deleteRouteName, $item)"
@@ -118,7 +118,7 @@
             confirm-label="Delete"
             confirm-variant="danger"
         >
-            <p>Deleting <strong>{{ $item->label }}</strong> permanently removes it. It is not used by any inventory items, so this cannot be undone.</p>
+            <p>Deleting <strong>{{ $item->label }}</strong> permanently removes it. @if ($inUse) This action will be rejected while the {{ Illuminate\Support\Str::singular($title) }} is still in use or has subcategories. @else This cannot be undone. @endif</p>
         </x-inventory.confirm-action-dialog>
     @endif
 @endforeach

@@ -157,6 +157,23 @@ class Contribution extends Model
         });
     }
 
+    public function scopeWhereReconciliationDateBetween($query, mixed $from, mixed $to)
+    {
+        $dateExpression = "COALESCE(CASE WHEN payment_method = 'bank_transfer' THEN bank_deposit_date WHEN payment_method = 'check' THEN check_date ELSE received_at END, received_at)";
+
+        return $query->whereRaw("DATE({$dateExpression}) BETWEEN DATE(?) AND DATE(?)", [
+            $from,
+            $to,
+        ]);
+    }
+
+    public function scopeWhereReconciliationDateOnOrBefore($query, mixed $date)
+    {
+        $dateExpression = "COALESCE(CASE WHEN payment_method = 'bank_transfer' THEN bank_deposit_date WHEN payment_method = 'check' THEN check_date ELSE received_at END, received_at)";
+
+        return $query->whereRaw("DATE({$dateExpression}) <= DATE(?)", [$date]);
+    }
+
     public function scopeType($query, ?string $type)
     {
         return $type ? $query->where('type', $type) : $query;

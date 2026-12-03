@@ -127,6 +127,20 @@ class SampleBarangayDataSeeder extends Seeder
             ['key' => '010', 'donor' => '010', 'type' => 'cash', 'status' => 'received', 'amount' => 6500, 'method' => 'cash', 'campaign' => 'sample-ayuda-kabuhayan-2026', 'note' => 'Cash received and queued for verification.'],
         ];
 
+        // These records are consumed by the October SAMPLE-BANK fixture. Keep
+        // their dates deterministic so a rerun cannot create a future-dated
+        // donation relative to its matched bank statement row.
+        $receivedDates = [
+            '001' => '2026-10-13 09:00:00', '002' => '2026-10-14 09:00:00', '003' => '2026-10-15 09:00:00',
+            '004' => '2026-10-16 09:00:00', '005' => '2026-10-17 09:00:00', '006' => '2026-10-18 09:00:00',
+            '007' => '2026-10-19 09:00:00', '008' => '2026-10-20 09:00:00', '009' => '2026-10-20 09:00:00', '010' => '2026-10-22 09:00:00',
+        ];
+        $verifiedDates = [
+            '001' => '2026-10-15 09:00:00', '002' => '2026-10-16 09:00:00', '003' => '2026-10-17 09:00:00',
+            '005' => '2026-10-19 09:00:00', '006' => '2026-10-20 09:00:00', '007' => '2026-10-21 09:00:00',
+            '009' => '2026-10-21 09:00:00',
+        ];
+
         $contributions = [];
         foreach ($definitions as $definition) {
             $reference = 'SAMPLE-DON-'.$definition['key'];
@@ -144,8 +158,8 @@ class SampleBarangayDataSeeder extends Seeder
                     'payment_method' => $definition['method'],
                     'reference_number' => $reference,
                     'notes' => $definition['note'],
-                    'received_at' => now()->subDays(12 - (int) $definition['key']),
-                    'verified_at' => in_array($definition['status'], ['verified', 'distributed'], true) ? now()->subDays(10 - (int) $definition['key']) : null,
+                    'received_at' => $receivedDates[$definition['key']],
+                    'verified_at' => $verifiedDates[$definition['key']] ?? null,
                 ],
             );
         }
@@ -226,14 +240,14 @@ class SampleBarangayDataSeeder extends Seeder
     private function seedInventory(int $workspaceId, int $adminId, array $donors, array $contributions): void
     {
         $definitions = [
-            ['key' => '001', 'name' => 'Premium Rice 25kg', 'category' => 'food', 'subcategory' => 'rice_grains', 'unit' => 'sack', 'quantity' => 45, 'reserve' => 20, 'value' => 1125, 'status' => 'active', 'location' => 'Main Storage A', 'expiry' => null],
+            ['key' => '001', 'name' => 'Rice 25kg', 'category' => 'food', 'subcategory' => 'rice_grains', 'unit' => 'sack', 'quantity' => 45, 'reserve' => 20, 'value' => 1125, 'status' => 'active', 'location' => 'Main Storage A', 'expiry' => null],
             ['key' => '002', 'name' => 'Canned Sardines', 'category' => 'food', 'subcategory' => 'canned_goods', 'unit' => 'can', 'quantity' => 180, 'reserve' => 100, 'value' => 70, 'status' => 'active', 'location' => 'Main Storage B', 'expiry' => null],
             ['key' => '003', 'name' => 'Family Hygiene Kit', 'category' => 'hygiene_supplies', 'subcategory' => 'cleaning_hygiene', 'unit' => 'pack', 'quantity' => 35, 'reserve' => 40, 'value' => 250, 'status' => 'active', 'location' => 'Relief Room', 'expiry' => null],
-            ['key' => '004', 'name' => 'First-Aid Kit', 'category' => 'medical_supplies', 'subcategory' => 'first_aid', 'unit' => 'box', 'quantity' => 12, 'reserve' => 20, 'value' => 850, 'status' => 'active', 'location' => 'Health Station Cabinet', 'expiry' => null],
+            ['key' => '004', 'name' => 'First Aid Kit', 'category' => 'medical_supplies', 'subcategory' => 'first_aid', 'unit' => 'box', 'quantity' => 12, 'reserve' => 20, 'value' => 850, 'status' => 'active', 'location' => 'Health Station Cabinet', 'expiry' => null],
             ['key' => '005', 'name' => 'Reusable Raincoat', 'category' => 'clothing', 'subcategory' => 'jackets', 'unit' => 'piece', 'quantity' => 80, 'reserve' => 30, 'value' => 250, 'status' => 'active', 'location' => 'Relief Room', 'expiry' => null],
             ['key' => '006', 'name' => 'LED Emergency Lamp', 'category' => 'electronics', 'subcategory' => null, 'unit' => 'piece', 'quantity' => 0, 'reserve' => 10, 'value' => 650, 'status' => 'active', 'location' => 'Equipment Cabinet', 'expiry' => null],
             ['key' => '007', 'name' => 'Bottled Water 1.5L', 'category' => 'water_beverages', 'subcategory' => null, 'unit' => 'bottle', 'quantity' => 96, 'reserve' => 60, 'value' => 35, 'status' => 'active', 'location' => 'Main Storage C', 'expiry' => now()->addMonths(8)->toDateString()],
-            ['key' => '008', 'name' => 'Blanket', 'category' => 'bedding_linens', 'subcategory' => null, 'unit' => 'piece', 'quantity' => 25, 'reserve' => 10, 'value' => 500, 'status' => 'active', 'location' => 'Relief Room', 'expiry' => null],
+            ['key' => '008', 'name' => 'Emergency Blanket', 'category' => 'bedding_linens', 'subcategory' => null, 'unit' => 'piece', 'quantity' => 25, 'reserve' => 10, 'value' => 500, 'status' => 'active', 'location' => 'Relief Room', 'expiry' => null],
             ['key' => '009', 'name' => 'Used Folding Chair', 'category' => 'furniture', 'subcategory' => null, 'unit' => 'piece', 'quantity' => 18, 'reserve' => 5, 'value' => 400, 'status' => 'inactive', 'location' => 'Old Barangay Hall', 'expiry' => null],
             ['key' => '010', 'name' => 'Damaged Tarpaulin', 'category' => 'shelter_materials', 'subcategory' => null, 'unit' => 'piece', 'quantity' => 4, 'reserve' => 2, 'value' => 300, 'status' => 'archived', 'location' => 'Quarantine Storage', 'expiry' => null],
         ];
@@ -304,6 +318,12 @@ class SampleBarangayDataSeeder extends Seeder
             ['key' => '010', 'description' => 'Unmatched ATM withdrawal - emergency petty cash', 'amount' => 2500, 'type' => 'withdrawal', 'method' => 'atm', 'status' => 'unreconciled'],
         ];
 
+        $transactionDates = [
+            '001' => '2026-10-17', '002' => '2026-10-18', '003' => '2026-10-19', '004' => '2026-10-20',
+            '005' => '2026-10-21', '006' => '2026-10-22', '007' => '2026-10-23', '008' => '2026-10-24',
+            '009' => '2026-10-25', '010' => '2026-10-26',
+        ];
+
         foreach ($entries as $entry) {
             $contribution = isset($entry['contribution']) ? $contributions[$entry['contribution']] : null;
             $ledger = BankLedgerEntry::query()->updateOrCreate(
@@ -315,7 +335,7 @@ class SampleBarangayDataSeeder extends Seeder
                     'description' => $entry['description'],
                     'reference_number' => 'SAMPLE-BANK-REF-'.$entry['key'],
                     'amount' => $entry['amount'],
-                    'transaction_date' => now()->subDays(8 - (int) $entry['key'])->toDateString(),
+                    'transaction_date' => $transactionDates[$entry['key']],
                     'transaction_type' => $entry['type'],
                     'payment_method' => $entry['method'],
                     'status' => $entry['status'],

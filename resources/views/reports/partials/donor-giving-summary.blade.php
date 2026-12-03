@@ -71,7 +71,7 @@
             </div>
         @else
             <div class="min-w-0 p-4 sm:p-5">
-                <x-data-table caption="Donor giving summary" min-width="54rem" class="report-table" style="--report-table-offset: 20rem">
+                <x-data-table caption="Donor giving summary" min-width="54rem" class="report-table report-table--donor-summary" style="--report-table-offset: 20rem">
                     <x-slot:head>
                         <x-data-table.heading>Donor</x-data-table.heading>
                         <x-data-table.heading>Contact</x-data-table.heading>

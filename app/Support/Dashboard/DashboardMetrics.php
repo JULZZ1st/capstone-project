@@ -22,7 +22,7 @@ class DashboardMetrics
         $pendingStatus = config('dashboard.cash_statuses.pending');
         $verifiedStatus = config('dashboard.cash_statuses.verified');
 
-        return [
+        $dashboard = [
             'summary' => [
                 'total_cash_ledger' => Contribution::query()
                     ->where('type', 'cash')
@@ -92,6 +92,61 @@ class DashboardMetrics
                     ->get(),
             ],
         ];
+
+        return $dashboard;
+    }
+
+    public function buildForDashboard(): array
+    {
+        $workspaceId = app(WorkspaceContext::class)->requireId();
+        $limit = config('dashboard.limits.recent_items');
+        $pendingStatus = config('dashboard.cash_statuses.pending');
+        $verifiedStatus = config('dashboard.cash_statuses.verified');
+
+        return [
+            'summary' => [
+                'total_cash_ledger' => Contribution::query()
+                    ->where('type', 'cash')
+                    ->where('status', $verifiedStatus)
+                    ->whereNull('voided_at')
+                    ->sum('amount'),
+                'pending_cash_verification' => Contribution::query()
+                    ->where('type', 'cash')
+                    ->where('status', $pendingStatus)
+                    ->whereNull('voided_at')
+                    ->count(),
+                'in_kind_batches' => Cache::remember(
+                    "dashboard.workspace.{$workspaceId}.summary.in_kind_batches",
+                    config('dashboard.cache.safe_summary_ttl'),
+                    fn (): int => InventoryItem::query()->count(),
+                ),
+                'registered_donors' => Cache::remember(
+                    "dashboard.workspace.{$workspaceId}.summary.registered_donors",
+                    config('dashboard.cache.safe_summary_ttl'),
+                    fn (): int => Donor::query()->registered()->count(),
+                ),
+            ],
+            'system_log_activity' => $this->systemLogActivity($limit),
+            'recent_donations' => Contribution::query()
+                ->select(['id', 'donor_id', 'type', 'amount', 'received_at', 'created_at'])
+                ->with('donor:id,full_name')
+                ->withCount('items')
+                ->latest('received_at')
+                ->latest()
+                ->limit($limit)
+                ->get(),
+            'disbursements' => [
+                'total_disbursed' => CashDisbursementPayment::query()
+                    ->whereHas('disbursement', fn ($query) => $query->where('status', 'approved')->whereNull('voided_at'))
+                    ->sum('amount'),
+                'recent' => CashDisbursement::query()
+                    ->select(['id', 'purpose', 'amount', 'status', 'requested_by', 'created_at'])
+                    ->with('requester:id,first_name,last_name,name')
+                    ->latest()
+                    ->limit($limit)
+                    ->get(),
+            ],
+        ];
     }
 
     private function staffFinanceActionItems(string $pendingStatus): array
@@ -116,9 +171,7 @@ class DashboardMetrics
             'bank_withdrawals_awaiting_reconciliation' => $withdrawalsToReview->count(),
             'discrepancies_requiring_review' => $discrepanciesToReview->count(),
             'unresolved_difference_amount' => (clone $discrepanciesToReview)
-                ->select('discrepancy_amount')
-                ->get()
-                ->sum(fn (BankLedgerEntry $entry): float => abs((float) $entry->discrepancy_amount)),
+                ->sum(DB::raw('ABS(discrepancy_amount)')),
         ];
     }
 

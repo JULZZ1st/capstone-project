@@ -7,7 +7,9 @@
     @php
         $summary = $dashboard['summary'];
         $greetingUser = auth()->user();
-        $greetingName = $greetingUser?->first_name ?: $greetingUser?->name ?: 'there';
+        $greetingName = $greetingUser?->hasRole('admin')
+            ? 'Admin'
+            : ($greetingUser?->last_name ?: $greetingUser?->name ?: 'there');
     @endphp
 
     <div class="space-y-6">

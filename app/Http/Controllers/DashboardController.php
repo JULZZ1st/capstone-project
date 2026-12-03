@@ -10,7 +10,7 @@ class DashboardController extends Controller
     public function __invoke(DashboardMetrics $metrics): View
     {
         return view('dashboard', [
-            'dashboard' => $metrics->build(),
+            'dashboard' => $metrics->buildForDashboard(),
         ]);
     }
 }

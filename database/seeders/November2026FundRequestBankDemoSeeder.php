@@ -15,6 +15,7 @@ use App\Services\Disbursements\GenerateDvNumber;
 use App\Services\Disbursements\RecordDisbursementPayment;
 use App\Services\Disbursements\RequestDisbursement;
 use App\Support\Workspaces\WorkspaceContext;
+use App\Support\Disbursements\DemoSignedVoucherPdf;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
@@ -174,10 +175,8 @@ class November2026FundRequestBankDemoSeeder extends Seeder
     {
         Gate::forUser($staff)->authorize('uploadSignedVoucher', $request);
         $path = 'disbursements/'.$request->id.'/signed-vouchers/'.self::MARKER.'-'.$request->id.'.pdf';
-        $pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n";
-        if (! Storage::disk('local')->exists($path)) {
-            Storage::disk('local')->put($path, $pdf);
-        }
+        $pdf = DemoSignedVoucherPdf::make('November 2026 Fund Request Signed DV');
+        Storage::disk('local')->put($path, $pdf);
         if (! Storage::disk('local')->exists($path)) {
             throw new RuntimeException('Unable to store the signed voucher demo fixture.');
         }

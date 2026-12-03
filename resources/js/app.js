@@ -32,6 +32,14 @@ const positionCustomSelectMenu = (wrapper) => {
     if (! trigger || ! menu) return;
 
     const rect = trigger.getBoundingClientRect();
+    const configuredMaxHeight = Number.parseFloat(getComputedStyle(menu).maxHeight);
+    const fitToViewport = (availableHeight) => {
+        const maxHeight = Number.isFinite(configuredMaxHeight)
+            ? Math.min(configuredMaxHeight, availableHeight)
+            : availableHeight;
+
+        return `${Math.max(120, maxHeight)}px`;
+    };
     const dialog = wrapper.closest('dialog');
     const dialogStyle = dialog ? getComputedStyle(dialog) : null;
     const dialogEstablishesFixedContainingBlock = dialogStyle && (
@@ -50,7 +58,7 @@ const positionCustomSelectMenu = (wrapper) => {
         menu.style.left = `${Math.round((rect.left - dialogRect.left) / scaleX)}px`;
         menu.style.top = `${Math.round((rect.bottom - dialogRect.top + 4) / scaleY)}px`;
         menu.style.width = `${Math.round(rect.width / scaleX)}px`;
-        menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+        menu.style.maxHeight = fitToViewport((window.innerHeight - rect.bottom - 16) / scaleY);
 
         return;
     }
@@ -58,7 +66,7 @@ const positionCustomSelectMenu = (wrapper) => {
     menu.style.left = `${Math.round(rect.left)}px`;
     menu.style.top = `${Math.round(rect.bottom + 4)}px`;
     menu.style.width = `${Math.round(rect.width)}px`;
-    menu.style.maxHeight = `${Math.max(120, window.innerHeight - rect.bottom - 16)}px`;
+    menu.style.maxHeight = fitToViewport(window.innerHeight - rect.bottom - 16);
 };
 
 const refreshCustomSelect = (select) => {
@@ -76,12 +84,18 @@ const refreshCustomSelect = (select) => {
     const selectedLabel = selected?.value || selected?.hasAttribute('data-none-province')
         ? selected.textContent.trim()
         : (select.dataset.customSelectEmptyLabel || placeholder);
-    value.textContent = selected ? selectedLabel : placeholder;
+    if (value.matches('input')) {
+        value.value = selected ? selectedLabel : '';
+        value.placeholder = placeholder;
+    } else {
+        value.textContent = selected ? selectedLabel : placeholder;
+    }
     trigger.disabled = select.disabled;
     trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     trigger.setAttribute('aria-invalid', select.getAttribute('aria-invalid') === 'true' ? 'true' : 'false');
-    trigger.id = `${select.id}-trigger`;
-    menu.id = `${select.id}-menu`;
+    const publicId = wrapper.dataset.customSelectId || select.id.replace(/-native$/, '');
+    trigger.id = publicId;
+    menu.id = `${publicId}-menu`;
     menu.dataset.customSelectOwner = select.id;
     trigger.setAttribute('aria-controls', menu.id);
     menu.setAttribute('aria-labelledby', trigger.id);
@@ -114,7 +128,7 @@ const refreshCustomSelect = (select) => {
     empty.classList.toggle('hidden', optionsContainer.children.length > 0);
 };
 
-const openCustomSelect = (wrapper) => {
+const openCustomSelect = (wrapper, clearSearch = true) => {
     const trigger = wrapper.querySelector('[data-custom-select-trigger]');
     const menu = customSelectMenu(wrapper);
     const search = wrapper.querySelector('[data-custom-select-search]');
@@ -132,7 +146,7 @@ const openCustomSelect = (wrapper) => {
     refreshCustomSelect(wrapper.querySelector('[data-custom-select-native]'));
 
     if (search) {
-        search.value = '';
+        if (clearSearch) search.value = '';
         search.focus();
     } else {
         menu.querySelector('[data-custom-select-option][aria-selected="true"]')?.focus();
@@ -154,6 +168,7 @@ const closeCustomSelect = (wrapper, restoreFocus = false) => {
     menu.style.maxHeight = '';
     trigger.setAttribute('aria-expanded', 'false');
     trigger.querySelector('[data-custom-select-chevron]')?.classList.remove('rotate-180');
+    refreshCustomSelect(wrapper.querySelector('[data-custom-select-native]'));
     if (restoreFocus) trigger.focus();
 };
 
@@ -193,7 +208,7 @@ document.addEventListener('click', (event) => {
 
     if (trigger) {
         const parent = trigger.closest('[data-custom-select]');
-        if (parent?.hasAttribute('data-custom-select-open')) {
+        if (parent?.hasAttribute('data-custom-select-open') && ! parent.hasAttribute('data-custom-select-combobox')) {
             closeCustomSelect(parent);
         } else if (parent) {
             openCustomSelect(parent);
@@ -216,7 +231,11 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
     const search = event.target.closest('[data-custom-select-search]');
-    if (search) filterCustomSelectOptions(customSelectWrapperForTarget(search), search.value);
+    const wrapper = search && customSelectWrapperForTarget(search);
+
+    if (! search || ! wrapper) return;
+    if (! wrapper.hasAttribute('data-custom-select-open')) openCustomSelect(wrapper, false);
+    filterCustomSelectOptions(wrapper, search.value);
 });
 
 document.addEventListener('keydown', (event) => {
@@ -637,7 +656,7 @@ const populateLocationSelect = (select, items, placeholderText, extraOption = nu
 
     if (extraOption) {
         const none = document.createElement('option');
-        none.value = '';
+        none.value = '__none_province__';
         none.dataset.noneProvince = 'true';
         none.textContent = extraOption;
         select.appendChild(none);
@@ -805,9 +824,9 @@ const setDonorWizardStep = (wizard, stepIndex) => {
     wizard.dataset.currentWizardStep = String(currentIndex);
 };
 
-const invalidDonorWizardField = (step) => Array.from(step.querySelectorAll('input, select, textarea'))
+const invalidDonorWizardField = (step, includeHidden = false) => Array.from(step.querySelectorAll('input, select, textarea'))
     .find((field) => ! field.disabled
-        && ! field.closest('[data-wizard-step]')?.hidden
+        && (includeHidden || ! field.closest('[data-wizard-step]')?.hidden)
         && ! field.checkValidity());
 
 const donorWizardFieldLabel = (field) => {
@@ -888,9 +907,14 @@ document.addEventListener('submit', (event) => {
         return;
     }
 
+    const province = form.querySelector('[data-address-province]');
+    if (province?.selectedOptions[0]?.hasAttribute('data-none-province')) {
+        province.value = '';
+    }
+
     const wizard = form.querySelector('[data-donor-form]');
     const steps = donorWizardSteps(wizard);
-    const invalidIndex = steps.findIndex((step) => invalidDonorWizardField(step));
+    const invalidIndex = steps.findIndex((step) => invalidDonorWizardField(step, true));
 
     if (invalidIndex !== -1) {
         event.preventDefault();
@@ -2110,13 +2134,6 @@ document.querySelectorAll('[data-inventory-reference-tabs]').forEach((tabs) => {
 });
 
 {
-    const search = document.querySelector('[data-staff-account-search]');
-    let timer = null;
-    search?.addEventListener('input', () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => search.form?.requestSubmit(), 350);
-    });
-
     document.querySelectorAll('[data-staff-account-filter]').forEach((filter) => {
         filter.addEventListener('change', () => filter.form?.requestSubmit());
     });
@@ -2126,10 +2143,16 @@ document.querySelectorAll('[data-account-actions]').forEach((menu) => {
     menu.addEventListener('toggle', () => {
         const panel = menu.querySelector(':scope > div');
         const trigger = menu.querySelector('summary');
-        if (! panel || ! trigger || ! menu.open) {
+        if (! menu.open) {
             panel?.removeAttribute('style');
             return;
         }
+
+        document.querySelectorAll('[data-account-actions][open]').forEach((otherMenu) => {
+            if (otherMenu !== menu) otherMenu.removeAttribute('open');
+        });
+
+        if (! panel || ! trigger) return;
 
         const triggerRect = trigger.getBoundingClientRect();
         const panelHeight = panel.offsetHeight;

@@ -1,6 +1,6 @@
 <dialog
     id="add-item-dialog"
-    class="fixed inset-0 m-auto translate-y-4 max-h-[calc(100dvh-1rem)] w-[min(42rem,calc(100vw-1.5rem))] max-w-full overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/50"
+    class="fixed inset-0 m-auto translate-y-4 max-h-[calc(100dvh-1rem)] w-[min(42rem,calc(100vw-1.5rem))] max-w-full overflow-visible rounded-2xl p-0 shadow-2xl backdrop:bg-slate-950/50"
     aria-labelledby="add-item-title"
 >
     <div class="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col bg-white">
@@ -42,7 +42,7 @@
                 <div class="min-w-0">
                     <x-form.label for="item_modal_unit">Unit</x-form.label>
                     <div class="mt-1.5 min-w-0">
-                        <x-form.custom-select id="item_modal_unit" name="item_modal_unit" placeholder="Select" data-item-field="unit" aria-label="Unit">
+                        <x-form.custom-select id="item_modal_unit" name="item_modal_unit" placeholder="Select" compact menu-max-height="max-h-[18.5rem]" data-item-field="unit" aria-label="Unit">
                             <option value="">Select</option>
                             @foreach (config('donations.units') as $value => $label)
                                 <option value="{{ $value }}">{{ $label }}</option>

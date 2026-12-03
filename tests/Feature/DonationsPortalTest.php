@@ -299,6 +299,32 @@ class DonationsPortalTest extends TestCase
             ->assertSee('<option value="">Anonymous donation</option>', false);
     }
 
+    public function test_donor_select_is_a_single_searchable_combobox(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('donations.create'))
+            ->assertOk()
+            ->assertSee('data-custom-select-combobox', false)
+            ->assertSee('id="cash_donor_id"', false)
+            ->assertSee('role="combobox"', false)
+            ->assertDontSee('id="cash_donor_id-search"', false);
+    }
+
+    public function test_add_item_category_uses_the_custom_trigger_as_the_only_labeled_control(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('donations.create'))
+            ->assertOk()
+            ->assertSee('for="item_modal_category"', false)
+            ->assertSee('id="item_modal_category"', false)
+            ->assertSee('id="item_modal_category-native"', false)
+            ->assertSee('class="sr-only pointer-events-none"', false);
+    }
+
     public function test_admin_can_approve_a_pending_cash_contribution_from_donations_portal(): void
     {
         $adminRole = Role::query()->firstOrCreate(

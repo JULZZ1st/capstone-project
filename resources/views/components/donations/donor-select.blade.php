@@ -10,6 +10,7 @@
                     name="donor_id"
                     placeholder="Anonymous donation"
                     searchable
+                    combobox
                     data-donor-select-native
                     data-custom-select-empty-label="Anonymous donation"
                     aria-label="Donor"

@@ -94,8 +94,8 @@ class ReconciliationPeriodService
                 throw ValidationException::withMessages(['period_start' => 'Complete and submit the previous Draft period before starting a new period for this account.']);
             }
 
-            $previous = BankReconciliation::query()
-                ->whereIn('status', ['locked', 'approved_locked'])
+            $unfinishedPrevious = BankReconciliation::query()
+                ->whereNotIn('status', ['locked', 'approved_locked'])
                 ->where(function ($query) use ($bankAccount) {
                     $query->where('bank_account', $bankAccount);
                     if ($bankAccount === config('bank_reconciliation.bank_accounts.0')) {
@@ -104,12 +104,28 @@ class ReconciliationPeriodService
                 })
                 ->whereDate('period_end', '<', $start->toDateString())
                 ->orderByDesc('period_end')
+                ->first();
+
+            if ($unfinishedPrevious !== null) {
+                throw ValidationException::withMessages(['period_start' => 'Complete the previous unfinished reconciliation period before starting a later month.']);
+            }
+
+            $previous = BankReconciliation::query()
+                ->whereIn('status', ['locked', 'approved_locked'])
+                ->where(function ($query) use ($bankAccount) {
+                    $query->where('bank_account', $bankAccount);
+                    if ($bankAccount === config('bank_reconciliation.bank_accounts.0')) {
+                        $query->orWhereNull('bank_account');
+                    }
+                })
+                ->whereNotNull('period_end')
+                ->orderByDesc('period_end')
                 ->lockForUpdate()
                 ->first();
 
             if ($previous !== null) {
                 if (! $previous->period_end->copy()->addDay()->isSameDay($start)) {
-                    throw ValidationException::withMessages(['period_start' => 'The period must begin immediately after the previous locked period.']);
+                    throw ValidationException::withMessages(['period_start' => 'Only the month immediately after the latest Approved & Locked period may be created. Complete the missing month first.']);
                 }
 
                 if ($previous->bank_ending_balance === null) {
@@ -185,7 +201,7 @@ class ReconciliationPeriodService
             ->whereIn('payment_method', config('donations.electronic_payment_methods'))
             ->where('status', 'verified')
             ->whereNull('voided_at')
-            ->whereBetween('received_at', [$start, $end])
+            ->whereReconciliationDateBetween($start, $end)
             ->sum('amount');
         $ledgerOut = (float) CashDisbursementPayment::query()
             ->forBankAccount($period->bank_account)
@@ -272,7 +288,7 @@ class ReconciliationPeriodService
                         ->eligibleForReconciliation()
                         ->forReconciliationBankAccount($bankAccount)
                         ->whereKey($item->system_record_id)
-                        ->whereDate('received_at', '<=', $entry->transaction_date->toDateString())
+                        ->whereReconciliationDateOnOrBefore($entry->transaction_date->toDateString())
                         ->where('amount', $entry->amount)
                         ->lockForUpdate()
                         ->first();
