@@ -2,7 +2,6 @@
 
 @section('title', 'Report Generator | '.config('dashboard.barangay_name'))
 @section('page-title', 'Report Generator')
-@section('page-subtitle', 'Compact operational reports built from current system records.')
 
 @section('content')
     @php

@@ -2,7 +2,6 @@
 
 @section('title', 'In-Kind Inventory')
 @section('page-title', 'In-Kind Inventory')
-@section('page-subtitle', 'Track donated goods, reserve levels, and stock movement.')
 
 @section('content')
     @if ($errors->any())
