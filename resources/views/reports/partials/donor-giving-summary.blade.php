@@ -75,7 +75,7 @@
                     <x-slot:head>
                         <x-data-table.heading>Donor</x-data-table.heading>
                         <x-data-table.heading>Contact</x-data-table.heading>
-                        <x-data-table.heading>Contributions</x-data-table.heading>
+                        <x-data-table.heading align="center">Contributions</x-data-table.heading>
                         <x-data-table.heading align="right">Cash</x-data-table.heading>
                         <x-data-table.heading align="right">In-Kind (est.)</x-data-table.heading>
                         <x-data-table.heading align="right">Combined</x-data-table.heading>
@@ -83,16 +83,16 @@
                     </x-slot:head>
                     @foreach ($donorSummary['rows'] as $row)
                         <tr>
-                            <td class="px-4 py-3 font-medium text-slate-950">{{ $row['donor_name'] }}</td>
-                            <td class="px-4 py-3 text-slate-600">
+                            <td class="px-3 py-2.5 text-left font-medium text-slate-950">{{ $row['donor_name'] }}</td>
+                            <td class="px-3 py-2.5 text-left text-slate-600">
                                 <div>{{ $row['email'] ?: 'No email' }}</div>
                                 <div class="text-xs text-slate-400">{{ $row['phone'] }}</div>
                             </td>
-                            <td class="px-4 py-3 text-slate-600">{{ number_format($row['total_donation_count']) }}</td>
-                            <td class="data-table__number">&#8369;{{ number_format($row['total_cash_donations'], 2) }}</td>
-                            <td class="data-table__number">&#8369;{{ number_format($row['total_in_kind_donations'], 2) }}</td>
-                            <td class="data-table__number font-semibold">&#8369;{{ number_format($row['combined_donation_value'], 2) }}</td>
-                            <td class="px-4 py-3 text-xs text-slate-500">{{ $row['first_donation_date'] ?? '—' }} &rarr; {{ $row['last_donation_date'] ?? '—' }}</td>
+                            <td class="px-3 py-2.5 text-center tabular-nums text-slate-600">{{ number_format($row['total_donation_count']) }}</td>
+                            <td class="data-table__number px-3 py-2.5">&#8369;{{ number_format($row['total_cash_donations'], 2) }}</td>
+                            <td class="data-table__number px-3 py-2.5">&#8369;{{ number_format($row['total_in_kind_donations'], 2) }}</td>
+                            <td class="data-table__number px-3 py-2.5 font-semibold">&#8369;{{ number_format($row['combined_donation_value'], 2) }}</td>
+                            <td class="px-3 py-2.5 text-left text-xs text-slate-500">{{ $row['first_donation_date'] ?? '—' }} &rarr; {{ $row['last_donation_date'] ?? '—' }}</td>
                         </tr>
                     @endforeach
                 </x-data-table>
