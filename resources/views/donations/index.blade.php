@@ -2,7 +2,6 @@
 
 @section('title', 'Donations Portal')
 @section('page-title', 'Donations Portal')
-@section('page-subtitle', 'Log, review, and verify cash and in-kind contributions.')
 
 @section('content')
 

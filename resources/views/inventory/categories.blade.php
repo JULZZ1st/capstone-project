@@ -2,7 +2,6 @@
 
 @section('title', 'Manage Item Categories')
 @section('page-title', 'Manage Item Categories')
-@section('page-subtitle', 'Add, rename, or retire the categories, subcategories, and units used across in-kind inventory.')
 
 @section('content')
     @if ($errors->any())
@@ -11,8 +10,7 @@
 
     <div class="space-y-4" data-inventory-reference-tabs>
         <div>
-            <a href="{{ route('inventory.index') }}" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
-                <x-icon name="arrow-left" class="h-4 w-4" />
+            <a href="{{ route('inventory.index') }}" class="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
                 Back to In-Kind Inventory
             </a>
         </div>
@@ -35,6 +33,7 @@
             reactivate-route-name="inventory.categories.reactivate"
             dialog-id="category"
             panel-id="categories-panel"
+            :show-lifecycle-actions="false"
         />
         <x-inventory.subcategory-table :categories="$categories" panel-id="subcategories-panel" />
         <x-inventory.reference-table
