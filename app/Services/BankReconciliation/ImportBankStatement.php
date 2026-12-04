@@ -4,6 +4,7 @@ namespace App\Services\BankReconciliation;
 
 use App\Models\BankLedgerEntry;
 use App\Models\BankReconciliation;
+use App\Models\CashbookBankDeposit;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -48,6 +49,21 @@ class ImportBankStatement
                     throw ValidationException::withMessages([
                         'statement' => "Statement ID {$data['statement_id']} is already imported.",
                     ]);
+                }
+
+                $cashbookDeposit = CashbookBankDeposit::query()
+                    ->where('bank_account', $data['bank_account'])
+                    ->whereDate('deposit_date', $data['transaction_date'])
+                    ->where('amount', (float) $data['amount'])
+                    ->where('reference_number', $data['reference_number'])
+                    ->first();
+                if ($cashbookDeposit !== null && ($ledger = $cashbookDeposit->bankLedgerEntry()->lockForUpdate()->first()) !== null) {
+                    $ledger->forceFill([
+                        'statement_id' => $data['statement_id'], 'description' => $data['description'],
+                        'reference_number' => $data['reference_number'], 'payment_method' => $data['payment_method'],
+                    ])->save();
+                    $created++;
+                    continue;
                 }
 
                 if ($this->isDuplicateEntry($data)) {

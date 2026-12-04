@@ -1,15 +1,45 @@
 @php
     $user = auth()->user();
-    $items = [
-        ['label' => 'Dashboard', 'icon' => 'dashboard', 'route' => 'dashboard', 'active' => 'dashboard', 'visible' => $user?->can('viewAny', \App\Models\Donor::class)],
-        ['label' => 'Donations Portal', 'icon' => 'gift', 'route' => 'donations.index', 'active' => 'donations.*', 'visible' => $user?->can('viewAny', \App\Models\Contribution::class)],
-        ['label' => 'Fund Requests', 'icon' => 'banknotes', 'route' => 'disbursements.index', 'active' => 'disbursements.*', 'visible' => $user?->can('viewAny', \App\Models\CashDisbursement::class)],
-        ['label' => 'In-Kind Inventory', 'icon' => 'archive', 'route' => 'inventory.index', 'active' => 'inventory.*', 'visible' => $user?->can('viewAny', \App\Models\InventoryItem::class)],
-        ['label' => 'Bank Reconciliation', 'icon' => 'scale', 'route' => 'bank-reconciliation.index', 'active' => 'bank-reconciliation.*', 'visible' => $user?->can('viewAny', \App\Models\BankLedgerEntry::class)],
-        ['label' => 'Report Generator', 'icon' => 'document', 'route' => 'reports.index', 'active' => 'reports.*', 'visible' => $user && app(\App\Support\Authorization\ReportAccess::class)->allowedTabs($user)->isNotEmpty()],
-        ['label' => 'System Administration', 'icon' => 'shield-check', 'route' => 'system-security.index', 'active' => 'system-security.*', 'visible' => $user?->can('updateSecuritySettings', \App\Models\SecurityActivityEvent::class)],
+    $navigationGroups = [
+        [
+            'label' => 'OVERVIEW',
+            'items' => [
+                ['label' => 'Dashboard', 'icon' => 'dashboard', 'route' => 'dashboard', 'active' => 'dashboard', 'visible' => $user?->can('viewAny', \App\Models\Donor::class)],
+            ],
+        ],
+        [
+            'label' => 'DAILY OPERATIONS',
+            'items' => [
+                ['label' => 'Donations Portal', 'icon' => 'gift', 'route' => 'donations.index', 'active' => 'donations.*', 'visible' => $user?->can('viewAny', \App\Models\Contribution::class)],
+                ['label' => 'In-Kind Inventory', 'icon' => 'archive', 'route' => 'inventory.index', 'active' => 'inventory.*', 'visible' => $user?->can('viewAny', \App\Models\InventoryItem::class)],
+                ['label' => 'Fund Requests', 'icon' => 'banknotes', 'route' => 'disbursements.index', 'active' => 'disbursements.*', 'visible' => $user?->can('viewAny', \App\Models\CashDisbursement::class)],
+            ],
+        ],
+        [
+            'label' => 'ACCOUNTING & AUDIT',
+            'items' => [
+                ['label' => 'Cashbook', 'icon' => 'document', 'route' => 'cashbook.index', 'active' => 'cashbook.*', 'visible' => $user?->hasRole(['admin', 'staff'])],
+                ['label' => 'Bank Reconciliation', 'icon' => 'scale', 'route' => 'bank-reconciliation.index', 'active' => 'bank-reconciliation.*', 'visible' => $user?->can('viewAny', \App\Models\BankLedgerEntry::class)],
+            ],
+        ],
+        [
+            'label' => 'REPORTING',
+            'items' => [
+                ['label' => 'Report Generator', 'icon' => 'document', 'route' => 'reports.index', 'active' => 'reports.*', 'visible' => $user && app(\App\Support\Authorization\ReportAccess::class)->allowedTabs($user)->isNotEmpty()],
+            ],
+        ],
+        [
+            'label' => 'ADMINISTRATION',
+            'items' => [
+                ['label' => 'System Administration', 'icon' => 'shield-check', 'route' => 'system-security.index', 'active' => 'system-security.*', 'visible' => $user?->can('updateSecuritySettings', \App\Models\SecurityActivityEvent::class)],
+            ],
+        ],
     ];
-    $items = array_values(array_filter($items, fn (array $item): bool => (bool) ($item['visible'] ?? true)));
+    $navigationGroups = array_values(array_filter(array_map(function (array $group): array {
+        $group['items'] = array_values(array_filter($group['items'], fn (array $item): bool => (bool) ($item['visible'] ?? true)));
+
+        return $group;
+    }, $navigationGroups), fn (array $group): bool => $group['items'] !== []));
 @endphp
 
 <aside id="app-sidebar" class="app-shell__sidebar border-b border-slate-700/60 bg-gradient-to-b from-[#0f1d46] via-[#0f1c3a] to-[#0a1024] text-white shadow-[0_20px_45px_rgba(15,23,42,0.28)] lg:sticky lg:top-0 lg:h-full lg:w-64 lg:shrink-0 lg:overflow-hidden lg:border-b-0">
@@ -43,18 +73,27 @@
         </div>
 
         <div id="sidebar-menu" class="flex min-h-0 flex-1 flex-col">
-        <nav class="flex-1 space-y-1.5 overflow-y-auto px-3 py-4" aria-label="Sidebar navigation">
-            @foreach ($items as $item)
-                @php($isActive = request()->routeIs($item['active']))
-                <a
-                    href="{{ route($item['route']) }}"
-                    title="{{ $item['label'] }}"
-                    class="nav-item group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 {{ $isActive ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-[0_10px_25px_rgba(59,130,246,0.28)] ring-1 ring-inset ring-blue-300/40' : 'text-slate-300 hover:bg-white/6 hover:text-white' }}"
-                    @if ($isActive) aria-current="page" @endif
-                >
-                    <x-icon :name="$item['icon']" class="h-5 w-5 shrink-0 {{ $isActive ? 'text-white' : 'text-slate-400 group-hover:text-white' }}" />
-                    <span class="truncate sidebar-label">{{ $item['label'] }}</span>
-                </a>
+        <nav class="flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-label="Sidebar navigation">
+            @foreach ($navigationGroups as $group)
+                <section class="space-y-1.5" aria-labelledby="sidebar-group-{{ \Illuminate\Support\Str::slug($group['label']) }}">
+                    <h2 id="sidebar-group-{{ \Illuminate\Support\Str::slug($group['label']) }}" class="px-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400/90">
+                        {{ $group['label'] }}
+                    </h2>
+                    <div class="space-y-1">
+                        @foreach ($group['items'] as $item)
+                            @php($isActive = request()->routeIs($item['active']))
+                            <a
+                                href="{{ route($item['route']) }}"
+                                title="{{ $item['label'] }}"
+                                class="nav-item group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 {{ $isActive ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-[0_10px_25px_rgba(59,130,246,0.28)] ring-1 ring-inset ring-blue-300/40' : 'text-slate-300 hover:bg-white/6 hover:text-white' }}"
+                                @if ($isActive) aria-current="page" @endif
+                            >
+                                <x-icon :name="$item['icon']" class="h-5 w-5 shrink-0 {{ $isActive ? 'text-white' : 'text-slate-400 group-hover:text-white' }}" />
+                                <span class="truncate sidebar-label">{{ $item['label'] }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                </section>
             @endforeach
         </nav>
 
