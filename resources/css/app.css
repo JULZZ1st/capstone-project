@@ -284,6 +284,21 @@
         overscroll-behavior: contain;
         scrollbar-gutter: stable;
     }
+    /* Header and body are separate tables while report rows scroll. Keep their columns aligned. */
+    .report-table--donor-summary .data-table__table th:nth-child(1),
+    .report-table--donor-summary .data-table__table td:nth-child(1) { width: 18%; }
+    .report-table--donor-summary .data-table__table th:nth-child(2),
+    .report-table--donor-summary .data-table__table td:nth-child(2) { width: 22%; }
+    .report-table--donor-summary .data-table__table th:nth-child(3),
+    .report-table--donor-summary .data-table__table td:nth-child(3) { width: 10%; }
+    .report-table--donor-summary .data-table__table th:nth-child(4),
+    .report-table--donor-summary .data-table__table td:nth-child(4) { width: 11%; }
+    .report-table--donor-summary .data-table__table th:nth-child(5),
+    .report-table--donor-summary .data-table__table td:nth-child(5) { width: 12%; }
+    .report-table--donor-summary .data-table__table th:nth-child(6),
+    .report-table--donor-summary .data-table__table td:nth-child(6) { width: 12%; }
+    .report-table--donor-summary .data-table__table th:nth-child(7),
+    .report-table--donor-summary .data-table__table td:nth-child(7) { width: 15%; }
     .report-scroll-area {
         max-height: max(12rem, calc(100dvh - var(--report-table-offset, 25rem)));
         overflow-y: auto;

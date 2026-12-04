@@ -246,6 +246,11 @@ class DisbursementController extends Controller
                 $disbursement = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
                 Gate::authorize('uploadSignedVoucher', $disbursement);
                 $file = $request->file('signed_voucher');
+                if (! $file || (int) $file->getSize() < 1) {
+                    throw ValidationException::withMessages([
+                        'signed_voucher' => 'The signed voucher file is empty. Please upload a valid PDF, JPG, or PNG.',
+                    ]);
+                }
                 $path = Storage::disk('local')->putFile("disbursements/{$disbursement->id}/signed-vouchers", $file);
 
                 if (! is_string($path) || $path === '') {

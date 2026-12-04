@@ -127,6 +127,20 @@ class SampleBarangayDataSeeder extends Seeder
             ['key' => '010', 'donor' => '010', 'type' => 'cash', 'status' => 'received', 'amount' => 6500, 'method' => 'cash', 'campaign' => 'sample-ayuda-kabuhayan-2026', 'note' => 'Cash received and queued for verification.'],
         ];
 
+        // These records are consumed by the October SAMPLE-BANK fixture. Keep
+        // their dates deterministic so a rerun cannot create a future-dated
+        // donation relative to its matched bank statement row.
+        $receivedDates = [
+            '001' => '2026-10-13 09:00:00', '002' => '2026-10-14 09:00:00', '003' => '2026-10-15 09:00:00',
+            '004' => '2026-10-16 09:00:00', '005' => '2026-10-17 09:00:00', '006' => '2026-10-18 09:00:00',
+            '007' => '2026-10-19 09:00:00', '008' => '2026-10-20 09:00:00', '009' => '2026-10-20 09:00:00', '010' => '2026-10-22 09:00:00',
+        ];
+        $verifiedDates = [
+            '001' => '2026-10-15 09:00:00', '002' => '2026-10-16 09:00:00', '003' => '2026-10-17 09:00:00',
+            '005' => '2026-10-19 09:00:00', '006' => '2026-10-20 09:00:00', '007' => '2026-10-21 09:00:00',
+            '009' => '2026-10-21 09:00:00',
+        ];
+
         $contributions = [];
         foreach ($definitions as $definition) {
             $reference = 'SAMPLE-DON-'.$definition['key'];
@@ -144,8 +158,8 @@ class SampleBarangayDataSeeder extends Seeder
                     'payment_method' => $definition['method'],
                     'reference_number' => $reference,
                     'notes' => $definition['note'],
-                    'received_at' => now()->subDays(12 - (int) $definition['key']),
-                    'verified_at' => in_array($definition['status'], ['verified', 'distributed'], true) ? now()->subDays(10 - (int) $definition['key']) : null,
+                    'received_at' => $receivedDates[$definition['key']],
+                    'verified_at' => $verifiedDates[$definition['key']] ?? null,
                 ],
             );
         }
@@ -304,6 +318,12 @@ class SampleBarangayDataSeeder extends Seeder
             ['key' => '010', 'description' => 'Unmatched ATM withdrawal - emergency petty cash', 'amount' => 2500, 'type' => 'withdrawal', 'method' => 'atm', 'status' => 'unreconciled'],
         ];
 
+        $transactionDates = [
+            '001' => '2026-10-17', '002' => '2026-10-18', '003' => '2026-10-19', '004' => '2026-10-20',
+            '005' => '2026-10-21', '006' => '2026-10-22', '007' => '2026-10-23', '008' => '2026-10-24',
+            '009' => '2026-10-25', '010' => '2026-10-26',
+        ];
+
         foreach ($entries as $entry) {
             $contribution = isset($entry['contribution']) ? $contributions[$entry['contribution']] : null;
             $ledger = BankLedgerEntry::query()->updateOrCreate(
@@ -315,7 +335,7 @@ class SampleBarangayDataSeeder extends Seeder
                     'description' => $entry['description'],
                     'reference_number' => 'SAMPLE-BANK-REF-'.$entry['key'],
                     'amount' => $entry['amount'],
-                    'transaction_date' => now()->subDays(8 - (int) $entry['key'])->toDateString(),
+                    'transaction_date' => $transactionDates[$entry['key']],
                     'transaction_type' => $entry['type'],
                     'payment_method' => $entry['method'],
                     'status' => $entry['status'],

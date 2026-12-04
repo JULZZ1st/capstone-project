@@ -15,7 +15,8 @@
     $suggestedPeriodEnd = $statementDates->last();
     $discrepancyValidationFailed = $errors->hasAny(['type', 'custom_type', 'classification', 'amount', 'explanation', 'evidence_reference', 'resolution_status', 'adjustment_amount', 'carry_forward']);
     $withdrawalValidationId = old('withdrawal_id');
-    $withdrawalValidationMessage = collect(['withdrawal', 'period', 'finalize', 'disbursement_ids', 'discrepancy_reason'])
+    $suggestionValidationId = old('suggestion_withdrawal_id');
+    $withdrawalValidationMessage = collect(['withdrawal', 'period', 'finalize', 'disbursement_ids', 'discrepancy_reason', 'cash_disbursement_id'])
         ->map(fn ($key) => $errors->first($key))
         ->first(fn ($message) => filled($message));
     $activePeriod = $latestReconciliationPeriod;
@@ -52,10 +53,9 @@
             ->filter(fn ($entry) => $entry->blocksSubmission())
             ->count()
         : 0;
-    // "Needs action" mirrors ReconciliationApprovalService::validateForApproval() exactly: a
-    // documented timing difference (eligible type, evidence reference, carry_forward flag,
-    // positive amount) does not block the period even while resolution_status stays
-    // 'unresolved' -- it will clear via matching or carry forward on its own.
+    // Keep the strict final-approval state separate from the Staff submission state.
+    // Admin-accepted reports no longer represent a required Staff action, even if an
+    // unresolved timing item still needs strict clearance before final approval.
     $blockingDiscrepancies = $activePeriod?->discrepancies->filter(fn ($report) => $report->needsFurtherAction()) ?? collect();
     $unresolvedDiscrepancyCount = $blockingDiscrepancies->count();
     $blockingReasons = $blockingDiscrepancies->countBy(fn ($report) => $report->remainingActionReason());
@@ -66,14 +66,15 @@
     $notFlaggedCarryForwardCount = $blockingReasons->get('not_flagged_carry_forward', 0);
     $needsResolutionCount = $blockingReasons->get('needs_resolution', 0);
     $carryForwardReadyCount = ($activePeriod?->discrepancies->where('resolution_status', 'unresolved')->count() ?? 0) - $unresolvedDiscrepancyCount;
-    // Submission uses a looser gate than Step 3's own "needs action" display: a discrepancy
-    // that Admin has already reviewed and accepted does not block Submit, even while it still
-    // reads "Needs Action" in Step 3 (it isn't truly done until it clears or carries forward,
-    // but there's nothing left for Staff to do before Admin reviews the period). Final approval
-    // still enforces the strict needsFurtherAction() rule in ReconciliationApprovalService.
+    // Submission uses a looser gate than final approval: a discrepancy that Admin has
+    // already reviewed and accepted does not block Submit. Final approval still enforces
+    // the strict needsFurtherAction() rule in ReconciliationApprovalService.
     $submissionBlockingDiscrepancies = $activePeriod?->discrepancies->filter(fn ($report) => $report->blocksSubmission()) ?? collect();
     $submissionBlockingCount = $submissionBlockingDiscrepancies->count();
     $adminAcceptedAwaitingFinalizationCount = $unresolvedDiscrepancyCount - $submissionBlockingCount;
+    // Admin-accepted reports no longer block Staff submission, even when an
+    // unresolved timing item still requires strict final-approval clearance.
+    $step3BlockingCount = $submissionBlockingCount;
     $periodDifference = $activePeriod?->reconciliation_difference;
     $periodBalancesReady = $activePeriod !== null && $activePeriod->bank_ending_balance !== null && $periodDifference !== null && abs((float) $periodDifference) < 0.005;
     $periodSubmitReady = $periodBalancesReady && $unmatchedBlockingSubmissionCount === 0 && $submissionBlockingCount === 0;
@@ -107,7 +108,7 @@
     $boardDepositRows = $boardContributions->map(function ($receipt) use ($systemDiscrepancyFor) { $discrepancy = $systemDiscrepancyFor('contribution', (int) $receipt->id); $matched = (bool) $receipt->ledgerEntry; return ['id' => $receipt->id, 'date' => $receipt->received_at?->toDateString(), 'label' => $receipt->donor?->full_name ?? 'Verified donation', 'detail' => $receipt->reference_number ?? 'Electronic cash donation', 'reference' => $receipt->reference_number, 'amount' => (float) $receipt->amount, 'status' => $matched ? 'matched' : 'verified', 'needsMatching' => ! $matched && ($discrepancy['needsMatching'] ?? true), 'discrepancy' => $discrepancy]; })->values();
     $boardWithdrawalRows = $boardDisbursements->map(function ($request) use ($systemDiscrepancyFor) { $discrepancy = $systemDiscrepancyFor('cash_disbursement', (int) $request->id); $matched = (bool) $request->withdrawalMatch; return ['id' => $request->id, 'date' => $request->payment?->payment_date?->toDateString(), 'label' => $request->recipient ?? 'Approved fund request', 'detail' => $request->purpose, 'reference' => $request->payment?->reference_number ?? $request->supporting_reference, 'amount' => (float) ($request->payment?->amount ?? $request->amount), 'status' => $matched ? 'matched' : 'approved', 'needsMatching' => ! $matched && ($discrepancy['needsMatching'] ?? true), 'discrepancy' => $discrepancy]; })->values();
     $confirmedPeriodRows = $confirmedPeriods->map(fn ($period) => ['bank_account' => $period->bank_account ?: config('bank_reconciliation.bank_accounts.0'), 'period_end' => $period->period_end?->toDateString(), 'ending_balance' => (float) $period->bank_ending_balance])->values();
-    $periodRows = $reconciliationPeriods->map(fn ($period) => ['bank_account' => $period->bank_account ?: config('bank_reconciliation.bank_accounts.0'), 'period_end' => $period->period_end?->toDateString(), 'status' => $period->status])->values();
+    $periodRows = $reconciliationPeriods->map(fn ($period) => ['id' => $period->id, 'bank_account' => $period->bank_account ?: config('bank_reconciliation.bank_accounts.0'), 'period_start' => $period->period_start?->toDateString(), 'period_end' => $period->period_end?->toDateString(), 'status' => $period->status])->values();
     $initialDetailsTab = $discrepancyValidationFailed ? 'discrepancies' : request()->get('section', request()->get('tab', 'transactions'));
     $selectedDiscrepancyIndex = request()->integer('discrepancy_id') && $latestReconciliationPeriod
         ? $latestReconciliationPeriod->discrepancies->search(fn ($report) => (int) $report->id === request()->integer('discrepancy_id'))
@@ -118,7 +119,7 @@
     <section data-bank-period-workflow class="space-y-4">
         <div class="rounded-xl border border-blue-200 bg-blue-50/60 p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Active reconciliation period</p><h3 class="mt-1 text-lg font-bold text-slate-900">{{ $activePeriod->period_start?->format('M d, Y') }} – {{ $activePeriod->period_end?->format('M d, Y') }}</h3></div><span class="rounded-full bg-white px-3 py-1.5 text-xs font-semibold capitalize text-blue-800">{{ str_replace('_', ' ', $activePeriod->status) }}</span></div><p class="mt-2 text-sm text-slate-600">Complete each step using the real bank records. Submission remains protected by the server-side checks.</p></div>
         <nav aria-label="Reconciliation workflow steps" class="grid gap-2 sm:grid-cols-5" data-period-steps>
-            @php $stepStates = [1 => ['Period', 'complete'], 2 => ['Match transactions', $unmatchedPeriodTransactionCount === 0 && $periodTransactionCount > 0 ? 'complete' : 'needs-action'], 3 => ['Resolve discrepancies', $unresolvedDiscrepancyCount === 0 ? 'complete' : 'needs-action'], 4 => ['Review balances', $periodBalancesReady ? 'complete' : 'needs-action'], 5 => ['Admin review', $activePeriod->isReadyForReview() || $activePeriod->isApproved() ? 'complete' : 'blocked']]; @endphp
+            @php $stepStates = [1 => ['Period', 'complete'], 2 => ['Match transactions', $unmatchedPeriodTransactionCount === 0 && $periodTransactionCount > 0 ? 'complete' : 'needs-action'], 3 => ['Resolve discrepancies', $step3BlockingCount === 0 ? 'complete' : 'needs-action'], 4 => ['Review balances', $periodBalancesReady ? 'complete' : 'needs-action'], 5 => ['Admin review', $activePeriod->isReadyForReview() || $activePeriod->isApproved() ? 'complete' : 'blocked']]; @endphp
             @foreach($stepStates as $number => [$label, $state])<button type="button" data-period-step="{{ $number }}" aria-controls="period-step-{{ $number }}" aria-selected="{{ $number === 1 ? 'true' : 'false' }}" class="period-step rounded-lg border p-2 text-left text-xs"><span class="flex items-center justify-between gap-2"><strong>{{ $number }}. {{ $label }}</strong><span class="period-step-status capitalize">{{ str_replace('-', ' ', $state) }}</span></span></button>@endforeach
         </nav>
         <div data-period-panels>
@@ -153,7 +154,9 @@
                 <p class="font-semibold">This action could not be completed:</p>
                 <ul class="mt-1 list-disc space-y-0.5 pl-5">
                     @foreach(['period', 'bank_ending_balance', 'reconciliation_difference', 'discrepancies', 'matching'] as $field)
-                        @error($field)<li>{{ $message }}</li>@enderror
+                        @foreach($errors->get($field) as $message)
+                            <li>{{ $message }}</li>
+                        @endforeach
                     @endforeach
                 </ul>
             </div>
@@ -216,6 +219,9 @@
                 <button type="button" data-dialog-close="withdrawal-suggestion-modal" aria-label="Close">&times;</button>
             </header>
             <div class="bank-modal-body space-y-4">
+                @if($suggestionValidationId && $withdrawalValidationMessage)
+                    <div class="rounded-lg border border-rose-300 bg-rose-100 p-3 text-sm text-rose-900" role="alert"><strong>Match action could not be completed:</strong> {{ $withdrawalValidationMessage }}</div>
+                @endif
                 @forelse($withdrawalSuggestions as $withdrawalId => $entrySuggestions)
                     @php $suggestedEntry = $withdrawals->firstWhere('id', $withdrawalId); @endphp
                     @if($suggestedEntry && $entrySuggestions->isNotEmpty())
@@ -226,6 +232,7 @@
                             </div>
                             <form method="POST" action="{{ route('bank-reconciliation.withdrawals.reconcile', $suggestedEntry) }}" class="suggestion-confirm-form">
                                 @csrf
+                                <input type="hidden" name="suggestion_withdrawal_id" value="{{ $suggestedEntry->id }}">
                                 <div class="overflow-x-auto">
                                     <table class="min-w-[58rem] w-full text-left text-sm">
                                         <thead class="bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Bank transaction</th><th class="px-4 py-3">Suggested Fund Request</th><th class="px-4 py-3">Match reason</th><th class="px-4 py-3 text-right">Review</th></tr></thead>
@@ -447,14 +454,14 @@
                 <div><p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Active reconciliation period</p><h3 class="mt-1 text-lg font-bold text-slate-900">{{ $activePeriod->period_start?->format('M d, Y') }} – {{ $activePeriod->period_end?->format('M d, Y') }}</h3><p class="mt-1 text-sm text-slate-600">Status: <span class="font-semibold capitalize">{{ str_replace('_', ' ', $activePeriod->status) }}</span></p></div>
                 <span class="rounded-full bg-white px-3 py-1.5 text-xs font-semibold capitalize text-blue-800 shadow-sm">{{ str_replace('_', ' ', $activePeriod->status) }}</span>
             </div>
-            <div class="rounded-lg border border-white bg-white p-3"><div class="mb-3 flex items-center justify-between gap-3"><h4 class="text-sm font-semibold text-slate-900">Your workflow progress</h4><span class="text-xs font-semibold text-slate-500">{{ $activePeriod->status === 'draft' ? ($periodBalancesReady && $unresolvedDiscrepancyCount === 0 ? '4 of 5 ready' : 'In progress') : 'Submitted for review' }}</span></div><ol class="grid gap-2 text-xs sm:grid-cols-5"><li class="rounded border border-emerald-200 bg-emerald-50 p-2 font-semibold text-emerald-800">1. Period selected</li><li class="rounded border border-slate-200 p-2 {{ $periodBalancesReady ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-slate-50 text-slate-600' }}">2. Match transactions</li><li class="rounded border border-slate-200 p-2 {{ $unresolvedDiscrepancyCount === 0 ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-amber-50 font-semibold text-amber-800' }}">3. Resolve discrepancies</li><li class="rounded border border-slate-200 p-2 {{ $periodBalancesReady ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-slate-50 text-slate-600' }}">4. Review balances</li><li class="rounded border border-slate-200 p-2 {{ $activePeriod->isReadyForReview() || $activePeriod->isApproved() ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-slate-50 text-slate-600' }}">5. Admin review</li></ol></div>
+            <div class="rounded-lg border border-white bg-white p-3"><div class="mb-3 flex items-center justify-between gap-3"><h4 class="text-sm font-semibold text-slate-900">Your workflow progress</h4><span class="text-xs font-semibold text-slate-500">{{ $activePeriod->status === 'draft' ? ($periodBalancesReady && $unmatchedBlockingSubmissionCount === 0 && $step3BlockingCount === 0 ? '4 of 5 ready' : 'In progress') : 'Submitted for review' }}</span></div><ol class="grid gap-2 text-xs sm:grid-cols-5"><li class="rounded border border-emerald-200 bg-emerald-50 p-2 font-semibold text-emerald-800">1. Period selected</li><li class="rounded border border-slate-200 p-2 {{ $unmatchedBlockingSubmissionCount === 0 ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-slate-50 text-slate-600' }}">2. Match transactions</li><li class="rounded border border-slate-200 p-2 {{ $step3BlockingCount === 0 ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-amber-50 font-semibold text-amber-800' }}">3. Resolve discrepancies</li><li class="rounded border border-slate-200 p-2 {{ $periodBalancesReady ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-slate-50 text-slate-600' }}">4. Review balances</li><li class="rounded border border-slate-200 p-2 {{ $activePeriod->isReadyForReview() || $activePeriod->isApproved() ? 'bg-emerald-50 font-semibold text-emerald-800' : 'bg-slate-50 text-slate-600' }}">5. Admin review</li></ol></div>
             <div class="grid gap-2 sm:grid-cols-3"><div class="rounded-lg border border-white bg-white p-3"><p class="text-xs text-slate-500">Starting bank balance</p><p class="mt-1 text-lg font-bold text-slate-900">PHP {{ number_format((float) $activePeriod->opening_balance, 2) }}</p></div><div class="rounded-lg border border-white bg-white p-3"><p class="text-xs text-slate-500">Incoming / outgoing</p><p class="mt-1 text-sm font-semibold text-slate-900">+ PHP {{ number_format((float) $activePeriod->calculated_bank_cash_in, 2) }} / − PHP {{ number_format((float) $activePeriod->calculated_bank_cash_out, 2) }}</p></div><div class="rounded-lg border border-white bg-white p-3"><p class="text-xs text-slate-500">Remaining bank balance</p><p class="mt-1 text-lg font-bold text-slate-900">{{ $activePeriod->bank_ending_balance === null ? 'Not entered' : 'PHP '.number_format((float) $activePeriod->bank_ending_balance, 2) }}</p></div><div class="rounded-lg border border-white bg-white p-3"><p class="text-xs text-slate-500">Adjusted bank balance</p><p class="mt-1 text-lg font-bold text-slate-900">{{ $activePeriod->adjusted_bank_balance === null ? 'Not calculated' : 'PHP '.number_format((float) $activePeriod->adjusted_bank_balance, 2) }}</p></div><div class="rounded-lg border border-white bg-white p-3"><p class="text-xs text-slate-500">Adjusted ledger balance</p><p class="mt-1 text-lg font-bold text-slate-900">PHP {{ number_format((float) $activePeriod->financial_ledger_ending_balance, 2) }}</p></div><div class="rounded-lg border border-white bg-white p-3"><p class="text-xs text-slate-500">Difference</p><p class="mt-1 text-lg font-bold {{ $periodBalancesReady ? 'text-emerald-700' : 'text-amber-700' }}">{{ $periodDifference === null ? 'Not calculated' : 'PHP '.number_format((float) $periodDifference, 2) }}</p></div></div>
             @can('update', $activePeriod)
                 <form method="POST" action="{{ route('bank-reconciliation.periods.update', $activePeriod) }}" class="grid gap-3 rounded-lg border border-white bg-white p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">@csrf @method('PATCH')<label class="text-sm font-semibold text-slate-800">Starting bank balance<input name="opening_balance" type="number" min="0" step="0.01" value="{{ $activePeriod->opening_balance }}" required class="mt-1 w-full rounded border-slate-300 text-sm"></label><label class="text-sm font-semibold text-slate-800">Remaining bank balance<input name="bank_ending_balance" type="number" min="0" step="0.01" value="{{ $activePeriod->bank_ending_balance }}" required class="mt-1 w-full rounded border-slate-300 text-sm"></label><button type="submit" class="secondary-button whitespace-nowrap">Recalculate balances</button></form>
             @endcan
-            <div class="rounded-lg border border-blue-200 bg-white p-3 text-sm"><strong>Next required action:</strong> <span>{{ $activePeriod->isDraft() ? ($unresolvedDiscrepancyCount > 0 ? 'Review the unresolved discrepancies, then return to this workflow.' : ($periodBalancesReady ? 'Submit this period for independent Admin review.' : 'Match all transactions and verify the bank ending balance.')) : ($activePeriod->isReadyForReview() ? 'An independent Admin must review and approve or reject this period.' : ($activePeriod->isApproved() ? 'This period is approved and locked.' : 'Review the current period status.')) }}</span></div>
+            <div class="rounded-lg border border-blue-200 bg-white p-3 text-sm"><strong>Next required action:</strong> <span>{{ $activePeriod->isDraft() ? ($submissionBlockingCount > 0 || $unmatchedBlockingSubmissionCount > 0 ? 'Resolve or obtain Admin acceptance for the remaining discrepancy or matching blockers.' : ($periodBalancesReady ? 'Submit this period for independent Admin review.' : 'Verify the bank ending balance until the adjusted bank and ledger balances agree.')) : ($activePeriod->isReadyForReview() ? 'An independent Admin must review and approve or reject this period.' : ($activePeriod->isApproved() ? 'This period is approved and locked.' : 'Review the current period status.')) }}</span></div>
             @can('submit', $activePeriod)
-                <form method="POST" action="{{ route('bank-reconciliation.periods.submit', $activePeriod) }}" class="space-y-2">@csrf<button type="submit" class="primary-button w-full justify-center" @disabled(!$periodBalancesReady)>Submit for Admin Review</button>@if(!$periodBalancesReady)<p class="text-xs text-amber-700">Submission is unavailable until a remaining bank balance is entered and the difference is zero. The server will also verify transaction matching.</p>@endif</form>
+                <form method="POST" action="{{ route('bank-reconciliation.periods.submit', $activePeriod) }}" class="space-y-2">@csrf<button type="submit" class="primary-button w-full justify-center" @disabled(!$periodSubmitReady)>Submit for Admin Review</button>@if(!$periodSubmitReady)<div class="space-y-1 text-xs text-amber-700"><p class="font-semibold">Submission is blocked by:</p><ul class="list-disc pl-5">@if(!$periodBalancesReady)<li>Balances do not agree: adjusted bank balance is {{ $activePeriod->adjusted_bank_balance === null ? 'not calculated' : 'PHP '.number_format((float) $activePeriod->adjusted_bank_balance, 2) }}, adjusted ledger balance is {{ $activePeriod->adjusted_book_balance === null ? 'not calculated' : 'PHP '.number_format((float) $activePeriod->adjusted_book_balance, 2) }}, difference is {{ $periodDifference === null ? 'not calculated' : 'PHP '.number_format((float) $periodDifference, 2) }}.</li>@endif @if($unmatchedBlockingSubmissionCount)<li>{{ $unmatchedBlockingSubmissionCount }} bank movement(s) still require matching or an Admin-accepted discrepancy explanation.</li>@endif @if($submissionBlockingCount)<li>{{ $submissionBlockingCount }} discrepancy report(s) still require resolution or Admin acceptance.</li>@endif</ul></div>@endif</form>
             @endcan
             @can('approve', $activePeriod)
                 <div class="grid gap-2 sm:grid-cols-2"><form method="POST" action="{{ route('bank-reconciliation.periods.approve', $activePeriod) }}">@csrf<button type="submit" class="primary-button w-full justify-center">Approve &amp; Lock Period</button></form><form method="POST" action="{{ route('bank-reconciliation.periods.reject', $activePeriod) }}" class="space-y-2"><input name="reason" required placeholder="Reason for correction" class="w-full rounded border-slate-300 text-sm"><button type="submit" class="secondary-button w-full justify-center text-rose-700">Reject for Correction</button></form></div>
@@ -496,6 +503,7 @@
                 <div><h3>Discrepancy records</h3></div>
                 <span class="rounded-full {{ auth()->user()->can('reviewDiscrepancy', $latestReconciliationPeriod) ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800' }} px-2.5 py-1 text-xs font-semibold">{{ auth()->user()->can('reviewDiscrepancy', $latestReconciliationPeriod) ? 'Admin review' : 'Draft period' }}</span>
             </div>
+            <p class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-5 text-blue-900"><strong>Admin approval</strong> confirms that the explanation is acceptable. <strong>Final resolution</strong> is separate: an item is complete only when it is resolved/accounted, or when an eligible timing item is approved, explained (or has a valid transaction reference), and marked for carry-forward. A separate evidence file is optional.</p>
             @if($errors->hasAny(['type', 'classification', 'amount', 'explanation', 'evidence_reference', 'resolution_status', 'adjustment_amount', 'carry_forward']))
                 <div class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" role="alert">Please correct the highlighted discrepancy fields before recording it.</div>
             @endif
@@ -740,6 +748,31 @@ if (newPeriodForm) {
     const explanation = newPeriodForm.querySelector('[name="opening_balance_explanation"]');
     const stateMessage = newPeriodForm.querySelector('[data-period-state-message]');
     const createButton = newPeriodForm.querySelector('[data-period-create-submit]');
+    let dropdownControls = [];
+    const setPeriodReadOnly = (readOnly) => {
+        [month, year].forEach((field) => {
+            field.disabled = readOnly;
+            field.setAttribute('aria-readonly', readOnly ? 'true' : 'false');
+            let hidden = newPeriodForm.querySelector(`[data-period-value="${field.name}"]`);
+            if (readOnly) {
+                if (!hidden) {
+                    hidden = document.createElement('input');
+                    hidden.type = 'hidden';
+                    hidden.name = field.name;
+                    hidden.dataset.periodValue = field.name;
+                    newPeriodForm.append(hidden);
+                }
+                hidden.value = field.value;
+            } else {
+                hidden?.remove();
+            }
+        });
+        dropdownControls.forEach(({trigger, menu}) => {
+            trigger.disabled = readOnly;
+            menu.hidden = true;
+            menu.querySelectorAll('button').forEach((button) => { button.disabled = readOnly; });
+        });
+    };
     const accountLabel = newPeriodForm.querySelector('.period-modal-section:nth-of-type(2) label');
     const accountSelect = newPeriodForm.querySelector('[data-period-account]');
     if (accountLabel?.firstChild?.nodeType === Node.TEXT_NODE) accountLabel.firstChild.remove();
@@ -772,6 +805,7 @@ if (newPeriodForm) {
             button.textContent = option.textContent;
             button.setAttribute('role', 'option');
             button.addEventListener('click', () => {
+                if (select.disabled) return;
                 select.value = option.value;
                 select.dispatchEvent(new Event('change', {bubbles: true}));
                 menu.hidden = true;
@@ -794,9 +828,45 @@ if (newPeriodForm) {
                 wrapper.closest('.period-modal-section')?.classList.remove('period-dropdown-open');
             }
         });
+        return {trigger, menu};
     };
-    [month, year].forEach(makeScrollableDropdown);
+    dropdownControls = [month, year].map(makeScrollableDropdown);
+    const syncNextPeriod = () => {
+        const accountRows = reconciliationPeriodRows.filter((item) => item.bank_account === account.value && item.period_start);
+        const lockedRows = confirmedPeriodRows.filter((item) => item.bank_account === account.value && item.period_end);
+        const latestLocked = lockedRows.sort((a, b) => b.period_end.localeCompare(a.period_end))[0];
+        const expectedDate = latestLocked ? new Date(`${latestLocked.period_end}T00:00:00Z`) : null;
+        if (expectedDate) {
+            expectedDate.setUTCDate(1);
+            expectedDate.setUTCMonth(expectedDate.getUTCMonth() + 1);
+        }
+        const expectedKey = expectedDate ? expectedDate.toISOString().slice(0, 7) : null;
+        const existing = expectedKey ? accountRows.find((item) => item.period_start.slice(0, 7) === expectedKey) : null;
+        if (expectedKey) {
+            const [expectedYear, expectedMonth] = expectedKey.split('-');
+            year.value = expectedYear;
+            month.value = String(Number(expectedMonth));
+            setPeriodReadOnly(true);
+        } else {
+            setPeriodReadOnly(false);
+        }
+        if (existing) {
+            stateMessage.querySelector('span:nth-child(2)').textContent = `The next reconciliation period is already ${existing.status === 'draft' ? 'Draft' : 'Pending Review'}. Resume it instead of creating another period.`;
+            const link = stateMessage.querySelector('a') || document.createElement('a');
+            link.href = @json(route('bank-reconciliation.periods.show', ['period' => '__PERIOD__']));
+            link.href = link.href.replace('__PERIOD__', String(existing.id));
+            link.textContent = ' Open existing period';
+            link.className = 'font-semibold underline';
+            stateMessage.append(link);
+            stateMessage.hidden = false;
+            createButton.disabled = true;
+        } else {
+            stateMessage.hidden = true;
+            createButton.disabled = false;
+        }
+    };
     const syncOpeningBalance = () => {
+        syncNextPeriod();
         const periodStart = month.value && year.value ? `${year.value}-${String(month.value).padStart(2, '0')}-01` : null;
         const previousDraft = reconciliationPeriodRows
             .filter((item) => item.status === 'draft' && item.bank_account === account.value && item.period_end && periodStart && item.period_end < periodStart)
@@ -1117,6 +1187,10 @@ document.addEventListener('click', (event) => {
 const withdrawalValidationId = @json($withdrawalValidationId);
 if (withdrawalValidationId) {
     document.getElementById('bank-entry-' + withdrawalValidationId)?.showModal();
+}
+const suggestionValidationId = @json($suggestionValidationId);
+if (suggestionValidationId) {
+    document.getElementById('withdrawal-suggestion-modal')?.showModal();
 }
 const unmatchedRecordModal = document.getElementById('unmatched-system-record-modal');
 const unmatchedRecordForm = document.querySelector('[data-unmatched-record-form]');

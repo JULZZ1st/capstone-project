@@ -44,6 +44,13 @@ class ReconciliationDiscrepancy extends \Illuminate\Database\Eloquent\Model
             return false;
         }
 
+        // Admin approval is separate from final resolution. Once approved, an
+        // eligible timing item may be complete with its required written
+        // explanation or transaction reference; a file upload is optional.
+        if ($this->admin_review_status !== 'accepted') {
+            return true;
+        }
+
         if ($this->isValidCarryForwardTiming()) {
             return false;
         }
@@ -56,7 +63,7 @@ class ReconciliationDiscrepancy extends \Illuminate\Database\Eloquent\Model
         return $this->classification === 'timing_difference'
             && in_array($this->type, self::CARRY_FORWARD_ELIGIBLE_TYPES, true)
             && (float) $this->amount > 0
-            && filled($this->evidence_reference)
+            && (filled($this->explanation) || filled($this->evidence_reference))
             && (bool) $this->carry_forward;
     }
 
@@ -101,7 +108,7 @@ class ReconciliationDiscrepancy extends \Illuminate\Database\Eloquent\Model
             return 'ineligible_type';
         }
 
-        if (blank($this->evidence_reference)) {
+        if (blank($this->explanation) && blank($this->evidence_reference)) {
             return 'missing_evidence';
         }
 

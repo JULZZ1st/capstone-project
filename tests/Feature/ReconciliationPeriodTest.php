@@ -7,6 +7,7 @@ use App\Models\BankReconciliation;
 use App\Models\CashDisbursement;
 use App\Models\Contribution;
 use App\Models\Donor;
+use App\Models\ReconciliationDiscrepancy;
 use App\Models\User;
 use App\Models\Role;
 use App\Models\SecurityActivityEvent;
@@ -122,6 +123,64 @@ class ReconciliationPeriodTest extends TestCase
         $service->create(['period_start' => '2026-10-01', 'period_end' => '2026-10-31', 'opening_balance' => 7499.99]);
     }
 
+    public function test_new_period_cannot_skip_the_month_after_the_latest_locked_period(): void
+    {
+        BankReconciliation::query()->create([
+            'date' => '2026-10-31', 'period_start' => '2026-10-01', 'period_end' => '2026-10-31',
+            'opening_balance' => 5000, 'bank_ending_balance' => 7500,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
+        ]);
+
+        try {
+            app(ReconciliationPeriodService::class)->create([
+                'period_start' => '2026-12-01', 'period_end' => '2026-12-31',
+                'opening_balance' => 7500, 'bank_account' => 'LANDBANK Barangay Operating Account',
+            ]);
+            $this->fail('A period that skips November should be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                'Only the month immediately after the latest Approved & Locked period may be created. Complete the missing month first.',
+                $exception->errors()['period_start'][0]
+            );
+        }
+    }
+
+    public function test_new_period_can_cross_the_year_boundary_after_the_latest_locked_period(): void
+    {
+        BankReconciliation::query()->create([
+            'date' => '2026-12-31', 'period_start' => '2026-12-01', 'period_end' => '2026-12-31',
+            'opening_balance' => 7500, 'bank_ending_balance' => 8200,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'locked',
+        ]);
+
+        $period = app(ReconciliationPeriodService::class)->create([
+            'period_start' => '2027-01-01', 'period_end' => '2027-01-31',
+            'opening_balance' => 8200, 'bank_account' => 'LANDBANK Barangay Operating Account',
+        ]);
+
+        $this->assertSame('2027-01-01', $period->period_start->toDateString());
+        $this->assertSame(8200.0, (float) $period->opening_balance);
+    }
+
+    public function test_new_period_cannot_skip_an_unfinished_previous_period(): void
+    {
+        BankReconciliation::query()->create([
+            'date' => '2026-10-31', 'period_start' => '2026-10-01', 'period_end' => '2026-10-31',
+            'opening_balance' => 5000, 'bank_ending_balance' => 7500,
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
+        ]);
+        BankReconciliation::query()->create([
+            'date' => '2026-11-30', 'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 7500, 'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'ready_for_review',
+        ]);
+
+        $this->expectExceptionMessage('Complete the previous unfinished reconciliation period before starting a later month.');
+        app(ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-12-01', 'period_end' => '2026-12-31',
+            'opening_balance' => 7500, 'bank_account' => 'LANDBANK Barangay Operating Account',
+        ]);
+    }
+
     public function test_locked_period_is_not_recalculated(): void
     {
         $period = BankReconciliation::query()->create([
@@ -140,7 +199,7 @@ class ReconciliationPeriodTest extends TestCase
             'opening_balance' => 1000, 'bank_ending_balance' => 1000,
         ]);
 
-        app(ReconciliationDiscrepancyService::class)->create($period, [
+        $discrepancy = app(ReconciliationDiscrepancyService::class)->create($period, [
             'type' => 'bank_charge', 'classification' => 'accounting_adjustment', 'amount' => 25,
             'explanation' => 'Monthly bank charge', 'evidence_reference' => 'BANK-CHARGE-10',
             'resolution_status' => 'accounted', 'adjustment_amount' => -25, 'carry_forward' => false,
@@ -193,6 +252,8 @@ class ReconciliationPeriodTest extends TestCase
             'resolution_status' => 'unresolved', 'adjustment_amount' => 0, 'carry_forward' => true,
         ], $treasurer);
 
+        $discrepancy = $period->discrepancies()->latest('id')->firstOrFail();
+        $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']))->assertRedirect();
         $this->actingAs($treasurer)->post(route('bank-reconciliation.periods.submit', $period))->assertRedirect();
         $this->actingAs($admin)->post(route('bank-reconciliation.periods.approve', $period))->assertRedirect();
         $this->assertDatabaseHas('bank_reconciliations', ['id' => $period->id, 'status' => 'approved_locked']);
@@ -209,7 +270,7 @@ class ReconciliationPeriodTest extends TestCase
         ]);
         $discrepancy = app(ReconciliationDiscrepancyService::class)->create($period, [
             'type' => 'outstanding_check', 'classification' => 'timing_difference', 'amount' => 100,
-            'explanation' => 'Issued check not yet presented', 'resolution_status' => 'unresolved',
+            'explanation' => '', 'resolution_status' => 'unresolved',
             'adjustment_amount' => 0, 'carry_forward' => true,
         ], $treasurer);
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']))->assertRedirect();
@@ -217,7 +278,7 @@ class ReconciliationPeriodTest extends TestCase
         $this->assertFalse($discrepancy->fresh()->blocksSubmission());
 
         // Admin has already reviewed and accepted the only discrepancy, so Staff can submit
-        // even though it still reads "needs action" (it isn't carry-forward eligible yet).
+        // even though it still reads "needs action" because no written basis was supplied.
         $this->actingAs($treasurer)->post(route('bank-reconciliation.periods.submit', $period))->assertRedirect();
         $this->assertDatabaseHas('bank_reconciliations', ['id' => $period->id, 'status' => 'ready_for_review']);
 
@@ -277,11 +338,66 @@ class ReconciliationPeriodTest extends TestCase
             ->assertSessionHasErrors('matching');
         $this->assertDatabaseHas('bank_reconciliations', ['id' => $period->id, 'status' => 'ready_for_review']);
 
-        // The rejected action must actually surface feedback, not fail silently.
+        // The rejected action must actually surface the exact linked IDs and amount, not fail silently.
+        $matchingErrors = session('errors')->get('matching');
+        $this->assertCount(1, $matchingErrors);
+        $this->assertStringContainsString("Bank transaction #{$entry->id}", $matchingErrors[0]);
+        $this->assertStringContainsString("linked discrepancy #{$discrepancy->id}", $matchingErrors[0]);
+        $this->assertStringContainsString('match this transaction or resolve/account for the ineligible discrepancy type', $matchingErrors[0]);
+        $this->assertStringContainsString('PHP 500.00', $matchingErrors[0]);
         $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period))
             ->assertOk()
             ->assertSee('This action could not be completed:')
-            ->assertSee('Bank movements must be matched, or have a fully resolved/documented discrepancy explanation, before this period can be approved.');
+            ->assertSee("Bank transaction #{$entry->id}")
+            ->assertSee("linked discrepancy #{$discrepancy->id}");
+    }
+
+    public function test_staff_documents_accepted_unidentified_deposit_then_independent_admin_approves_and_locks(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $donor = Donor::query()->create([
+            'donor_type' => 'individual', 'full_name' => 'Resolution Donor', 'address' => 'Demo address',
+            'contact_number' => '09170000000', 'status' => 'active',
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'verified_by' => $admin->id,
+            'type' => 'cash', 'status' => 'verified', 'amount' => 500, 'payment_method' => 'bank_transfer',
+            'reference_number' => 'RESOLUTION-DONATION-500', 'reconciliation_bank_account' => 'LANDBANK Barangay Operating Account',
+            'received_at' => '2026-12-10 09:00:00', 'verified_at' => '2026-12-10 10:00:00',
+        ]);
+        $period = app(ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-12-01', 'period_end' => '2026-12-31',
+            'opening_balance' => 1000, 'bank_ending_balance' => 1500, 'prepared_by' => $staff->id,
+        ]);
+        $entry = BankLedgerEntry::query()->create([
+            'bank_account' => 'LANDBANK Barangay Operating Account', 'statement_id' => 'resolution-deposit-500',
+            'description' => 'Unidentified demo deposit', 'reference_number' => 'RESOLUTION-BANK-500',
+            'amount' => 500, 'transaction_date' => '2026-12-10', 'transaction_type' => 'deposit', 'status' => 'unmatched',
+        ]);
+        $discrepancy = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id, 'reported_by' => $staff->id, 'type' => 'unidentified_transaction',
+            'classification' => 'timing_difference', 'amount' => 500, 'explanation' => 'Deposit is documented in the verified donation ledger.',
+            'bank_ledger_entry_id' => $entry->id, 'resolution_status' => 'unresolved', 'admin_review_status' => 'accepted',
+            'admin_reviewed_by' => $admin->id, 'admin_reviewed_at' => now(), 'carry_forward' => true,
+        ]);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.periods.submit', $period))->assertRedirect();
+        $this->actingAs($staff)->post(route('bank-reconciliation.discrepancies.resolve', [$period, $discrepancy]), [
+            'resolution_explanation' => 'Verified donation ledger entry accounts for the deposit; no statement match was fabricated.',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('reconciliation_discrepancies', [
+            'id' => $discrepancy->id, 'resolution_status' => 'resolved', 'resolved_by' => $staff->id,
+        ]);
+        $this->assertDatabaseHas('security_activity_events', [
+            'action' => 'bank_reconciliation_discrepancy_resolved', 'actor_id' => $staff->id,
+        ]);
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.periods.approve', $period->fresh()))
+            ->assertRedirect()->assertSessionHas('success');
+        $this->assertDatabaseHas('bank_reconciliations', ['id' => $period->id, 'status' => 'approved_locked']);
+        $this->assertDatabaseHas('bank_ledger_entries', ['id' => $entry->id, 'status' => 'unmatched']);
     }
 
     public function test_validly_documented_carry_forward_discrepancy_with_a_tied_bank_entry_does_not_block_approval(): void
@@ -297,12 +413,13 @@ class ReconciliationPeriodTest extends TestCase
             'statement_id' => 'outstanding-check-row', 'description' => 'Outstanding check',
             'amount' => 500, 'transaction_date' => '2026-12-10', 'transaction_type' => 'withdrawal', 'status' => 'unreconciled',
         ]);
-        app(ReconciliationDiscrepancyService::class)->create($period, [
+        $discrepancy = app(ReconciliationDiscrepancyService::class)->create($period, [
             'type' => 'outstanding_check', 'classification' => 'timing_difference', 'amount' => 500,
             'explanation' => 'Issued check not yet presented', 'evidence_reference' => 'CHK-DEC-500',
             'resolution_status' => 'unresolved', 'adjustment_amount' => 0, 'carry_forward' => true,
             'bank_ledger_entry_id' => $entry->id,
         ], $treasurer);
+        $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']))->assertRedirect();
 
         // Documented carry-forward item: needsFurtherAction() is already false, but the
         // bank row itself is still genuinely 'unreconciled' -- resolving/documenting a

@@ -83,16 +83,64 @@ class ReconciliationApprovalService
         $period->refresh();
         $errors = [];
         if ($period->bank_ending_balance === null) $errors['bank_ending_balance'] = 'A raw bank ending balance is required.';
-        if (abs((float) $period->reconciliation_difference) >= 0.005) $errors['reconciliation_difference'] = 'The adjusted bank balance must equal the financial ledger ending balance.';
-        $blockingDiscrepancy = $period->discrepancies()->get()->contains(fn (ReconciliationDiscrepancy $discrepancy) => $forSubmission ? $discrepancy->blocksSubmission() : $discrepancy->needsFurtherAction());
-        if ($blockingDiscrepancy) $errors['discrepancies'] = $forSubmission
-            ? 'Unexplained differences must be resolved, or reviewed and accepted by Admin, before this period can be submitted.'
-            : 'Unexplained differences must be resolved; timing items require valid evidence and review.';
+        if (abs((float) $period->reconciliation_difference) >= 0.005) {
+            $errors['reconciliation_difference'] = sprintf(
+                'Balance check failed: adjusted bank balance is PHP %s, adjusted ledger balance is PHP %s, difference is PHP %s.',
+                number_format((float) $period->adjusted_bank_balance, 2),
+                number_format((float) $period->adjusted_book_balance, 2),
+                number_format((float) $period->reconciliation_difference, 2)
+            );
+        }
+        $discrepancies = $period->discrepancies()->get();
+        $blockingDiscrepancies = $discrepancies->filter(fn (ReconciliationDiscrepancy $discrepancy) => $forSubmission ? $discrepancy->blocksSubmission() : $discrepancy->needsFurtherAction());
+        if ($blockingDiscrepancies->isNotEmpty()) {
+            $errors['discrepancies'] = $blockingDiscrepancies->map(function (ReconciliationDiscrepancy $discrepancy) use ($forSubmission): string {
+                $reason = match ($discrepancy->remainingActionReason()) {
+                    'pending_review' => 'Admin review is still pending.',
+                    'correction_required' => 'Admin requested correction.',
+                    'ineligible_type' => 'Resolve or account for this item; its classification/type is not eligible for timing carry-forward.',
+                    'missing_evidence' => 'Add a written explanation or valid transaction reference and mark it for carry-forward, or resolve/account for it.',
+                    'not_flagged_carry_forward' => 'Mark the documented timing item for carry-forward, or resolve/account for it.',
+                    default => 'Resolve or account for this item before approval.',
+                };
+
+                return sprintf(
+                    'Discrepancy #%d (%s), PHP %s: %s',
+                    $discrepancy->id,
+                    $discrepancy->typeLabel(),
+                    number_format((float) $discrepancy->amount, 2),
+                    $reason
+                );
+            })->values()->all();
+        }
+
         $unmatchedQuery = BankLedgerEntry::query()->forBankAccount($period->bank_account)->whereDate('transaction_date', '>=', $period->period_start->toDateString())->whereDate('transaction_date', '<=', $period->period_end->toDateString())->whereIn('status', ['unmatched', 'unreconciled'])->with('discrepancies');
-        $unmatched = (clone $unmatchedQuery)->get()->contains(fn (BankLedgerEntry $entry) => $forSubmission ? $entry->blocksSubmission() : $entry->blocksApproval());
-        if ($unmatched) $errors['matching'] = $forSubmission
-            ? 'Bank movements must be matched, or have a submission-ready discrepancy explanation, before this period can be submitted.'
-            : 'Bank movements must be matched, or have a fully resolved/documented discrepancy explanation, before this period can be approved.';
+        $blockingEntries = (clone $unmatchedQuery)->get()->filter(fn (BankLedgerEntry $entry) => $forSubmission ? $entry->blocksSubmission() : $entry->blocksApproval());
+        if ($blockingEntries->isNotEmpty()) {
+            $errors['matching'] = $blockingEntries->map(function (BankLedgerEntry $entry): string {
+                $report = $entry->discrepancies->sortByDesc('id')->first();
+                $detail = $report ? sprintf(
+                    'linked discrepancy #%d: %s',
+                    $report->id,
+                    match ($report->remainingActionReason()) {
+                        'ineligible_type' => 'match this transaction or resolve/account for the ineligible discrepancy type',
+                        'missing_evidence' => 'add a written basis or valid transaction reference and carry it forward, or resolve/account for it',
+                        'pending_review' => 'Admin review is still pending',
+                        'correction_required' => 'Admin requested correction',
+                        default => 'resolve or document the discrepancy',
+                    }
+                ) : 'no linked resolved/documented discrepancy';
+
+                return sprintf(
+                    'Bank transaction #%d (%s), PHP %s on %s: %s.',
+                    $entry->id,
+                    ucfirst((string) $entry->transaction_type),
+                    number_format((float) $entry->amount, 2),
+                    optional($entry->transaction_date)->format('M d, Y'),
+                    $detail
+                );
+            })->values()->all();
+        }
         if ($errors !== []) throw ValidationException::withMessages($errors);
     }
 
