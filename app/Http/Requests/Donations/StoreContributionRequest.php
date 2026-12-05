@@ -48,6 +48,7 @@ class StoreContributionRequest extends FormRequest
             'bank_name' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), Rule::requiredIf(fn () => $this->usesPaymentMethod('check')), 'nullable', 'string', 'max:150'],
             'check_date' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), Rule::requiredIf(fn () => $this->usesPaymentMethod('check')), 'nullable', 'date_format:Y-m-d'],
             'check_photo' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'check_supporting_document' => [Rule::excludeIf(fn () => ! $this->usesPaymentMethod('check')), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'registered_bank_account' => [
                 Rule::excludeIf(fn () => ! $this->usesPaymentMethod('bank_transfer')),
                 Rule::requiredIf(fn () => $this->usesPaymentMethod('bank_transfer')),

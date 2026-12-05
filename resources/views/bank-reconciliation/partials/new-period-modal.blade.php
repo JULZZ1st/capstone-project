@@ -1,5 +1,12 @@
+@if($dedicatedPage ?? false)
+<div class="mx-auto max-w-3xl space-y-4">
+    <a href="{{ route('bank-reconciliation.index').'#reconciliation' }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <form method="POST" action="{{ route('bank-reconciliation.periods.store') }}" enctype="multipart/form-data" data-new-period-form class="bg-white">
+@else
 <dialog id="new-bank-period-modal" class="m-auto w-[min(44rem,calc(100vw-1.5rem))] rounded-2xl border-0 p-0 shadow-2xl backdrop:bg-slate-950/60" aria-labelledby="new-bank-period-title">
-    <form method="POST" action="{{ route('bank-reconciliation.periods.store') }}" data-new-period-form class="flex max-h-[90vh] flex-col overflow-hidden bg-white">
+    <form method="POST" action="{{ route('bank-reconciliation.periods.store') }}" enctype="multipart/form-data" data-new-period-form class="flex max-h-[90vh] flex-col overflow-hidden bg-white">
+@endif
         @csrf
         <header class="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
             <div>
@@ -7,14 +14,28 @@
                 <h2 id="new-bank-period-title" class="mt-1 text-lg font-bold text-slate-950">Next Reconciliation Period</h2>
                 <p class="mt-1 text-sm text-slate-500">Choose the statement month, bank account, and starting balance.</p>
             </div>
-            <button type="button" data-dialog-close="new-bank-period-modal" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Close new reconciliation dialog"><x-icon name="x-circle" class="h-5 w-5" /></button>
+            @if(!($dedicatedPage ?? false))<button type="button" data-dialog-close="new-bank-period-modal" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Close new reconciliation dialog"><x-icon name="x-circle" class="h-5 w-5" /></button>@endif
         </header>
 
-        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+        <div class="min-h-0 flex-1 space-y-5 px-5 py-5 sm:px-6">
             @if($errors->any())
                 <div class="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">Please review the highlighted reconciliation details.</div>
             @endif
             <div data-period-state-message hidden class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status"></div>
+
+            <fieldset class="rounded-xl border border-slate-200 p-4">
+                <legend class="px-1 text-sm font-semibold text-slate-900">Statement source</legend>
+                <div class="mt-2 grid gap-3 sm:grid-cols-2">
+                    <label class="flex gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="radio" name="statement_source" value="digital" @checked(old('statement_source', 'digital') === 'digital')> <span><strong>Digital Bank Statement</strong><span class="block text-xs font-normal text-slate-500">CSV or Excel — automatic parsing and suggested matching.</span></span></label>
+                    <label class="flex gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="radio" name="statement_source" value="scanned" @checked(old('statement_source') === 'scanned')> <span><strong>Scanned Bank Statement</strong><span class="block text-xs font-normal text-slate-500">PDF hardcopy — preview and manual transaction encoding.</span></span></label>
+                </div>
+                <label class="mt-3 block text-sm font-semibold text-slate-800">Bank statement file (required)
+                    <input name="statement" type="file" accept=".csv,.xlsx,.pdf" data-statement-file required class="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                </label>
+                <p data-statement-file-error hidden class="mt-1 text-xs font-semibold text-rose-700"></p>
+                <p class="mt-1 text-xs text-slate-500">Digital: CSV or XLSX. Scanned: PDF only. Legacy XLS files are not supported; convert them to XLSX or CSV. Maximum 10 MB.</p>
+                <x-form.error name="statement" />
+            </fieldset>
 
             <div class="grid gap-4 sm:grid-cols-2">
                 <div>
@@ -56,7 +77,7 @@
                     <x-form.error name="opening_balance" />
                 </div>
                 <div>
-                    <x-form.label for="reconciliation-ending-balance">Ending bank balance <span class="font-normal text-slate-400">(optional)</span></x-form.label>
+                    <x-form.label for="reconciliation-ending-balance">Ending bank balance</x-form.label>
                     <div class="relative mt-1.5"><span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm font-semibold text-slate-500">₱</span><input id="reconciliation-ending-balance" name="bank_ending_balance" type="number" min="0" step="0.01" value="{{ old('bank_ending_balance') }}" class="block h-11 w-full rounded-lg border-slate-300 pl-8 pr-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500"></div>
                     <x-form.error name="bank_ending_balance" />
                 </div>
@@ -72,11 +93,16 @@
         </div>
 
         <footer class="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 sm:px-6">
-            <button type="button" data-dialog-close="new-bank-period-modal" class="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+            @if(!($dedicatedPage ?? false))<button type="button" data-dialog-close="new-bank-period-modal" class="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>@endif
             <button type="submit" class="rounded-lg bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">Create Reconciliation</button>
         </footer>
     </form>
+@if($dedicatedPage ?? false)
+    </section>
+</div>
+@else
 </dialog>
+@endif
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
@@ -107,6 +133,55 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
     const stateMessage = form.querySelector('[data-period-state-message]');
     const createButton = form.querySelector('button[type="submit"]');
+    const statementFile = form.querySelector('[data-statement-file]');
+    const statementFileError = form.querySelector('[data-statement-file-error]');
+    const currencyInputs = [...form.querySelectorAll('[data-opening-balance], [name="bank_ending_balance"]')];
+    const formatCurrencyInput = (input) => {
+        const raw = input.value.replace(/[^\d.]/g, '');
+        if (raw === '') return;
+        input.value = Number(raw).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+    const normalizeCurrencyInputs = () => currencyInputs.forEach((input) => { input.value = input.value.replace(/,/g, ''); });
+    currencyInputs.forEach((input) => {
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.dataset.currencyInput = 'true';
+        input.addEventListener('blur', () => formatCurrencyInput(input));
+        formatCurrencyInput(input);
+    });
+    const endingBalance = form.querySelector('[name="bank_ending_balance"]');
+    if (endingBalance) endingBalance.required = true;
+    form.addEventListener('submit', normalizeCurrencyInputs);
+    const validateStatementFile = () => {
+        if (!statementFile || !statementFile.files[0]) return true;
+        const file = statementFile.files[0];
+        const extension = file.name.split('.').pop().toLowerCase();
+        const valid = ['csv', 'xlsx', 'pdf'].includes(extension);
+        if (!valid) {
+            statementFile.value = '';
+            statementFileError.hidden = false;
+            statementFileError.textContent = 'Legacy .xls files are not supported. Convert the statement to .xlsx or .csv before uploading.';
+            return false;
+        }
+        statementFileError.hidden = true;
+        statementFileError.textContent = '';
+        return true;
+    };
+    const populateCsvEndingBalance = async () => {
+        if (!statementFile?.files[0] || statementFile.files[0].name.toLowerCase().endsWith('.csv') === false) return;
+        const text = await statementFile.files[0].text();
+        const rows = text.split(/\r?\n/).filter(Boolean).map((row) => row.split(','));
+        const headers = rows.shift()?.map((header) => header.trim().toLowerCase()) || [];
+        const endingIndex = ['ending_balance', 'bank_ending_balance', 'closing_balance', 'ending bank balance'].map((key) => headers.indexOf(key)).find((index) => index >= 0);
+        if (endingIndex === undefined) return;
+        const values = rows.map((row) => (row[endingIndex] || '').replace(/,/g, '').trim()).filter(Boolean);
+        if (values.length && values.every((value) => value === values[0]) && Number.isFinite(Number(values[0]))) {
+            endingBalance.value = Number(values[0]).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            endingBalance.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    };
+    statementFile?.addEventListener('change', () => { validateStatementFile(); populateCsvEndingBalance(); });
+    form.addEventListener('submit', (event) => { if (!validateStatementFile()) event.preventDefault(); });
     const monthLabel = (key) => {
         const [selectedYear, selectedMonth] = key.split('-').map(Number);
         return new Date(Date.UTC(selectedYear, selectedMonth - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -222,7 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (previous && previous.ending_balance !== null) {
-            opening.value = Number(previous.ending_balance).toFixed(2);
+            opening.value = Number(previous.ending_balance).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             opening.readOnly = true;
             opening.setAttribute('aria-readonly', 'true');
             opening.classList.add('bg-slate-100', 'text-slate-600');
@@ -246,6 +321,6 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
-@if($errors->any())
+@if($errors->any() && !($dedicatedPage ?? false))
     <script>document.addEventListener('DOMContentLoaded', () => document.getElementById('new-bank-period-modal')?.showModal());</script>
 @endif

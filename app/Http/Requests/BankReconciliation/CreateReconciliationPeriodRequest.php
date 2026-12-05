@@ -5,6 +5,7 @@ namespace App\Http\Requests\BankReconciliation;
 use App\Models\BankReconciliation;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 
 class CreateReconciliationPeriodRequest extends FormRequest
 {
@@ -20,6 +21,11 @@ class CreateReconciliationPeriodRequest extends FormRequest
                 'period_start' => $start,
                 'period_end' => date('Y-m-t', strtotime($start)),
             ]);
+        }
+
+        if ($this->input('statement_source') === 'digital' && $this->hasFile('statement') && blank($this->input('bank_ending_balance'))) {
+            $endingBalance = $this->extractCsvEndingBalance();
+            if ($endingBalance !== null) $this->merge(['bank_ending_balance' => $endingBalance]);
         }
     }
 
@@ -38,9 +44,48 @@ class CreateReconciliationPeriodRequest extends FormRequest
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'opening_balance' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'opening_balance_explanation' => ['nullable', 'string', 'max:5000'],
-            'bank_ending_balance' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999.99'],
+            'bank_ending_balance' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999.99'],
             'notes' => ['nullable', 'string', 'max:5000'],
+            'statement_source' => ['required', Rule::in(['digital', 'scanned'])],
+            'statement' => [
+                'required', 'file',
+                Rule::when($this->input('statement_source') === 'scanned', ['mimes:pdf']),
+                Rule::when($this->input('statement_source') !== 'scanned', ['mimes:csv,xlsx,txt']),
+                'max:10240',
+            ],
         ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'statement.mimes' => 'Unsupported statement format. Convert legacy .xls files to .xlsx or .csv before uploading.',
+        ];
+    }
+
+    private function extractCsvEndingBalance(): ?string
+    {
+        $file = $this->file('statement');
+        if ($file === null || strtolower($file->getClientOriginalExtension()) !== 'csv') return null;
+        $handle = fopen($file->getRealPath(), 'rb');
+        if ($handle === false) return null;
+        try {
+            $headers = fgetcsv($handle);
+            if ($headers === false) return null;
+            $headers = array_map(fn ($header) => strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $header))), $headers);
+            $key = collect(['ending_balance', 'bank_ending_balance', 'closing_balance', 'ending bank balance'])->first(fn ($candidate) => in_array($candidate, $headers, true));
+            if ($key === null) return null;
+            $index = array_search($key, $headers, true);
+            $values = [];
+            while (($row = fgetcsv($handle)) !== false) {
+                $value = trim((string) ($row[$index] ?? ''));
+                if ($value !== '') $values[] = str_replace(',', '', $value);
+            }
+            if ($values === [] || count(array_unique($values)) !== 1 || ! is_numeric($values[0])) return null;
+            return number_format((float) $values[0], 2, '.', '');
+        } finally {
+            fclose($handle);
+        }
     }
 
     public function withValidator($validator): void

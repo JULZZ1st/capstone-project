@@ -100,6 +100,10 @@ class ImportBankStatement
 
     private function rows(UploadedFile $file): array
     {
+        if (strtolower($file->getClientOriginalExtension()) === 'xls') {
+            throw ValidationException::withMessages(['statement' => 'Legacy .xls files are not supported. Convert the statement to .xlsx or .csv before uploading.']);
+        }
+
         return strtolower($file->getClientOriginalExtension()) === 'xlsx'
             ? $this->xlsxRows($file->getRealPath())
             : $this->csvRows($file->getRealPath());

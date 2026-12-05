@@ -1,5 +1,7 @@
 # Bank Reconciliation Design
 
+> The existing Bank Reconciliation workflow is presented inside the **Bank Transactions** module under the **Bank Statement Reconciliation** tab. The legacy `/bank-reconciliation` route, named routes, period records, statement uploads, matching, discrepancy review, Admin approval, and locked history remain unchanged.
+
 ## Goal
 
 Provide Admin and Staff with a workspace for incoming and outgoing bank reconciliation, built around a period-based maker-checker workflow. Incoming deposits are matched to verified electronic contributions; outgoing withdrawals are matched to approved cash disbursements. Each reconciliation period moves through a draft → ready-for-review → approved/locked lifecycle (with reject and an audited reopen path), discrepancies are tracked and reviewed before a period can be approved, and an approved period can be exported as a COA Annex 11 Bank Reconciliation Statement PDF.

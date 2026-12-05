@@ -1,0 +1,5 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:10px;color:#1e293b}h1{font-size:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:5px;text-align:left}th{background:#f1f5f9}.right{text-align:right}</style></head><body>
+<h1>{{ $title }}</h1><p>Period: {{ $report['period_label'] }} · Records: {{ $report['count'] }} · Total: PHP {{ number_format($report['total'], 2) }}</p>
+<table><thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Type</th><th class="right">Amount (PHP)</th><th>Status</th></tr></thead><tbody>
+@forelse($report['rows'] as $row)<tr><td>{{ optional($row['date'])->format('Y-m-d') }}</td><td>{{ $row['reference'] }}</td><td>{{ $row['description'] }}</td><td>{{ $row['type'] }}</td><td class="right">{{ number_format($row['amount'], 2) }}</td><td>{{ $row['status'] }}</td></tr>@empty<tr><td colspan="6">No records found for the selected filters.</td></tr>@endforelse
+</tbody></table></body></html>

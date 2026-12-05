@@ -39,7 +39,7 @@ class BankReconciliationTest extends TestCase
         $response->assertDontSee('aria-label="Reconciliation summary"', false);
         $response->assertSee($period->period_start->format('M Y'));
         $response->assertSee(route('bank-reconciliation.periods.show', $period), false);
-        $response->assertDontSee($entry->description);
+        $response->assertSee($entry->description);
 
         $details = $this->actingAs(User::factory()->create())->get(route('bank-reconciliation.periods.show', $period));
         $details->assertOk();
@@ -56,8 +56,8 @@ class BankReconciliationTest extends TestCase
         $details->assertSee('data-transaction-view="needs"', false);
         $details->assertSee('data-transaction-view="all"', false);
         $details->assertSee('data-transaction-view-panel="needs"', false);
-        $details->assertSee('class="hidden" data-transaction-view-panel="all" data-bank-transaction-table', false);
-        $details->assertSee('data-dialog-open="bank-period-modal"', false);
+        $details->assertSee('data-transaction-view-panel="all"', false);
+        $details->assertSee(route('bank-reconciliation.periods.manage', $period), false);
         $details->assertSee('expectedDate.setUTCDate(1)', false);
         $details->assertDontSee('data-period-selector', false);
         $details->assertDontSee('h-[calc(100dvh-12rem)]', false);
@@ -72,7 +72,7 @@ class BankReconciliationTest extends TestCase
             'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
         ]);
 
-        $response = $this->actingAs($staff)->get(route('bank-reconciliation.index'));
+        $response = $this->actingAs($staff)->get(route('bank-reconciliation.periods.create'));
 
         $response->assertOk();
         $response->assertSee('data-new-period-form', false);
@@ -81,6 +81,49 @@ class BankReconciliationTest extends TestCase
         $response->assertSee('Automatically carried forward from the locked period ending', false);
         $response->assertSee('201200', false);
         $response->assertSee('expectedNext.setUTCDate(1)', false);
+    }
+
+    public function test_reconciliation_details_all_transactions_are_scoped_to_period_and_bank_account(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'opening_balance' => 1000,
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+            'prepared_by' => $staff->id,
+        ]);
+
+        $this->ledgerEntry([
+            'description' => 'November scoped transaction',
+            'reference_number' => 'NOV-SCOPE-001',
+            'transaction_date' => '2026-11-12',
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+        ]);
+        $this->ledgerEntry([
+            'description' => 'October prior-period transaction',
+            'reference_number' => 'OCT-SCOPE-001',
+            'transaction_date' => '2026-10-25',
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+        ]);
+        $this->ledgerEntry([
+            'description' => 'November other-account transaction',
+            'reference_number' => 'OTHER-SCOPE-001',
+            'transaction_date' => '2026-11-13',
+            'bank_account' => 'LANDBANK Special Account',
+        ]);
+
+        $response = $this->actingAs($staff)
+            ->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk();
+
+        preg_match('/const boardBanks = (\[.*?\]);/s', $response->getContent(), $matches);
+        $this->assertNotEmpty($matches[1] ?? null, 'The bank transaction board data was not rendered.');
+        $boardRows = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+        $descriptions = collect($boardRows)->pluck('description');
+        $this->assertTrue($descriptions->contains('November scoped transaction'));
+        $this->assertFalse($descriptions->contains('October prior-period transaction'));
+        $this->assertFalse($descriptions->contains('November other-account transaction'));
     }
 
     public function test_admin_accepted_discrepancies_are_complete_for_staff_submission_tracker(): void
@@ -160,7 +203,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Pending Review');
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Review',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Review →',
             $response->getContent()
         );
     }
@@ -177,7 +220,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Draft');
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Open',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Open →',
             $response->getContent()
         );
     }
@@ -195,7 +238,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Approved &amp; Locked', false);
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">View',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Open →',
             $response->getContent()
         );
     }
@@ -214,7 +257,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Pending Review');
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Open',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Open →',
             $response->getContent()
         );
     }
@@ -269,7 +312,7 @@ class BankReconciliationTest extends TestCase
             ->assertSee('View Pending Discrepancies (2)')
             ->assertSee(route('bank-reconciliation.discrepancies.pending'), false)
             ->assertDontSee('Pending Discrepancy Reviews')
-            ->assertDontSee('LANDBANK transfer requiring Admin review');
+            ->assertSee('LANDBANK transfer requiring Admin review');
 
         $pendingPage = $this->actingAs($admin)->get(route('bank-reconciliation.discrepancies.pending'));
         $pendingPage->assertOk()
@@ -301,7 +344,7 @@ class BankReconciliationTest extends TestCase
             ->assertViewHas('pendingDiscrepancyReviewCount', 1)
             ->assertDontSee('View Pending Discrepancies (1)')
             ->assertDontSee(route('bank-reconciliation.discrepancies.pending'), false)
-            ->assertDontSee('LANDBANK transfer requiring Admin review');
+            ->assertSee('LANDBANK transfer requiring Admin review');
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $secondPending, 'accepted']), [
             'return_to' => 'pending_discrepancies',
         ])->assertRedirect(route('bank-reconciliation.discrepancies.pending'));
@@ -408,6 +451,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 25000,
+            'bank_ending_balance' => 25000,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
             'opening_balance_explanation' => 'Opening balance taken from the initial LANDBANK statement.',
         ]);
 
@@ -516,6 +562,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 5250,
+            'bank_ending_balance' => 5250,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
         ]);
 
         $response->assertRedirect();
@@ -537,6 +586,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 5249.99,
+            'bank_ending_balance' => 5250,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
         ]);
 
         $response->assertSessionHasErrors('opening_balance');
@@ -557,6 +609,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 4000,
+            'bank_ending_balance' => 4000,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
             'opening_balance_explanation' => 'Temporary demo explanation.',
         ]);
 
@@ -1589,6 +1644,25 @@ XML);
             ->assertSee('Correction Required')
             ->assertSee('"reference":"PENDING-DISC-001","amount":175,"status":"unreconciled","discrepancyStatus":"Correction Required","needsMatching":false', false);
         $this->assertSame('unreconciled', $entry->fresh()->status);
+    }
+
+    public function test_service_charge_cannot_be_classified_as_an_outstanding_check(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = $this->reconciliationPeriod($staff);
+        $entry = $this->withdrawalEntry([
+            'payment_method' => 'bank_charge',
+            'description' => 'LANDBANK monthly service charge',
+            'amount' => 125,
+        ]);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.discrepancies.store', $period), [
+            'type' => 'outstanding_check', 'classification' => 'timing_difference', 'amount' => 125,
+            'explanation' => 'Service charge should be recorded as a bank fee.', 'evidence_reference' => 'FEE-125',
+            'bank_ledger_entry_id' => $entry->id, 'resolution_status' => 'unresolved', 'carry_forward' => 0,
+        ])->assertSessionHasErrors('type');
+
+        $this->assertDatabaseMissing('reconciliation_discrepancies', ['bank_ledger_entry_id' => $entry->id]);
     }
 
     public function test_discrepancy_direction_filters_classify_bank_and_system_sources(): void

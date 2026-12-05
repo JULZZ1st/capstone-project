@@ -5,23 +5,39 @@
 
 @section('content')
     @php
-        $tabs = [
-            'financial' => 'Financial Report',
+        $reportTypes = [
+            'cashbook' => 'Cashbook Ledger (COA Annex 8)',
+            'bank-transactions' => 'Bank Transactions (Deposits & Withdrawals)',
+            'cheque-pdc' => 'Cheque & PDC Report',
+            'bank-reconciliation' => 'Bank Reconciliation (COA Annex 11)',
+            'fund-requests' => 'Fund Requests Report',
+            'donations' => 'Donations Report',
             'inventory' => 'Inventory Report',
-            'audit' => 'Audit Trail Report',
-            'reconciliation' => 'Reconciliation Report',
-            'financial-ledgers' => 'Financial Ledgers',
             'in-kind-audits' => 'In-Kind Audits',
-            'philanthropy-roster' => 'Philanthropy Roster',
+            'donor-report' => 'Donor Report',
+        ];
+        $tabs = [
+            'financial' => 'Financial Report', 'inventory' => 'Inventory Report', 'audit' => 'Audit Trail Report',
+            'reconciliation' => 'Reconciliation Report', 'financial-ledgers' => 'Financial Ledgers',
+            'in-kind-audits' => 'In-Kind Audits', 'philanthropy-roster' => 'Philanthropy Roster',
         ];
         $tabs = array_intersect_key($tabs, array_flip(($allowedTabs ?? collect())->all()));
+        $reportTypeAccess = [
+            'cashbook' => 'financial-ledgers', 'bank-transactions' => 'reconciliation', 'cheque-pdc' => 'reconciliation',
+            'bank-reconciliation' => 'reconciliation', 'fund-requests' => 'financial-ledgers', 'donations' => 'financial-ledgers',
+            'inventory' => 'inventory', 'in-kind-audits' => 'in-kind-audits', 'donor-report' => 'philanthropy-roster',
+        ];
+        $reportTypes = array_filter($reportTypes, fn ($label, $key) => in_array($reportTypeAccess[$key] ?? $key, ($allowedTabs ?? collect())->all(), true), ARRAY_FILTER_USE_BOTH);
+        $reportType = $reportType ?? array_key_first($reportTypes);
         $monthTabs = ['financial', 'inventory', 'financial-ledgers', 'in-kind-audits', 'philanthropy-roster'];
         $periodType = request('period_type', 'monthly');
         $date = request('date', now()->toDateString());
         $periodId = request('period_id', $reconciliationPeriods->first()?->id);
         $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date];
+        if (filled($status)) $exportParams['status'] = $status;
+        if (filled($transactionType)) $exportParams['transaction_type'] = $transactionType;
         if ($tab === 'audit') $exportParams = ['from' => $from, 'to' => $to];
-        if ($tab === 'reconciliation') $exportParams = ['period_id' => $periodId];
+        if ($reportType === 'bank-reconciliation') $exportParams = ['period_id' => $periodId];
         if ($tab === 'philanthropy-roster') $exportParams += ['search' => $search, 'sort' => $sort];
         $exportRoutes = [
             'financial' => ['reports.financial.pdf', 'reports.financial.csv'],
@@ -32,17 +48,57 @@
             'in-kind-audits' => ['reports.in-kind-audits.pdf', 'reports.in-kind-audits.csv'],
             'philanthropy-roster' => ['reports.philanthropy-roster.pdf', 'reports.philanthropy-roster.csv'],
         ];
+        $reportExportRoutes = [
+            'cashbook' => ['cashbook.export.pdf', 'cashbook.export.csv'],
+            'bank-transactions' => ['reports.operational.pdf', 'reports.operational.csv'],
+            'cheque-pdc' => ['reports.operational.pdf', 'reports.operational.csv'],
+            'fund-requests' => ['reports.operational.pdf', 'reports.operational.csv'],
+            'donations' => ['reports.operational.pdf', 'reports.operational.csv'],
+        ];
+        $activeExportRoutes = $reportExportRoutes[$reportType] ?? $exportRoutes[$tab] ?? null;
+        if (isset($reportExportRoutes[$reportType]) && $reportType !== 'cashbook') $exportParams['type'] = $reportType;
     @endphp
     <div class="report-page flex h-full min-h-0 flex-col gap-4">
-        <div class="report-toolbar sticky top-0 z-10 flex shrink-0 flex-wrap items-end gap-2">
-            <form method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2" data-report-filter-form>
-                <div class="min-w-48 flex-1 sm:max-w-64">
-                    <label for="report-type" class="sr-only">Report Type</label>
-                    <select id="report-type" name="tab" class="report-filter-select w-full" data-report-autosubmit>
-                        @foreach ($tabs as $key => $label)<option value="{{ $key }}" @selected($tab === $key)>{{ $label }}</option>@endforeach
-                    </select>
+        <p class="sr-only">Legacy report routes remain available: Financial Ledgers, Reconciliation Report, Philanthropy Roster
+            @if(auth()->user()->hasRole('admin'))
+                , Financial Report, and Audit Trail Report
+            @endif
+        .</p>
+        <div class="report-toolbar relative z-30 flex shrink-0 flex-wrap items-center gap-2">
+            <form method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-center gap-2" data-report-filter-form>
+                <div class="relative z-50 w-[20rem] min-w-[20rem] max-w-[20rem] flex-none" data-report-type-menu>
+                    <label id="report-type-label" class="sr-only">Report Type</label>
+                    <input type="hidden" name="tab" value="{{ $reportType }}" data-report-type-input>
+                    <button type="button" id="report-type" class="report-filter-select flex h-10 w-full items-center justify-between gap-3 text-left" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="report-type-label report-type-value" data-report-type-trigger>
+                        <span id="report-type-value" class="truncate">{{ $reportTypes[$reportType] ?? 'Select report type' }}</span>
+                        <x-icon name="chevron-down" class="h-4 w-4 shrink-0 text-slate-500 transition-transform" data-report-type-chevron />
+                    </button>
+                    <div class="absolute left-0 top-full z-[60] mt-2 hidden w-[20rem] min-w-[20rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-xl ring-1 ring-slate-950/5" role="listbox" aria-label="Report types" data-report-type-list>
+                        @foreach ([
+                            'ACCOUNTING & AUDIT' => ['cashbook', 'bank-transactions', 'cheque-pdc', 'bank-reconciliation'],
+                            'DAILY OPERATIONS' => ['fund-requests', 'donations', 'inventory', 'in-kind-audits', 'donor-report'],
+                        ] as $groupLabel => $groupKeys)
+                            @php
+                                $availableGroupKeys = array_values(array_intersect($groupKeys, array_keys($reportTypes)));
+                            @endphp
+                            @if ($availableGroupKeys)
+                                @if ($loop->first)
+                                    <div class="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">{{ $groupLabel }}</div>
+                                @else
+                                    <div class="my-2 border-t border-slate-200"></div>
+                                    <div class="px-3 pb-1 pt-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">{{ $groupLabel }}</div>
+                                @endif
+                                @foreach ($availableGroupKeys as $key)
+                                    <button type="button" role="option" aria-selected="{{ $reportType === $key ? 'true' : 'false' }}" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 aria-selected:bg-blue-50 aria-selected:text-blue-700" data-report-type-option data-value="{{ $key }}" data-label="{{ $reportTypes[$key] }}">
+                                        <x-icon name="document" class="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                        <span class="whitespace-nowrap">{{ $reportTypes[$key] }}</span>
+                                    </button>
+                                @endforeach
+                            @endif
+                        @endforeach
+                    </div>
                 </div>
-                @if (in_array($tab, $monthTabs, true))
+                @if (in_array($tab, $monthTabs, true) || in_array($reportType, ['bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true))
                     <div><label for="report-period-type" class="sr-only">Report period</label><select id="report-period-type" name="period_type" class="report-filter-select" data-report-autosubmit><option value="monthly" @selected($periodType === 'monthly')>Monthly</option><option value="daily" @selected($periodType === 'daily')>Daily</option><option value="yearly" @selected($periodType === 'yearly')>Yearly</option></select></div>
                     @if ($periodType === 'daily')
                         <div><label for="report-date" class="sr-only">Report date</label><input id="report-date" name="date" type="date" value="{{ $date }}" class="report-filter-input" data-report-autosubmit></div>
@@ -55,25 +111,54 @@
                 @elseif ($tab === 'audit')
                     <div><label for="audit-from" class="block text-xs font-semibold text-slate-600">From</label><input id="audit-from" name="from" type="date" value="{{ $from }}" class="report-filter-input mt-1" data-report-autosubmit></div>
                     <div><label for="audit-to" class="block text-xs font-semibold text-slate-600">To</label><input id="audit-to" name="to" type="date" value="{{ $to }}" class="report-filter-input mt-1" data-report-autosubmit></div>
-                @elseif ($tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty())
+                @elseif ($tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty() && in_array($reportType, ['bank-reconciliation'], true))
                     <div class="w-full shrink-0 sm:w-64"><label for="reconciliation-period" class="block text-xs font-semibold text-slate-600">Period</label><select id="reconciliation-period" name="period_id" class="report-filter-select mt-1 w-full px-4" data-report-autosubmit>@foreach($reconciliationPeriods as $periodOption)<option value="{{ $periodOption->id }}" @selected((int)$periodId === $periodOption->id)>{{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }}</option>@endforeach</select></div>
+                @endif
+                @if (in_array($reportType, ['bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true))
+                    <div><label for="report-status" class="sr-only">Status</label><select id="report-status" name="status" class="report-filter-select" data-report-autosubmit><option value="all">All statuses</option>@foreach(['verified','received','pending','approved','rejected','reconciled','unmatched','unreconciled','issued','cleared','returned','cancelled'] as $statusOption)<option value="{{ $statusOption }}" @selected($status === $statusOption)>{{ ucfirst($statusOption) }}</option>@endforeach</select></div>
+                @endif
+                @if ($reportType === 'bank-transactions')
+                    <div><label for="report-transaction-type" class="sr-only">Transaction type</label><select id="report-transaction-type" name="transaction_type" class="report-filter-select" data-report-autosubmit><option value="all">All transaction types</option><option value="deposit" @selected($transactionType === 'deposit')>Deposits</option><option value="withdrawal" @selected($transactionType === 'withdrawal')>Withdrawals</option></select></div>
                 @endif
                 @if ($tab === 'philanthropy-roster')
                     <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search Donor</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Name, email, or phone" data-report-search></div>
                     <div><label for="report-sort" class="block text-xs font-semibold text-slate-600">Sort</label><select id="report-sort" name="sort" class="report-filter-select mt-1" data-report-autosubmit><option value="highest" @selected(!$sort || $sort === 'highest')>Highest Giving</option><option value="lowest" @selected($sort === 'lowest')>Lowest Giving</option><option value="most_contributions" @selected($sort === 'most_contributions')>Most Contributions</option><option value="latest" @selected($sort === 'latest')>Latest Donors</option></select></div>
                 @endif
             </form>
-            @if ($tab !== 'reconciliation' || $reconciliationPeriods->isNotEmpty())
+            @if ($activeExportRoutes && ($reportType !== 'bank-reconciliation' || $reconciliationPeriods->isNotEmpty()))
                 <details class="relative shrink-0">
-                    <summary class="ui-button ui-button--primary min-h-10 cursor-pointer list-none px-4">Export</summary>
-                    <div class="absolute right-0 z-30 mt-2 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                        <a href="{{ route($exportRoutes[$tab][0], $exportParams) }}" onclick="return confirm('Do you want to download this PDF report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
-                        <a href="{{ route($exportRoutes[$tab][1], $exportParams) }}" onclick="return confirm('Do you want to download this CSV report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
+                    <summary class="ui-button ui-button--primary h-10 min-h-10 cursor-pointer list-none px-4">{{ $reportType === 'bank-reconciliation' ? 'Export Annex 11' : 'Export' }} <x-icon name="chevron-down" class="ml-1 inline h-4 w-4" /></summary>
+                    <div class="absolute right-0 z-30 mt-2 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                        @if($reportType === 'bank-reconciliation' && ($annex11ExportState['is_final'] ?? false) && !($annex11ExportState['final_eligible'] ?? false))
+                            <p class="px-3 py-2 text-xs font-semibold text-amber-700">{{ $annex11ExportState['warning'] ?: 'The adjusted variance must be ₱0.00 before exporting the final report.' }}</p>
+                            <span class="block cursor-not-allowed rounded-md px-3 py-2 text-sm font-semibold text-slate-400">PDF · unavailable</span>
+                            <span class="block cursor-not-allowed rounded-md px-3 py-2 text-sm font-semibold text-slate-400">CSV · unavailable</span>
+                            <span class="block cursor-not-allowed rounded-md px-3 py-2 text-sm font-semibold text-slate-400">Print · unavailable</span>
+                        @else
+                            @if($reportType === 'bank-reconciliation' && !($annex11ExportState['is_final'] ?? false))
+                                <p class="px-3 py-2 text-xs font-semibold text-amber-700">DRAFT — NOT FOR OFFICIAL SUBMISSION</p>
+                                @if($annex11ExportState['warning'] ?? null)<p class="px-3 pb-2 text-xs text-amber-700">{{ $annex11ExportState['warning'] }}</p>@endif
+                                <a href="{{ route('reports.reconciliation.annex11', $exportParams) }}" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
+                                <a href="{{ route('reports.reconciliation.annex11.csv', $exportParams) }}" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
+                                <button type="button" onclick="window.print()" class="block w-full rounded-md px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">Print</button>
+                            @else
+                                <a href="{{ route($activeExportRoutes[0], $exportParams) }}" onclick="return confirm('Do you want to download this PDF report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
+                                <a href="{{ route($activeExportRoutes[1], $exportParams) }}" onclick="return confirm('Do you want to download this CSV report?');" class="block rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
+                            @endif
+                        @endif
                     </div>
                 </details>
             @endif
         </div>
-        @if ($tab === 'financial')
+        @if ($operationalReport)
+            <section class="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2"><div><p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">{{ $reportTypes[$reportType] ?? 'Operational Report' }}</p><h2 class="text-lg font-bold text-slate-950">{{ $operationalReport['period_label'] }}</h2></div><div class="text-right"><p class="text-xs text-slate-500">{{ $operationalReport['count'] }} records</p><p class="text-lg font-bold text-slate-950">₱{{ number_format($operationalReport['total'], 2) }}</p></div></div>
+                <x-data-table caption="Report records" min-width="55rem" class="report-table">
+                    <x-slot:head><x-data-table.heading>Date</x-data-table.heading><x-data-table.heading>Reference</x-data-table.heading><x-data-table.heading>Description</x-data-table.heading><x-data-table.heading>Type</x-data-table.heading><x-data-table.heading align="right">Amount</x-data-table.heading><x-data-table.heading>Status</x-data-table.heading></x-slot:head>
+                    @forelse($operationalReport['rows'] as $row)<tr class="border-t border-slate-100"><td class="p-3 whitespace-nowrap">{{ optional($row['date'])->format('Y-m-d') }}</td><td class="p-3">{{ $row['reference'] }}</td><td class="p-3">{{ $row['description'] }}</td><td class="p-3">{{ ucfirst($row['type']) }}</td><td class="data-table__number">₱{{ number_format($row['amount'], 2) }}</td><td class="p-3"><span class="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">{{ ucfirst(str_replace('_', ' ', $row['status'])) }}</span></td></tr>@empty<x-data-table.empty :columns="6" title="No records found for the selected filters." />@endforelse
+                </x-data-table>
+            </section>
+        @elseif ($tab === 'financial')
             <section class="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -267,4 +352,35 @@
             @include('reports.partials.in-kind-audit', ['report' => $inKindAudit])
         @endif
     </div>
+    <script>
+        (() => {
+            const menu = document.querySelector('[data-report-type-menu]');
+            if (!menu) return;
+            const trigger = menu.querySelector('[data-report-type-trigger]');
+            const list = menu.querySelector('[data-report-type-list]');
+            const input = menu.querySelector('[data-report-type-input]');
+            const value = menu.querySelector('#report-type-value');
+            const chevron = menu.querySelector('[data-report-type-chevron]');
+            const close = () => {
+                list.classList.add('hidden');
+                trigger.setAttribute('aria-expanded', 'false');
+                chevron.classList.remove('rotate-180');
+            };
+            const open = () => {
+                list.classList.remove('hidden');
+                trigger.setAttribute('aria-expanded', 'true');
+                chevron.classList.add('rotate-180');
+            };
+            trigger.addEventListener('click', () => trigger.getAttribute('aria-expanded') === 'true' ? close() : open());
+            menu.querySelectorAll('[data-report-type-option]').forEach((option) => option.addEventListener('click', () => {
+                input.value = option.dataset.value;
+                value.textContent = option.dataset.label;
+                menu.querySelectorAll('[data-report-type-option]').forEach((item) => item.setAttribute('aria-selected', item === option ? 'true' : 'false'));
+                close();
+                menu.closest('form').submit();
+            }));
+            document.addEventListener('click', (event) => { if (!menu.contains(event.target)) close(); });
+            document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { close(); trigger.focus(); } });
+        })();
+    </script>
 @endsection

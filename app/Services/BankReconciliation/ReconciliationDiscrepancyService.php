@@ -24,9 +24,9 @@ class ReconciliationDiscrepancyService
     public static function allowedTypesForContext(string $context): array
     {
         return match ($context) {
-            'incoming' => ['deposit_in_transit', 'cash_not_deposited', 'recording_error', 'unidentified_transaction', 'other'],
+            'incoming' => ['interest', 'deposit_in_transit', 'cash_not_deposited', 'recording_error', 'unidentified_transaction', 'other'],
             'outgoing' => ['bank_charge', 'outstanding_check', 'recording_error', 'unidentified_transaction', 'other'],
-            'system' => ['deposit_in_transit', 'cash_not_deposited', 'outstanding_check', 'recording_error', 'other'],
+            'system' => ['interest', 'deposit_in_transit', 'cash_not_deposited', 'outstanding_check', 'recording_error', 'unidentified_transaction', 'other'],
             default => self::TYPES,
         };
     }
@@ -38,6 +38,11 @@ class ReconciliationDiscrepancyService
         }
 
         return str_replace('_', ' ', (string) $type);
+    }
+
+    private static function indefiniteArticle(string $phrase): string
+    {
+        return preg_match('/^[aeiou]/i', trim($phrase)) === 1 ? 'an' : 'a';
     }
 
     public function create(BankReconciliation $period, array $data, User $user, ?UploadedFile $evidence = null): ReconciliationDiscrepancy
@@ -76,7 +81,7 @@ class ReconciliationDiscrepancyService
             SecurityActivityEvent::query()->create([
                 'actor_id' => $user->id,
                 'action' => 'bank_reconciliation_discrepancy_created',
-                'summary' => "{$user->name} recorded a ".self::typeLabel($discrepancy->type, $discrepancy->custom_type)." discrepancy for reconciliation period #{$period->id}.",
+                'summary' => "{$user->name} recorded ".self::indefiniteArticle(self::typeLabel($discrepancy->type, $discrepancy->custom_type))." ".self::typeLabel($discrepancy->type, $discrepancy->custom_type)." discrepancy for reconciliation period #{$period->id}.",
                 'metadata' => [
                     'bank_reconciliation_id' => $period->id,
                     'reconciliation_discrepancy_id' => $discrepancy->id,

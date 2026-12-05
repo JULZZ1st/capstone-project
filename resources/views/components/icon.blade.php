@@ -73,6 +73,12 @@
             <path d="M8.5 16.5h7" />
             @break
 
+        @case('download')
+            <path d="M12 3v11" />
+            <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+            <path d="M5 20h14" />
+            @break
+
         @case('shield-check')
             <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" />
             <path d="m9.2 12 1.9 1.9 3.7-3.9" />

@@ -16,11 +16,32 @@ use App\Services\BankReconciliation\ReconciliationDiscrepancyService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ReconciliationPeriodTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_period_with_statement_source_cannot_be_approved_without_retained_document(): void
+    {
+        Storage::fake('local');
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = app(ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-12-01', 'period_end' => '2026-12-31',
+            'opening_balance' => 0, 'bank_account' => config('bank_reconciliation.bank_accounts.0'),
+            'prepared_by' => $staff->id,
+        ]);
+        $period->forceFill([
+            'bank_ending_balance' => 0, 'statement_source' => 'scanned',
+            'status' => 'ready_for_review', 'submitted_at' => now(),
+        ])->save();
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.periods.approve', $period))
+            ->assertSessionHasErrors('statement');
+        $this->assertDatabaseHas('bank_reconciliations', ['id' => $period->id, 'status' => 'ready_for_review']);
+    }
 
     public function test_period_totals_are_calculated_from_bank_and_accounting_records_once(): void
     {

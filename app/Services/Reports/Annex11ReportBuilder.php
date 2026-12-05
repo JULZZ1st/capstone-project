@@ -16,7 +16,12 @@ class Annex11ReportBuilder
 
     public function build(int $periodId): array
     {
-        $period = BankReconciliation::query()->with(['discrepancies', 'preparer', 'approver'])->findOrFail($periodId);
+        $period = BankReconciliation::query()->with([
+            'discrepancies.bankLedgerEntry.matchedContribution',
+            'discrepancies.bankLedgerEntry.matchedDisbursements.payment',
+            'discrepancies.systemRecord',
+            'preparer', 'approver',
+        ])->findOrFail($periodId);
 
         $discrepancies = $period->discrepancies;
         $timingUnresolved = $discrepancies->where('classification', 'timing_difference')->where('resolution_status', 'unresolved');
@@ -34,21 +39,32 @@ class Annex11ReportBuilder
         $bankAccount = $period->bank_account;
         $bankProfile = collect(config('bank_reconciliation.bank_profiles', []))->get($bankAccount, []);
         $barangayProfile = config('disbursements.barangay', []);
+        $configuration = app(Annex11ExportPolicy::class)->snapshot($period);
+        $exportState = app(Annex11ExportPolicy::class)->state($period);
+        $setting = fn (string $key): ?string => $configuration[$key] ?? null;
+        $telephoneNumber = $setting('telephone_number') ?: ($barangayProfile['tel_no'] ?? null);
+        $bankBranch = $setting('bank_branch') ?: ($bankProfile['branch'] ?? null);
+        $accountNumber = $setting('current_account_number') ?: ($bankProfile['account_number'] ?? null);
+        $accountant = $setting('city_municipal_accountant');
 
         return [
             'period' => $period,
             'is_draft' => ! $period->isApproved(),
+            'configuration_complete' => $exportState['configuration_complete'],
+            'configuration_warning' => $exportState['warning'],
             'barangay' => [
                 'name' => $barangayProfile['location_barangay'] ?? $barangayProfile['name'] ?? null,
-                'tel_no' => $barangayProfile['tel_no'] ?? null,
+                'tel_no' => $telephoneNumber,
                 'city_municipality' => $barangayProfile['city_municipality'] ?? null,
                 'province' => $barangayProfile['province'] ?? null,
             ],
             'bank' => [
                 'bank_name' => $bankProfile['bank_name'] ?? $bankAccount,
-                'branch' => $bankProfile['branch'] ?? null,
-                'account_number' => $bankProfile['account_number'] ?? null,
+                'branch' => $bankBranch,
+                'account_number' => $accountNumber,
             ],
+            'report_date' => ($period->approved_at ?: $period->period_end)?->format('F d, Y'),
+            'prepared_by' => $accountant,
             'book_unadjusted' => $bookUnadjusted,
             'bank_unadjusted' => $period->bank_ending_balance === null ? null : (float) $period->bank_ending_balance,
             'book_adjusted' => $period->adjusted_book_balance === null ? null : (float) $period->adjusted_book_balance,
@@ -127,7 +143,26 @@ class Annex11ReportBuilder
         return $items->map(function (ReconciliationDiscrepancy $item): string {
             $reference = filled($item->evidence_reference) ? $item->evidence_reference.' — ' : '';
 
-            return $reference.$item->explanation;
+            $details = [];
+            $bankEntry = $item->bankLedgerEntry;
+            $contribution = $bankEntry?->matchedContribution;
+            $disbursement = $bankEntry?->matchedDisbursements?->first();
+            $payment = $disbursement?->payment;
+            $chequeNumber = $contribution?->check_number ?: ($payment?->payment_method === 'check' ? $payment->reference_number : null);
+            $chequeNumber = $chequeNumber ?: ($item->type === 'outstanding_check' ? $item->evidence_reference : null);
+            $date = $contribution?->check_date ?: ($payment?->payment_date ?: $bankEntry?->transaction_date);
+            $payee = $disbursement?->recipient ?: ($contribution?->donor?->full_name ?? null);
+            if (filled($chequeNumber)) $details[] = 'Cheque No. '.$chequeNumber;
+            elseif (filled($item->evidence_reference)) $details[] = 'Reference '.$item->evidence_reference;
+            if ($date) $details[] = 'Date '.$date->format('M d, Y');
+            if (filled($payee)) $details[] = 'Payee/Donor '.$payee;
+            $details[] = 'Amount PHP '.number_format((float) $item->amount, 2);
+            $explanation = trim((string) $item->explanation);
+            if ($explanation !== '' && ! in_array(strtolower($explanation), ['this is a test', 'test', 'testing'], true)) {
+                $details[] = 'Explanation: '.$explanation;
+            }
+
+            return $reference.implode(' · ', $details);
         })->implode("\n");
     }
 }
