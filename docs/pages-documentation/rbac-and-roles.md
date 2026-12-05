@@ -17,7 +17,7 @@ There is no third application role. The Treasurer behavior used by the Fund Requ
 
 ## Authentication and common route protection
 
-Protected application routes are grouped behind `auth`, `password.change`, `role:admin,staff`, `workspace`, `workspace.required`, and workspace-model checks. This covers the dashboard, donors, donations, inventory, bank reconciliation, Fund Requests, reports, and system security pages. Workspace management is separately restricted to authenticated Admin users. Logout is authenticated-only.
+Protected application routes are grouped behind `auth`, `password.change`, `role:admin,staff`, `workspace`, `workspace.required`, and workspace-model checks. This covers the dashboard, donors, donations, inventory, Cashbook, bank reconciliation, Fund Requests, reports, and system security pages. Workspace management is separately restricted to authenticated Admin users. Logout is authenticated-only.
 
 The relevant safeguards are:
 
@@ -50,7 +50,7 @@ Most operational records carry `workspace_id`. Audit events retain the actor/use
 
 ## Module, page, button, and protected-action matrix
 
-The following is the implemented authorization boundary. UI visibility is supplemented by policy/controller checks; direct requests are not authorized solely by hidden navigation.
+The sidebar follows the operational workflow groups Overview, Daily Operations, Accounting & Audit, Reporting, and (Admin only) Administration. The Administration group is omitted entirely for Staff. UI visibility is supplemented by policy/controller checks; direct requests are not authorized solely by hidden navigation.
 
 | Module or action | Admin | Staff |
 |---|---|---|
@@ -76,6 +76,7 @@ The following is the implemented authorization boundary. UI visibility is supple
 | Reconciliation preparation, update, submit | No; Admin does not prepare periods | Staff, subject to preparer/draft rules |
 | Reconciliation approve/reject/reopen and discrepancy review | Yes; preparer cannot approve | No |
 | Reconciliation discrepancy resolution | No | Staff, while the period is unlocked |
+| Cashbook: view, print/export, add bank adjustment | Yes | Staff; original donations and disbursements remain read-only |
 | Reports | All Admin report tabs | Restricted report set and assigned report permissions |
 | Staff account management | Yes | No |
 | Workspace management | Yes | No |

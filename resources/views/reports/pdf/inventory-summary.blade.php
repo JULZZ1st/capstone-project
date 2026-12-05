@@ -53,9 +53,9 @@
         <tbody>
             @forelse ($report['items'] as $item)
                 <tr>
-                    <td>{{ $item->name }}</td>
+                    <td>{{ $item->sku }} · {{ $item->name }}</td>
                     <td>{{ $item->category }}{{ $item->subcategory ? ' / '.$item->subcategory->label : '' }}</td>
-                    <td class="text-right">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->unit }}</td>
+                    <td class="text-right">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->base_unit ?? $item->unit }}</td>
                     <td class="text-right">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</td>
                     <td>{{ ucfirst(str_replace('_', ' ', $item->stockStatus())) }}</td>
                     <td>{{ $item->storage_location }}</td>

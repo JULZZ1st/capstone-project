@@ -14,10 +14,15 @@ class InventoryItem extends Model
 
     protected $fillable = [
         'workspace_id',
+        'sku',
+        'brand_name',
         'name',
         'category',
         'inventory_subcategory_id',
         'unit',
+        'base_unit_factor',
+        'base_unit',
+        'classification',
         'quantity',
         'current_quantity',
         'minimum_reserve_quantity',
@@ -38,8 +43,9 @@ class InventoryItem extends Model
     protected function casts(): array
     {
         return [
-            'current_quantity' => 'decimal:2',
-            'minimum_reserve_quantity' => 'decimal:2',
+            'current_quantity' => 'decimal:4',
+            'base_unit_factor' => 'decimal:4',
+            'minimum_reserve_quantity' => 'decimal:4',
             'estimated_unit_value' => 'decimal:2',
             'expires_at' => 'date',
             'received_at' => 'datetime',
@@ -94,6 +100,8 @@ class InventoryItem extends Model
         return $query->where(function ($query) use ($term, $matchingCategories) {
             $query
                 ->where('name', 'like', "%{$term}%")
+                ->orWhere('sku', 'like', "%{$term}%")
+                ->orWhere('brand_name', 'like', "%{$term}%")
                 ->orWhere('category', 'like', "%{$term}%")
                 ->orWhere('description', 'like', "%{$term}%")
                 ->orWhere('batch_number', 'like', "%{$term}%")

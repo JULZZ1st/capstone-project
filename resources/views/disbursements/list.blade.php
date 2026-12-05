@@ -2,7 +2,6 @@
 
 @section('title', 'Fund Requests')
 @section('page-title', 'Fund Requests')
-@section('page-subtitle', 'Track requests from submission through approval and payment.')
 
 @section('content')
     <div class="space-y-4">

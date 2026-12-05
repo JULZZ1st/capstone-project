@@ -22,6 +22,10 @@ class UpdateInventoryItemRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'brand_name' => ['nullable', 'string', 'max:255'],
+            'classification' => ['sometimes', 'required', Rule::in(['returnable', 'non_returnable'])],
+            'base_unit_factor' => ['sometimes', 'required', 'numeric', 'gt:0', 'max:999999999'],
+            'base_unit' => ['sometimes', 'required', Rule::in(array_keys(InventoryUnit::options()))],
             'category' => ['required', Rule::in([...array_keys(InventoryCategory::options()), $this->route('inventoryItem')->category, '__other__'])],
             'custom_category' => ['required_if:category,__other__', 'nullable', 'string', 'max:255'],
             'subcategory_selection' => ['nullable', 'string', 'max:100'],
@@ -41,6 +45,14 @@ class UpdateInventoryItemRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {
+            $item = $this->route('inventoryItem');
+            if ($item->stockMovements()->exists()
+                && ((($this->exists('classification')) && $this->input('classification') !== ($item->classification ?? 'non_returnable'))
+                    || ($this->exists('base_unit_factor') && (float) $this->input('base_unit_factor') !== (float) ($item->base_unit_factor ?? 1))
+                    || ($this->exists('base_unit') && $this->input('base_unit') !== ($item->base_unit ?? $item->unit)))) {
+                $validator->errors()->add('classification', 'Classification and packaging conversion are locked after movement history exists.');
+            }
+
             $subcategoryKey = $this->input('subcategory_selection');
 
             if (blank($subcategoryKey) || $subcategoryKey === '__other__') {
@@ -68,13 +80,13 @@ class UpdateInventoryItemRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        foreach (['name', 'description', 'estimated_unit_value', 'expires_at', 'batch_number', 'storage_location', 'notes', 'subcategory_selection', 'custom_category', 'custom_subcategory'] as $key) {
+        foreach (['name', 'brand_name', 'base_unit', 'description', 'estimated_unit_value', 'expires_at', 'batch_number', 'storage_location', 'notes', 'subcategory_selection', 'custom_category', 'custom_subcategory'] as $key) {
             if ($this->exists($key)) {
                 $this->merge([$key => $this->nullableTrim($key)]);
             }
         }
 
-        foreach (['category', 'unit', 'status'] as $key) {
+        foreach (['category', 'unit', 'status', 'classification'] as $key) {
             if ($this->exists($key)) {
                 $this->merge([$key => $this->nullableLower($key)]);
             }

@@ -10,8 +10,11 @@ use App\Http\Requests\Donations\UpdateContributionRequest;
 use App\Http\Requests\Donations\VerifyContributionRequest;
 use App\Http\Requests\Donations\UploadContributionDeedRequest;
 use App\Models\Contribution;
+use App\Models\ContributionItem;
 use App\Models\ContributionEvidence;
 use App\Models\Donor;
+use App\Models\InventoryCategory;
+use App\Models\InventoryUnit;
 use App\Models\SecurityActivityEvent;
 use App\Services\Contributions\LogContribution;
 use App\Services\Contributions\UploadContributionDeed;
@@ -91,6 +94,24 @@ class DonationPortalController extends Controller
             ->paginate(config('donations.pagination.per_page'))
             ->withQueryString();
 
+        $verifiedCashByMethod = Contribution::query()
+            ->where('type', 'cash')
+            ->where('status', 'verified')
+            ->whereNull('voided_at')
+            ->selectRaw('payment_method, COALESCE(SUM(amount), 0) as total')
+            ->groupBy('payment_method')
+            ->pluck('total', 'payment_method');
+        $cashTotal = (float) $verifiedCashByMethod->get('cash', 0);
+        $checkTotal = (float) $verifiedCashByMethod->get('check', 0);
+        $bankTransferTotal = (float) $verifiedCashByMethod->get('bank_transfer', 0);
+        $monetaryTotal = (float) $verifiedCashByMethod->sum();
+        $inKindItemTotals = ContributionItem::query()
+            ->whereHas('contribution', fn ($query) => $query
+                ->where('type', 'in_kind')
+                ->where('status', 'verified')
+                ->whereNull('voided_at'))
+            ->selectRaw('COUNT(*) as item_count, COALESCE(SUM(estimated_value), 0) as estimated_value')
+            ->first();
 
         return view('donations.index', [
             'contributions' => $contributions,
@@ -101,6 +122,17 @@ class DonationPortalController extends Controller
                 ->orderBy('full_name')
                 ->get(['id', 'full_name']),
             'filterCategories' => config('donations.item_main_categories'),
+            'donationSummary' => [
+                'monetary_total' => $monetaryTotal,
+                'cash_total' => $cashTotal,
+                'check_total' => $checkTotal,
+                'bank_transfer_total' => $bankTransferTotal,
+                'other_monetary_total' => max(0, $monetaryTotal - $cashTotal - $checkTotal - $bankTransferTotal),
+                'in_kind_donations' => Contribution::query()
+                    ->where('type', 'in_kind')->where('status', 'verified')->whereNull('voided_at')->count(),
+                'in_kind_items' => (int) ($inKindItemTotals->item_count ?? 0),
+                'in_kind_estimated_value' => (float) ($inKindItemTotals->estimated_value ?? 0),
+            ],
         ]);
     }
 
@@ -109,12 +141,47 @@ class DonationPortalController extends Controller
         Gate::authorize('create', Contribution::class);
 
         return view('donations.create', [
+            ...$this->donationFormData(),
+        ]);
+    }
+
+    public function selectType(): View
+    {
+        Gate::authorize('create', Contribution::class);
+
+        return view('donations.select-type');
+    }
+
+    public function createTyped(string $type): View
+    {
+        Gate::authorize('create', Contribution::class);
+        abort_unless(in_array($type, ['cash', 'in_kind'], true), 404);
+
+        return view('donations.create', [
+            'selectedType' => $type,
+            'fixedType' => true,
+            ...$this->donationFormData(),
+        ]);
+    }
+
+    private function donationFormData(): array
+    {
+        return [
             'donors' => Donor::query()
                 ->active()
                 ->registered()
                 ->orderBy('full_name')
                 ->get(['id', 'full_name', 'contact_number']),
-        ]);
+            'inventoryCategories' => InventoryCategory::query()
+                ->active()
+                ->with(['subcategories' => fn ($query) => $query->active()->orderBy('label')])
+                ->orderBy('label')
+                ->get(['id', 'key', 'label']),
+            'inventoryUnits' => InventoryUnit::query()
+                ->active()
+                ->orderBy('label')
+                ->get(['key', 'label']),
+        ];
     }
 
     public function store(StoreContributionRequest $request, LogContribution $logger): RedirectResponse
@@ -213,9 +280,8 @@ class DonationPortalController extends Controller
 
             $contribution->update($data);
 
-            // New in-kind records are posted by LogContribution. Keep direct
-            // legacy/API transitions safe and idempotent for older records.
-            if ($contribution->isInKind() && $contribution->status === 'received') {
+            // Inventory is posted only after explicit verification.
+            if ($contribution->isInKind() && $contribution->status === 'verified') {
                 $inventoryPoster->handle($contribution, $request->user());
             }
 
@@ -229,9 +295,9 @@ class DonationPortalController extends Controller
             ->with('success', 'Contribution updated successfully.');
     }
 
-    public function verify(VerifyContributionRequest $request, Contribution $contribution): RedirectResponse
+    public function verify(VerifyContributionRequest $request, Contribution $contribution, PostContributionToInventory $inventoryPoster): RedirectResponse
     {
-        DB::transaction(function () use ($request, $contribution): void {
+        DB::transaction(function () use ($request, $contribution, $inventoryPoster): void {
             $contribution = Contribution::query()->lockForUpdate()->findOrFail($contribution->id);
             Gate::authorize('verify', $contribution);
 
@@ -245,6 +311,10 @@ class DonationPortalController extends Controller
                 'verified_by' => $request->user()->id,
                 'verified_at' => now(),
             ]);
+
+            if ($contribution->isInKind()) {
+                $inventoryPoster->handle($contribution, $request->user());
+            }
 
             $this->audit($request->user(), 'cash_donation_verified', $contribution, "{$request->user()->name} verified cash donation {$contribution->receipt_number}.");
         });

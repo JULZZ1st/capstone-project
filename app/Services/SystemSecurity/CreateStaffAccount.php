@@ -18,7 +18,7 @@ class CreateStaffAccount
         return DB::transaction(function () use ($data, $actor): User {
             $role = Role::query()->firstOrCreate(
                 ['name' => Role::STAFF],
-                ['display_name' => ucfirst(Role::STAFF), 'description' => ucfirst(Role::STAFF)]
+                config('auth_defaults.roles.'.Role::STAFF)
             );
 
             $user = User::query()->create([

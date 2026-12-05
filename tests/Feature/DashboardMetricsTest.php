@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\BankLedgerEntry;
 use App\Models\Contribution;
 use App\Models\Donor;
+use App\Models\Role;
 use App\Models\User;
 use App\Support\Dashboard\DashboardMetrics;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,6 +27,45 @@ class DashboardMetricsTest extends TestCase
             ->assertSee('href="'.route('disbursements.index').'"', false)
             ->assertSee('href="'.route('inventory.index').'"', false)
             ->assertSee('href="'.route('donors.index').'"', false);
+    }
+
+    public function test_dashboard_greets_admin_by_role_name(): void
+    {
+        $adminRole = Role::query()->firstOrCreate(
+            ['name' => 'admin'],
+            ['display_name' => 'Admin', 'description' => 'Administers the barangay system.'],
+        );
+
+        $admin = User::factory()->create([
+            'first_name' => 'Barangay',
+            'last_name' => 'Administrator',
+            'role_id' => $adminRole->id,
+        ]);
+
+        $response = $this->actingAs($admin)->get('/');
+
+        $response->assertOk()
+            ->assertSee('Welcome back, Admin!');
+    }
+
+    public function test_dashboard_greets_staff_by_last_name(): void
+    {
+        $staffRole = Role::query()->firstOrCreate(
+            ['name' => 'staff'],
+            ['display_name' => 'Staff', 'description' => 'Manages barangay operations.'],
+        );
+
+        $staff = User::factory()->create([
+            'first_name' => 'Barangay',
+            'last_name' => 'Staff',
+            'role_id' => $staffRole->id,
+        ]);
+
+        $response = $this->actingAs($staff)->get('/');
+
+        $response->assertOk()
+            ->assertSee('Welcome back, Staff!')
+            ->assertDontSee('Welcome back, Barangay!');
     }
 
     public function test_total_cash_ledger_sums_only_verified_cash_contributions(): void

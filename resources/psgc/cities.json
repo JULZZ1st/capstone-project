@@ -8267,7 +8267,7 @@
     "code": "730600000",
     "name": "City of Cebu",
     "region_code": "700000000",
-    "province_code": "702200000",
+    "province_code": null,
     "is_city": true,
     "city_class": "HUC"
   },

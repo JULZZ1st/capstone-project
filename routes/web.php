@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\BankReconciliationController;
+use App\Http\Controllers\CashbookController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DisbursementController;
 use App\Http\Controllers\DonationPortalController;
@@ -44,6 +45,17 @@ Route::middleware([
     'workspace.models',
 ])->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
+    Route::get('/cashbook', [CashbookController::class, 'index'])->name('cashbook.index');
+    Route::get('/cashbook/export', [CashbookController::class, 'exportCsv'])->name('cashbook.export');
+    Route::get('/cashbook/export/csv', [CashbookController::class, 'exportCsv'])->name('cashbook.export.csv');
+    Route::get('/cashbook/export/pdf', [CashbookController::class, 'exportPdf'])->name('cashbook.export.pdf');
+    Route::get('/cashbook/bank-deposits/create', [CashbookController::class, 'createBankDeposit'])->middleware('role:staff')->name('cashbook.bank-deposits.create');
+    Route::post('/cashbook/bank-deposits', [CashbookController::class, 'storeBankDeposit'])->name('cashbook.bank-deposits.store');
+    Route::get('/cashbook/adjusting-entries/create', [CashbookController::class, 'createAdjustingEntry'])->middleware('role:staff')->name('cashbook.adjusting-entries.create');
+    Route::post('/cashbook/adjusting-entries', [CashbookController::class, 'storeAdjustingEntry'])->name('cashbook.adjusting-entries.store');
+    Route::post('/cashbook/certification/submit', [CashbookController::class, 'submit'])->name('cashbook.certification.submit');
+    Route::post('/cashbook/certification/{certification}/verify', [CashbookController::class, 'verify'])->middleware('role:admin')->name('cashbook.certification.verify');
+    Route::post('/cashbook/certification/{certification}/return', [CashbookController::class, 'returnForCorrection'])->middleware('role:admin')->name('cashbook.certification.return');
     Route::get('/donors', [DonorController::class, 'index'])->name('donors.index');
     Route::post('/donors', [DonorController::class, 'store'])->name('donors.store');
     Route::get('/donors/{donor}', [DonorController::class, 'show'])->name('donors.show');
@@ -54,6 +66,8 @@ Route::middleware([
     Route::get('/locations/barangays', [LocationController::class, 'barangays'])->name('locations.barangays');
     Route::get('/donations', [DonationPortalController::class, 'index'])->name('donations.index');
     Route::get('/donations/create', [DonationPortalController::class, 'create'])->name('donations.create');
+    Route::get('/donations/select-type', [DonationPortalController::class, 'selectType'])->name('donations.type-selection');
+    Route::get('/donations/create/{type}', [DonationPortalController::class, 'createTyped'])->whereIn('type', ['cash', 'in_kind'])->name('donations.create.type');
     Route::post('/donations', [DonationPortalController::class, 'store'])->name('donations.store');
     Route::get('/donations/{contribution}/photo', [DonationPortalController::class, 'photo'])->name('donations.photo');
     Route::get('/donations/{contribution}', [DonationPortalController::class, 'show'])->name('donations.show');
@@ -68,6 +82,10 @@ Route::middleware([
     Route::get('/inventory/create', [InventoryController::class, 'create'])->name('inventory.create');
     Route::post('/inventory', [InventoryController::class, 'store'])->name('inventory.store');
     Route::get('/inventory/export/pdf', [InventoryController::class, 'exportPdf'])->name('inventory.export.pdf');
+    Route::get('/inventory/movements', [InventoryController::class, 'movements'])->name('inventory.movements');
+    Route::get('/inventory/stock-out', [\App\Http\Controllers\InventoryStockOutController::class, 'create'])->name('inventory.stock-out');
+    Route::post('/inventory/stock-out/{inventoryItem}', [\App\Http\Controllers\InventoryStockOutController::class, 'store'])->name('inventory.stock-out.store');
+    Route::post('/inventory/{inventoryItem}/movements/{movement}/returns', [\App\Http\Controllers\InventoryReturnController::class, 'store'])->name('inventory.returns.store');
 
     Route::get('/inventory/categories', [InventoryCategoryController::class, 'index'])->name('inventory.categories.index');
     Route::post('/inventory/categories', [InventoryCategoryController::class, 'store'])->name('inventory.categories.store');

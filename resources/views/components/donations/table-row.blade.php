@@ -2,12 +2,14 @@
 
 @php
     $creatorName = $contribution->creator?->name ?: 'System';
-    $value = $contribution->isCash() ? $contribution->amount : $contribution->items_sum_estimated_value;
 @endphp
 
 <tr @class(['bg-blue-50/60' => session('highlight_contribution') === $contribution->id])>
     <td>
         <span class="data-table__primary">{{ $contribution->receipt_number ?? '#'.str_pad((string) $contribution->id, 5, '0', STR_PAD_LEFT) }}</span>
+        <span class="mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $contribution->isCash() ? 'bg-violet-100 text-violet-800' : 'bg-teal-100 text-teal-800' }}">
+            {{ $contribution->isCash() ? 'Monetary' : 'Non-Monetary' }}
+        </span>
         <span class="data-table__secondary">{{ config("donations.types.{$contribution->type}") }}</span>
         @if ($contribution->isCash() && ($contribution->official_receipt_number || $contribution->reference_number))
             <span class="data-table__secondary max-w-52">{{ $contribution->official_receipt_number ? 'OR: '.$contribution->official_receipt_number : 'Bank ref: '.$contribution->reference_number }}</span>
@@ -18,8 +20,13 @@
         <span class="data-table__secondary">{{ $contribution->donor->contact_number }}</span>
     </td>
     <td class="data-table__number">
-        <span class="font-semibold text-slate-950"><x-format.currency :value="$value" empty="Not provided" /></span>
-        <span class="data-table__secondary">{{ $contribution->isCash() ? $contribution->paymentMethodLabel() : $contribution->items_count.' '.\Illuminate\Support\Str::plural('item', $contribution->items_count) }}</span>
+        @if ($contribution->isCash())
+            <span class="font-semibold text-slate-950"><x-format.currency :value="$contribution->amount" empty="Not provided" /></span>
+            <span class="data-table__secondary">{{ $contribution->paymentMethodLabel() }}</span>
+        @else
+            <span class="font-semibold text-slate-950">{{ $contribution->items_count }} {{ \Illuminate\Support\Str::plural('item', $contribution->items_count) }}</span>
+            <span class="data-table__secondary">Estimated value: <x-format.currency :value="$contribution->items_sum_estimated_value" empty="Not provided" /></span>
+        @endif
     </td>
     <td class="pl-6">
         <span class="whitespace-nowrap">{{ $contribution->received_at?->format('M d, Y') ?? 'Not set' }}</span>

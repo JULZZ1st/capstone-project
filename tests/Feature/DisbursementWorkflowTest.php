@@ -126,6 +126,11 @@ class DisbursementWorkflowTest extends TestCase
         $admin = $this->userWithRole('admin');
 
         $this->actingAs($admin)
+            ->get(route('disbursements.index'))
+            ->assertOk()
+            ->assertDontSee('Create Fund Request');
+
+        $this->actingAs($admin)
             ->get(route('disbursements.create'))
             ->assertForbidden();
 

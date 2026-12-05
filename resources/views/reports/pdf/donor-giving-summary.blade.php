@@ -26,7 +26,7 @@
                 <th class="text-right">Contributions</th>
                 <th class="text-right">Cash</th>
                 <th class="text-right">In-Kind (est.)</th>
-                <th class="text-right">Combined</th>
+                <th class="text-right">Combined Valuation (not cash)</th>
                 <th>First / Last Gift</th>
             </tr>
         </thead>

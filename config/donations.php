@@ -96,10 +96,10 @@ return [
     ],
 
     // Categories for which the Add Item modal shows an Expiration Date field.
-    'item_expiration_categories' => ['food', 'water', 'medicine'],
+    'item_expiration_categories' => ['food', 'water', 'medicine', 'medical_supplies', 'water_beverages'],
 
     // Categories for which the Add Item modal shows Brand/Model/Serial Number fields.
-    'item_equipment_categories' => ['it_office_equipment', 'furniture_fixtures'],
+    'item_equipment_categories' => ['it_office_equipment', 'furniture_fixtures', 'electronics', 'furniture'],
 
     'item_conditions' => [
         'new' => 'New',

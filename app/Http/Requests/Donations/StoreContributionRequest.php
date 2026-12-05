@@ -5,6 +5,9 @@ namespace App\Http\Requests\Donations;
 use App\Http\Requests\Concerns\ReadsScalarInput;
 use App\Models\Contribution;
 use App\Models\Donor;
+use App\Models\InventoryCategory;
+use App\Models\InventorySubcategory;
+use App\Models\InventoryUnit;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -67,8 +70,6 @@ class StoreContributionRequest extends FormRequest
             'official_receipt_document' => [Rule::requiredIf(fn () => $this->input('donation_type') === 'cash'), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'deed_of_donation' => [Rule::requiredIf(fn () => $this->requiresAdditionalDocuments()), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'certificate_of_acceptance' => [Rule::requiredIf(fn () => $this->requiresCertificateOfAcceptance()), 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'deed_declined' => ['boolean'],
-            'deed_decline_reason' => [Rule::requiredIf(fn () => $this->cashDeedException()), 'nullable', 'string', 'max:2000'],
             'donation_item_list' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'deed_of_donation_acceptance' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'par_ics_acknowledgement' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
@@ -76,19 +77,25 @@ class StoreContributionRequest extends FormRequest
             'donor_tin' => ['nullable', 'string', 'max:30'],
             'items' => $isInKind ? ['required', 'array', 'min:1'] : ['array'],
             'items.*.name' => ['required_if:donation_type,in_kind', 'string', 'max:255'],
-            'items.*.category' => ['required_if:donation_type,in_kind', Rule::in(array_keys(array_merge(
-                config('donations.item_main_categories', []),
-                config('donations.legacy_item_main_categories', []),
-            )))],
+            'items.*.category' => ['required_if:donation_type,in_kind', Rule::in(array_merge(
+                InventoryCategory::query()->active()->pluck('key')->all(),
+                $this->activeContributionCategoryAliases(),
+            ))],
             'items.*.category_description' => ['required_if:items.*.category,others', 'nullable', 'string', 'max:255'],
+            'items.*.subcategory' => ['nullable', 'string', 'max:100'],
+            'items.*.product_description' => ['nullable', 'string', 'max:1000'],
             'items.*.quantity' => ['required_if:donation_type,in_kind', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999.99'],
-            'items.*.unit' => ['required_if:donation_type,in_kind', Rule::in(array_keys(config('donations.units')))],
+            'items.*.unit' => ['required_if:donation_type,in_kind', Rule::in($this->inventoryUnitKeys())],
+            'items.*.base_unit' => ['required_if:donation_type,in_kind', Rule::in($this->inventoryUnitKeys())],
+            'items.*.conversion_factor' => ['required_if:donation_type,in_kind', 'numeric', 'decimal:0,4', 'gt:0', 'max:999999999.9999'],
+            'items.*.equivalent_quantity' => ['nullable', 'numeric', 'decimal:0,4', 'min:0', 'max:999999999.9999'],
             'items.*.condition' => ['required_if:donation_type,in_kind', Rule::in(array_keys(config('donations.item_conditions')))],
             'items.*.expiration_date' => ['nullable', 'date_format:Y-m-d'],
             'items.*.brand' => ['nullable', 'string', 'max:150'],
             'items.*.model' => ['nullable', 'string', 'max:150'],
             'items.*.serial_number' => ['nullable', 'string', 'max:150'],
             'items.*.estimated_value' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'items.*.estimated_unit_value' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'items.*.notes' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -107,9 +114,46 @@ class StoreContributionRequest extends FormRequest
             'bank_transfer_proof.required' => 'Upload a deposit slip or transfer proof for this bank transfer.',
             'bank_transfer_proof.min' => 'Upload a deposit slip or transfer proof for this bank transfer.',
             'certificate_of_acceptance.required' => 'Upload the Certificate of Acceptance for cash donations of PHP 5,000 or more.',
-            'deed_of_donation.required' => 'Upload the Deed of Donation for cash donations of PHP 5,000 or more, or check the exception and explain why the donor declined.',
-            'deed_decline_reason.required' => 'Explain why the donor declined to sign the Deed of Donation.',
+            'deed_of_donation.required' => 'Upload the Deed of Donation for identified cash donations of PHP 5,000 or more.',
+            'items.*.category.in' => 'Select an active parent category from the inventory classification list.',
+            'items.*.unit.in' => 'Select an active inventory unit of measurement.',
+            'items.*.base_unit.in' => 'Select an active base unit for the inventory conversion.',
+            'items.*.conversion_factor.gt' => 'Enter a conversion factor greater than zero for each donated item.',
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator): void {
+            if ($this->input('donation_type') !== 'in_kind') {
+                return;
+            }
+
+            $dimensions = config('inventory.unit_dimensions', []);
+            foreach ((array) $this->input('items', []) as $index => $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $categoryKey = config("inventory.contribution_category_map.{$item['category']}") ?? $item['category'];
+                if (filled($item['subcategory'] ?? null)) {
+                    $subcategoryExists = InventorySubcategory::query()
+                        ->active()
+                        ->where('key', $item['subcategory'])
+                        ->whereHas('category', fn ($query) => $query->where('key', $categoryKey)->active())
+                        ->exists();
+                    if (! $subcategoryExists) {
+                        $validator->errors()->add("items.{$index}.subcategory", 'Choose a subcategory that belongs to the selected parent category.');
+                    }
+                }
+
+                $sourceDimension = $dimensions[$item['unit'] ?? ''] ?? 'package';
+                $baseDimension = $dimensions[$item['base_unit'] ?? ''] ?? 'package';
+                if ($sourceDimension !== 'package' && $baseDimension !== 'package' && $sourceDimension !== $baseDimension) {
+                    $validator->errors()->add("items.{$index}.base_unit", 'Choose a base unit compatible with the received unit.');
+                }
+            }
+        });
     }
 
     protected function prepareForValidation(): void
@@ -121,22 +165,41 @@ class StoreContributionRequest extends FormRequest
                 ->map(function ($item, $index) {
                     $item = is_array($item) ? $item : [];
 
-                    foreach (['name', 'category', 'category_description', 'quantity', 'unit', 'condition', 'expiration_date', 'brand', 'model', 'serial_number', 'estimated_value', 'notes'] as $key) {
+                    foreach (['name', 'category', 'category_description', 'subcategory', 'product_description', 'quantity', 'unit', 'base_unit', 'conversion_factor', 'condition', 'expiration_date', 'brand', 'model', 'serial_number', 'estimated_value', 'estimated_unit_value', 'notes'] as $key) {
                         $item[$key] = $this->scalarValue(Arr::get($item, $key), "items.{$index}.{$key}");
                     }
+
+                    $quantity = $this->nullableValue(Arr::get($item, 'quantity'));
+                    $unitValue = $this->nullableValue(Arr::get($item, 'estimated_unit_value'));
+                    $conversionFactor = $this->nullableValue(Arr::get($item, 'conversion_factor')) ?? '1';
+                    $baseUnit = $this->nullableLower(Arr::get($item, 'base_unit'))
+                        ?? $this->nullableLower(Arr::get($item, 'unit'));
+                    $estimatedTotal = $this->nullableValue(Arr::get($item, 'estimated_value'));
+                    if (is_numeric($quantity) && is_numeric($unitValue)) {
+                        $estimatedTotal = number_format((float) $quantity * (float) $unitValue, 2, '.', '');
+                    }
+                    $equivalentQuantity = is_numeric($quantity) && is_numeric($conversionFactor)
+                        ? number_format((float) $quantity * (float) $conversionFactor, 4, '.', '')
+                        : null;
 
                     return [
                         'name' => $this->nullableValue(Arr::get($item, 'name')),
                         'category' => $this->nullableLower(Arr::get($item, 'category')),
                         'category_description' => $this->nullableValue(Arr::get($item, 'category_description')),
-                        'quantity' => $this->nullableValue(Arr::get($item, 'quantity')),
+                        'subcategory' => $this->nullableLower(Arr::get($item, 'subcategory')),
+                        'product_description' => $this->nullableValue(Arr::get($item, 'product_description')),
+                        'quantity' => $quantity,
                         'unit' => $this->nullableLower(Arr::get($item, 'unit')),
+                        'base_unit' => $baseUnit,
+                        'conversion_factor' => $conversionFactor,
+                        'equivalent_quantity' => $equivalentQuantity,
                         'condition' => $this->nullableLower(Arr::get($item, 'condition')),
                         'expiration_date' => $this->nullableValue(Arr::get($item, 'expiration_date')),
                         'brand' => $this->nullableValue(Arr::get($item, 'brand')),
                         'model' => $this->nullableValue(Arr::get($item, 'model')),
                         'serial_number' => $this->nullableValue(Arr::get($item, 'serial_number')),
-                        'estimated_value' => $this->nullableValue(Arr::get($item, 'estimated_value')),
+                        'estimated_value' => $estimatedTotal,
+                        'estimated_unit_value' => $unitValue,
                         'notes' => $this->nullableValue(Arr::get($item, 'notes')),
                     ];
                 })
@@ -146,7 +209,6 @@ class StoreContributionRequest extends FormRequest
             : [];
 
         $this->scalarInput('certificate_requested');
-        $this->scalarInput('deed_declined');
 
         $this->merge([
             'donation_type' => $donationType,
@@ -165,8 +227,6 @@ class StoreContributionRequest extends FormRequest
             'items' => $items,
             'certificate_requested' => $this->boolean('certificate_requested'),
             'donor_tin' => $this->nullableValue($this->scalarInput('donor_tin')),
-            'deed_declined' => $this->boolean('deed_declined'),
-            'deed_decline_reason' => $this->nullableValue($this->scalarInput('deed_decline_reason')),
         ]);
     }
 
@@ -197,7 +257,7 @@ class StoreContributionRequest extends FormRequest
     {
         return $this->input('donation_type') === 'cash'
             && (float) $this->input('amount', 0) >= 5000
-            && ! $this->boolean('deed_declined');
+            && filled($this->input('donor_id'));
     }
 
     private function requiresCertificateOfAcceptance(): bool
@@ -206,11 +266,19 @@ class StoreContributionRequest extends FormRequest
             && (float) $this->input('amount', 0) >= 5000;
     }
 
-    private function cashDeedException(): bool
+    private function inventoryUnitKeys(): array
     {
-        return $this->input('donation_type') === 'cash'
-            && (float) $this->input('amount', 0) >= 5000
-            && $this->boolean('deed_declined');
+        return InventoryUnit::query()->active()->pluck('key')->all();
+    }
+
+    private function activeContributionCategoryAliases(): array
+    {
+        $active = InventoryCategory::query()->active()->pluck('key')->all();
+
+        return collect(config('inventory.contribution_category_map', []))
+            ->filter(fn (string $target): bool => in_array($target, $active, true))
+            ->keys()
+            ->all();
     }
 
     private function nullableValue(mixed $value): ?string

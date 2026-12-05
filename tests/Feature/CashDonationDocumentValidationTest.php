@@ -37,6 +37,66 @@ class CashDonationDocumentValidationTest extends TestCase
         $this->assertDatabaseCount('contributions', 0);
     }
 
+    public function test_anonymous_cash_at_or_above_threshold_does_not_require_a_deed(): void
+    {
+        foreach ([5000, 50000] as $amount) {
+            $payload = $this->cashPayload($amount);
+            unset($payload['donor_id']);
+
+            $this->actingAs(User::factory()->create())
+                ->post(route('donations.store'), $payload)
+                ->assertSessionDoesntHaveErrors();
+        }
+
+        $this->assertDatabaseCount('contributions', 2);
+    }
+
+    public function test_identified_cash_below_threshold_does_not_require_a_deed(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->post(route('donations.store'), $this->cashPayload(4999))
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertDatabaseCount('contributions', 1);
+    }
+
+    public function test_deed_declined_input_cannot_bypass_the_requirement(): void
+    {
+        $payload = $this->cashPayload(5000);
+        $payload['deed_declined'] = '1';
+        $payload['deed_decline_reason'] = 'Donor declined.';
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('donations.store'), $payload)
+            ->assertSessionHasErrors('deed_of_donation');
+
+        $this->assertDatabaseCount('contributions', 0);
+    }
+
+    public function test_identified_cash_at_ten_thousand_requires_a_deed(): void
+    {
+        $payload = $this->cashPayload(10000);
+        unset($payload['deed_of_donation']);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('donations.store'), $payload)
+            ->assertSessionHasErrors('deed_of_donation');
+
+        $this->assertDatabaseCount('contributions', 0);
+    }
+
+    public function test_deed_rejects_unsupported_file_formats(): void
+    {
+        $payload = $this->cashPayload(5000);
+        $payload['deed_of_donation'] = UploadedFile::fake()->create('deed.txt', 10, 'text/plain');
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('donations.store'), $payload)
+            ->assertSessionHasErrors('deed_of_donation');
+
+        $this->assertDatabaseCount('contributions', 0);
+    }
+
     public function test_cash_at_five_thousand_saves_when_both_additional_documents_are_uploaded(): void
     {
         Storage::fake('local');
@@ -64,43 +124,14 @@ class CashDonationDocumentValidationTest extends TestCase
         $this->assertDatabaseCount('contributions', 1);
     }
 
-    public function test_deed_exception_saves_as_pending_with_staff_reason(): void
-    {
-        $payload = $this->cashPayload(5000);
-        $payload['deed_declined'] = '1';
-        $payload['deed_decline_reason'] = 'Donor declined after the Deed was explained.';
-
-        $response = $this->actingAs(User::factory()->create())
-            ->post(route('donations.store'), $payload);
-
-        $response->assertSessionDoesntHaveErrors();
-        $this->assertDatabaseHas('contributions', [
-            'document_review_status' => 'missing_deed_admin_review',
-            'deed_declined' => true,
-            'deed_decline_reason' => $payload['deed_decline_reason'],
-            'status' => 'pending',
-        ]);
-        $this->assertDatabaseHas('security_activity_events', ['action' => 'cash_donation_deed_exception_recorded']);
-    }
-
-    public function test_deed_exception_requires_a_reason(): void
-    {
-        $payload = $this->cashPayload(5000);
-        $payload['deed_declined'] = '1';
-
-        $response = $this->actingAs(User::factory()->create())
-            ->post(route('donations.store'), $payload);
-
-        $response->assertSessionHasErrors('deed_decline_reason');
-        $this->assertDatabaseCount('contributions', 0);
-    }
-
     public function test_admin_cannot_verify_a_deed_exception_without_the_deed(): void
     {
-        $payload = $this->cashPayload(5000);
-        $payload['deed_declined'] = '1';
-        $payload['deed_decline_reason'] = 'Donor declined in writing.';
-        $this->actingAs(User::factory()->create())->post(route('donations.store'), $payload)->assertRedirect();
+        $user = User::factory()->create();
+        app(\App\Services\Contributions\LogContribution::class)->handle([
+            ...$this->cashPayload(5000),
+            'deed_declined' => true,
+            'deed_decline_reason' => 'Donor declined in writing.',
+        ], $user);
         $donation = \App\Models\Contribution::query()->firstOrFail();
         $admin = User::factory()->create(['role_id' => Role::query()->where('name', 'admin')->value('id')]);
 

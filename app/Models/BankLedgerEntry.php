@@ -27,6 +27,7 @@ class BankLedgerEntry extends Model
         'payment_method',
         'status',
         'matched_contribution_id',
+        'cashbook_bank_deposit_id',
         'matched_by',
         'matched_at',
         'reconciled_by',
@@ -50,6 +51,11 @@ class BankLedgerEntry extends Model
     public function matchedContribution(): BelongsTo
     {
         return $this->belongsTo(Contribution::class, 'matched_contribution_id');
+    }
+
+    public function cashbookBankDeposit(): BelongsTo
+    {
+        return $this->belongsTo(CashbookBankDeposit::class);
     }
 
     public function matcher(): BelongsTo

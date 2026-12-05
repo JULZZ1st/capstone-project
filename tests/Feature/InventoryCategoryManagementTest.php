@@ -413,7 +413,7 @@ class InventoryCategoryManagementTest extends TestCase
         $this->assertGreaterThan(0, $piece->inventory_item_count);
     }
 
-    public function test_in_use_active_category_shows_deactivate_not_delete(): void
+    public function test_in_use_active_category_shows_edit_and_delete_without_lifecycle_actions(): void
     {
         $admin = $this->userWithRole('admin');
         $this->referenceItem(); // uses category 'food', unit 'piece'
@@ -422,11 +422,12 @@ class InventoryCategoryManagementTest extends TestCase
         $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
 
         $response->assertOk();
-        $response->assertSee("data-dialog-open=\"category-deactivate-{$food->id}\"", false);
-        $response->assertDontSee("data-dialog-open=\"category-delete-{$food->id}\"", false);
+        $response->assertDontSee("data-dialog-open=\"category-deactivate-{$food->id}\"", false);
+        $response->assertDontSee("data-dialog-open=\"category-reactivate-{$food->id}\"", false);
+        $response->assertSee("data-dialog-open=\"category-delete-{$food->id}\"", false);
     }
 
-    public function test_unused_inactive_category_shows_reactivate_and_delete(): void
+    public function test_unused_inactive_category_shows_delete_without_lifecycle_actions(): void
     {
         $admin = $this->userWithRole('admin');
         $category = InventoryCategory::query()->create(['key' => 'retired_unused', 'label' => 'Retired Unused', 'is_active' => false]);
@@ -434,7 +435,7 @@ class InventoryCategoryManagementTest extends TestCase
         $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
 
         $response->assertOk();
-        $response->assertSee("data-dialog-open=\"category-reactivate-{$category->id}\"", false);
+        $response->assertDontSee("data-dialog-open=\"category-reactivate-{$category->id}\"", false);
         $response->assertSee("data-dialog-open=\"category-delete-{$category->id}\"", false);
     }
 

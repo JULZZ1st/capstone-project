@@ -22,10 +22,21 @@ class SystemSecurityAdministrationTest extends TestCase
         $response = $this->actingAs($admin)->get(route('system-security.index'));
 
         $response->assertOk();
-        $response->assertSee('Staff Account Management');
+        $response->assertSee('System Administration');
+        $response->assertDontSee('Create and maintain Admin and Staff accounts using fixed role-based access.');
         $response->assertSee('Create Staff Account');
         $response->assertSee('Security Activity Trail');
         $response->assertSee('Admin and staff accounts', false);
+        $response->assertSee('staff-admin-toolbar', false);
+        $response->assertSee('staff-admin-filters', false);
+        $response->assertSee('staff-column--center', false);
+        $response->assertSee('security-filter-bar', false);
+        $response->assertSee('security-search-field', false);
+        $response->assertDontSee('>Search</button>', false);
+        $filterDropdown = file_get_contents(resource_path('views/components/system-security/filter-dropdown.blade.php'));
+        $this->assertStringContainsString('x-form.custom-select', $filterDropdown);
+        $this->assertStringContainsString('name="action"', $filterDropdown);
+        $this->assertStringContainsString('data-staff-account-filter', $filterDropdown);
         $response->assertDontSee('<option value="admin">Administrator</option>', false);
         $response->assertSee('value="staff"', false);
         $response->assertDontSee('TOTP');

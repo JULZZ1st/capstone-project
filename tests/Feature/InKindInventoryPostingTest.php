@@ -8,6 +8,7 @@ use App\Models\Donor;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
 use App\Models\InventoryStockMovement;
+use App\Models\InventoryUnit;
 use App\Models\User;
 use App\Services\Contributions\LogContribution;
 use App\Services\Inventory\PostContributionToInventory;
@@ -20,7 +21,7 @@ class InKindInventoryPostingTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_received_in_kind_contribution_posts_new_inventory_and_source_history(): void
+    public function test_unverified_in_kind_contribution_does_not_post_until_verified(): void
     {
         $user = User::factory()->create();
         $donor = $this->donor('New Inventory Donor');
@@ -40,10 +41,15 @@ class InKindInventoryPostingTest extends TestCase
         $response->assertSessionDoesntHaveErrors();
         $contribution = Contribution::query()->latest('id')->firstOrFail();
         $item = ContributionItem::query()->where('contribution_id', $contribution->id)->firstOrFail();
+        $this->assertSame('received', $contribution->status);
+        $this->assertNull($item->inventory_item_id);
+        $this->assertDatabaseMissing('inventory_stock_movements', ['contribution_item_id' => $item->id]);
+
+        $contribution->forceFill(['status' => 'verified'])->save();
+        app(PostContributionToInventory::class)->handle($contribution->fresh(), $user);
+        $item->refresh();
         $inventoryItem = InventoryItem::query()->whereKey($item->inventory_item_id)->firstOrFail();
         $movement = InventoryStockMovement::query()->where('contribution_item_id', $item->id)->firstOrFail();
-
-        $this->assertSame('received', $contribution->status);
         $this->assertSame('food', $inventoryItem->category);
         $this->assertSame('sack', $inventoryItem->unit);
         $this->assertSame(10.0, (float) $inventoryItem->current_quantity);
@@ -56,6 +62,86 @@ class InKindInventoryPostingTest extends TestCase
             ->get(route('inventory.show', $inventoryItem))
             ->assertOk()
             ->assertSee($contribution->receipt_number);
+    }
+
+    public function test_classified_items_persist_conversion_and_value_then_post_base_quantity_once(): void
+    {
+        $user = User::factory()->create();
+        $donor = $this->donor('Classified Donation Donor');
+        $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
+        $subcategory = $food->subcategories()->firstOrCreate(
+            ['key' => 'rice_grains'],
+            ['label' => 'Rice & Grains', 'is_active' => true],
+        );
+
+        $payload = [
+            'donation_type' => 'in_kind',
+            'donor_id' => $donor->id,
+            'items' => [[
+                'category' => 'food', 'subcategory' => $subcategory->key,
+                'brand' => 'Harvest', 'name' => 'Premium Rice', 'product_description' => '25 kg sack',
+                'quantity' => 2, 'unit' => 'sack', 'base_unit' => 'kilogram', 'conversion_factor' => 25,
+                'condition' => 'new', 'estimated_unit_value' => 1500,
+            ]],
+        ];
+
+        $this->actingAs($user)->post(route('donations.store'), $payload)
+            ->assertRedirect()->assertSessionDoesntHaveErrors();
+        $contribution = Contribution::query()->latest('id')->firstOrFail();
+        $item = ContributionItem::query()->where('contribution_id', $contribution->id)->firstOrFail();
+
+        $this->assertSame('rice_grains', $item->subcategory);
+        $this->assertSame('Harvest', $item->brand);
+        $this->assertSame('25 kg sack', $item->product_description);
+        $this->assertSame('kilogram', $item->base_unit);
+        $this->assertSame(25.0, (float) $item->conversion_factor);
+        $this->assertSame(50.0, (float) $item->equivalent_quantity);
+        $this->assertSame(3000.0, (float) $item->estimated_value);
+        $this->assertNull($item->inventory_item_id, 'Received but unverified donations must not change stock.');
+
+        $contribution->forceFill(['status' => 'verified'])->save();
+        app(PostContributionToInventory::class)->handle($contribution->fresh(), $user);
+        $item->refresh();
+        $inventoryItem = $item->inventoryItem()->firstOrFail();
+        $sku = $inventoryItem->sku;
+        $this->assertSame(50.0, (float) $inventoryItem->current_quantity);
+        $this->assertSame('kilogram', $inventoryItem->unit, 'Inventory balances should use the normalized base unit.');
+        $this->assertSame('kilogram', $inventoryItem->base_unit);
+        $this->assertStringStartsWith('IK-FOOD-PREMIUM-RICE-', $sku);
+        $this->assertSame(50.0, (float) InventoryStockMovement::query()->where('contribution_item_id', $item->id)->firstOrFail()->quantity);
+
+        app(PostContributionToInventory::class)->handle($contribution->fresh(), $user);
+        $this->assertSame(1, InventoryStockMovement::query()->where('contribution_item_id', $item->id)->count());
+        $this->assertSame($sku, $inventoryItem->fresh()->sku);
+        $this->assertSame(50.0, (float) $inventoryItem->fresh()->current_quantity);
+    }
+
+    public function test_inactive_units_and_parent_mismatched_subcategories_are_rejected(): void
+    {
+        $user = User::factory()->create();
+        $donor = $this->donor('Classification Validation Donor');
+        $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
+        $subcategory = $food->subcategories()->firstOrFail();
+        InventoryUnit::query()->create(['key' => 'retired_unit', 'label' => 'Retired Unit', 'is_active' => false]);
+
+        $this->actingAs($user)->from(route('donations.create', ['type' => 'in_kind']))
+            ->post(route('donations.store'), [
+                'donation_type' => 'in_kind', 'donor_id' => $donor->id,
+                'items' => [[
+                    'name' => 'Invalid Unit Item', 'category' => 'food', 'quantity' => 1,
+                    'unit' => 'retired_unit', 'base_unit' => 'kilogram', 'conversion_factor' => 1, 'condition' => 'new',
+                ]],
+            ])->assertSessionHasErrors('items.0.unit');
+
+        $this->actingAs($user)->from(route('donations.create', ['type' => 'in_kind']))
+            ->post(route('donations.store'), [
+                'donation_type' => 'in_kind', 'donor_id' => $donor->id,
+                'items' => [[
+                    'name' => 'Mismatched Subcategory Item', 'category' => 'medical_supplies',
+                    'subcategory' => $subcategory->key, 'quantity' => 1,
+                    'unit' => 'box', 'base_unit' => 'box', 'conversion_factor' => 1, 'condition' => 'new',
+                ]],
+            ])->assertSessionHasErrors('items.0.subcategory');
     }
 
     public function test_received_is_not_a_user_selectable_status_control(): void
@@ -81,7 +167,7 @@ class InKindInventoryPostingTest extends TestCase
             ->assertDontSee('<option value="received"', false);
     }
 
-    public function test_legacy_in_kind_transition_to_received_posts_inventory_once(): void
+    public function test_legacy_in_kind_transition_to_received_does_not_post_inventory(): void
     {
         $user = User::factory()->create();
         $contribution = Contribution::query()->create([
@@ -105,15 +191,14 @@ class InKindInventoryPostingTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame('received', $contribution->fresh()->status);
-        $this->assertSame(1, InventoryStockMovement::query()->where('contribution_item_id', $item->id)->count());
-        $this->assertSame(6.0, (float) InventoryItem::query()->whereKey($item->fresh()->inventory_item_id)->value('current_quantity'));
+        $this->assertSame(0, InventoryStockMovement::query()->where('contribution_item_id', $item->id)->count());
+        $this->assertNull($item->fresh()->inventory_item_id);
 
         $this->actingAs($user)
             ->patch(route('donations.update', $contribution), ['status' => 'received'])
             ->assertRedirect();
 
-        $this->assertSame(1, InventoryStockMovement::query()->where('contribution_item_id', $item->id)->count());
-        $this->assertSame(6.0, (float) InventoryItem::query()->whereKey($item->fresh()->inventory_item_id)->value('current_quantity'));
+        $this->assertSame(0, InventoryStockMovement::query()->where('contribution_item_id', $item->id)->count());
     }
 
     public function test_posting_reuses_an_active_matching_inventory_item(): void
@@ -144,6 +229,10 @@ class InKindInventoryPostingTest extends TestCase
             ]],
         ])->assertSessionDoesntHaveErrors();
 
+        $contribution = Contribution::query()->latest('id')->firstOrFail();
+        $contribution->forceFill(['status' => 'verified'])->save();
+        app(PostContributionToInventory::class)->handle($contribution, $user);
+
         $this->assertSame(1, InventoryItem::query()->where('name', 'Rice')->count());
         $this->assertSame(8.0, (float) $inventoryItem->fresh()->current_quantity);
         $this->assertDatabaseHas('contribution_items', [
@@ -159,7 +248,7 @@ class InKindInventoryPostingTest extends TestCase
             'donor_id' => $this->donor('Retry Donor')->id,
             'created_by' => $user->id,
             'type' => 'in_kind',
-            'status' => 'received',
+            'status' => 'verified',
             'received_at' => now(),
             'receipt_number' => 'DON-RETRY-001',
         ]);
@@ -179,6 +268,55 @@ class InKindInventoryPostingTest extends TestCase
         $this->assertSame(4.0, (float) InventoryItem::query()->where('name', 'Rice')->firstOrFail()->current_quantity);
     }
 
+    public function test_returnable_release_tracks_partial_returns_without_over_returning(): void
+    {
+        $user = User::factory()->create();
+        $item = InventoryItem::query()->create([
+            'name' => 'Chairs', 'category' => 'furniture', 'unit' => 'piece',
+            'quantity' => 20, 'current_quantity' => 20, 'minimum_reserve_quantity' => 0,
+            'storage_location' => 'Hall', 'status' => 'active', 'classification' => 'returnable',
+        ]);
+        $this->actingAs($user)->get(route('inventory.stock-out'))->assertOk()->assertSee('Release Inventory');
+        $this->actingAs($user)->post(route('inventory.stock-out.store', $item), [
+            'movement_type' => 'stock_out', 'quantity' => 20, 'reason' => 'distribution',
+            'responsible_party' => 'Community Hall', 'expected_return_at' => today()->addDays(10)->toDateString(),
+        ])->assertRedirect();
+        $loan = InventoryStockMovement::query()->where('inventory_item_id', $item->id)->where('movement_type', 'stock_out')->firstOrFail();
+        $this->assertSame(0.0, (float) $item->fresh()->current_quantity);
+
+        $this->actingAs($user)->post(route('inventory.returns.store', [$item, $loan]), [
+            'quantity' => 12, 'returned_at' => today()->toDateString(), 'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertRedirect();
+        $this->assertSame(12.0, (float) $item->fresh()->current_quantity);
+        $this->assertSame(8.0, (float) $loan->fresh()->quantity - (float) $loan->fresh()->returned_quantity);
+
+        $this->actingAs($user)->post(route('inventory.returns.store', [$item, $loan]), [
+            'quantity' => 9, 'returned_at' => today()->toDateString(), 'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertSessionHasErrors('quantity');
+        $this->assertSame(12.0, (float) $item->fresh()->current_quantity);
+    }
+
+    public function test_item_packaging_factor_tracks_stock_in_base_units(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post(route('inventory.store'), [
+            'name' => 'Rice Sack', 'brand_name' => 'Harvest', 'category' => 'food',
+            'unit' => 'sack', 'base_unit' => 'kilogram', 'base_unit_factor' => 50,
+            'initial_quantity' => 1, 'minimum_reserve_quantity' => 0.5,
+            'storage_location' => 'Main Store', 'status' => 'active', 'classification' => 'non_returnable',
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+        $item = InventoryItem::query()->where('name', 'Rice Sack')->firstOrFail();
+        $this->assertSame(50.0, (float) $item->current_quantity);
+        $this->assertSame(25.0, (float) $item->minimum_reserve_quantity);
+        $this->assertSame('IK-', substr($item->sku, 0, 3));
+        $this->assertSame('Harvest', $item->brand_name);
+
+        $this->actingAs($user)->post(route('inventory.adjustments.store', $item), [
+            'movement_type' => 'stock_out', 'quantity' => 0.5, 'reason' => 'distribution',
+        ])->assertRedirect();
+        $this->assertSame(25.0, (float) $item->fresh()->current_quantity);
+    }
+
     public function test_multi_item_posting_rolls_back_contribution_and_inventory_when_any_item_cannot_post(): void
     {
         $user = User::factory()->create();
@@ -195,10 +333,13 @@ class InKindInventoryPostingTest extends TestCase
                 ],
             ], $user);
 
+            $contribution = Contribution::query()->firstOrFail();
+        $contribution->forceFill(['status' => 'verified'])->save();
+            app(PostContributionToInventory::class)->handle($contribution, $user);
             $this->fail('Posting should fail when a mapped inventory category is inactive.');
         } catch (ValidationException) {
-            $this->assertSame(0, Contribution::query()->count());
-            $this->assertSame(0, ContributionItem::query()->count());
+            $this->assertSame(1, Contribution::query()->count());
+            $this->assertSame(2, ContributionItem::query()->count());
             $this->assertSame(0, InventoryItem::query()->count());
             $this->assertSame(0, InventoryStockMovement::query()->count());
         }

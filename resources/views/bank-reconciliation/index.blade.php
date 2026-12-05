@@ -1,7 +1,6 @@
 @extends('layouts.app')
 @section('title', 'Bank Reconciliation | '.config('dashboard.barangay_name'))
 @section('page-title', 'Bank Reconciliation')
-@section('page-subtitle', 'Manage bank statements, transaction matching, and reconciliation periods.')
 
 @section('content')
 <div class="space-y-6" data-reconciliation-overview>
