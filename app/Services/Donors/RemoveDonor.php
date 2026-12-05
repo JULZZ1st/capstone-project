@@ -6,6 +6,7 @@ use App\Models\Donor;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class RemoveDonor
 {
@@ -14,6 +15,8 @@ class RemoveDonor
      */
     public function handle(Donor $donor, User $actor): string
     {
+        Gate::forUser($actor)->authorize('delete', $donor);
+
         return DB::transaction(function () use ($donor, $actor) {
             if ($donor->contributions()->exists()) {
                 $donor->forceFill(['status' => 'inactive'])->save();

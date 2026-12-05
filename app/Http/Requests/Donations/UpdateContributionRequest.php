@@ -19,12 +19,6 @@ class UpdateContributionRequest extends FormRequest
             return false;
         }
 
-        // Staff may correct their own editable records, but verification and
-        // rejection are independent review decisions reserved for Admins.
-        if ($user->hasRole('admin') && in_array($this->input('status'), ['verified', 'rejected'], true)) {
-            return (int) $contribution->created_by !== (int) $user->id;
-        }
-
         return ! in_array($this->input('status'), ['verified', 'rejected'], true);
     }
 

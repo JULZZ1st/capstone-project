@@ -17,7 +17,7 @@ class InventoryCategoryController extends Controller
 {
     public function index(): View
     {
-        Gate::authorize('create', InventoryCategory::class);
+        Gate::authorize('viewAny', InventoryCategory::class);
 
         $categories = InventoryCategory::query()
             ->with(['subcategories' => fn ($query) => $query->orderBy('label')])

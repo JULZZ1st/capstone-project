@@ -9,6 +9,22 @@
     @endif
 
     <div class="space-y-6" data-inventory-live>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end" aria-label="Inventory actions">
+            @can('create', App\Models\InventoryItem::class)
+                <a href="{{ route('inventory.create') }}" class="ui-button ui-button--secondary inline-flex w-full items-center justify-center gap-2 sm:w-auto">
+                    <x-icon name="plus" class="h-4 w-4" />
+                    Add Inventory Item
+                </a>
+            @endcan
+            <a href="{{ route('inventory.movements') }}" class="ui-button ui-button--secondary inline-flex w-full items-center justify-center sm:w-auto">Movement History</a>
+            @can('stockOut', App\Models\InventoryItem::class)
+                <a href="{{ route('inventory.stock-out') }}" class="ui-button ui-button--primary inline-flex w-full items-center justify-center gap-2 sm:w-auto">
+                    <x-icon name="cube" class="h-4 w-4" />
+                    Stock-Out
+                </a>
+            @endcan
+        </div>
+
         <form method="GET" action="{{ route('inventory.index') }}" id="inventory-filter-form" class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <input type="hidden" name="sort" value="{{ $filters['sort'] ?? 'updated_desc' }}">
             <div class="min-w-0 lg:max-w-sm lg:flex-1">
@@ -28,22 +44,16 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-                <a href="{{ route('inventory.movements') }}" class="ui-button ui-button--secondary w-auto">Movement History</a>
-                <a href="{{ route('inventory.stock-out') }}" class="ui-button w-auto">Stock-Out</a>
                 <select id="inventory-filter-category" name="category" aria-label="Category" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Categories</option>
                     @foreach ($filterCategories as $category)
-                        @php($filterCategoryLabel = ['food' => 'Food', 'medical_supplies' => 'Medicine', 'water_beverages' => 'Water'][$category->key] ?? $category->label)
-                        <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $filterCategoryLabel }}</option>
+                        <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $category->label }}</option>
                     @endforeach
                 </select>
 
                 <select name="subcategory_id" aria-label="Subcategory" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Subcategories</option>
                     @foreach ($filterSubcategories as $subcategory)<option value="{{ $subcategory->id }}" @selected((string)($filters['subcategory_id'] ?? '') === (string)$subcategory->id)>{{ $subcategory->label }}</option>@endforeach
-                </select>
-                <select name="stock_status" aria-label="Stock status" class="ui-control ui-select--compact h-10 w-40 py-2" data-inventory-autosubmit>
-                    <option value="">All Stock Statuses</option><option value="low_stock" @selected(($filters['stock_status'] ?? '') === 'low_stock')>Low Stock</option><option value="out_of_stock" @selected(($filters['stock_status'] ?? '') === 'out_of_stock')>Out of Stock</option>
                 </select>
                 <select name="classification" aria-label="Item classification" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Item Types</option><option value="returnable" @selected(($filters['classification'] ?? '') === 'returnable')>Returnable</option><option value="non_returnable" @selected(($filters['classification'] ?? '') === 'non_returnable')>Non-Returnable</option>
@@ -52,9 +62,9 @@
                     <option value="">All Locations</option>@foreach ($filterLocations as $location)<option value="{{ $location }}" @selected(($filters['storage_location'] ?? '') === $location)>{{ $location }}</option>@endforeach
                 </select>
 
-                @can('create', App\Models\InventoryCategory::class)
+                @can('viewAny', App\Models\InventoryCategory::class)
                     <a href="{{ route('inventory.categories.index') }}" class="ui-button ui-button--secondary w-auto">
-                        Manage Categories &amp; Units
+                        Categories &amp; Units
                     </a>
                 @endcan
 

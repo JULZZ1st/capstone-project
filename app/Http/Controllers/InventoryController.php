@@ -24,21 +24,14 @@ use App\Models\InventoryStockMovement;
 
 class InventoryController extends Controller
 {
-    public function movements(Request $request): View
+    public function movements(): View
     {
         Gate::authorize('viewAny', InventoryItem::class);
         $query = InventoryStockMovement::query()->with(['inventoryItem:id,sku,name,category,unit,base_unit', 'creator:id,name,first_name,last_name'])
-            ->when($request->filled('type'), fn ($q) => $q->where('movement_type', $request->string('type')))
-            ->when($request->filled('item'), fn ($q) => $q->where('inventory_item_id', $request->integer('item')))
-            ->when($request->filled('category'), fn ($q) => $q->whereHas('inventoryItem', fn ($item) => $item->where('category', $request->string('category'))))
-            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('created_at', '>=', $request->date('date_from')))
-            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('created_at', '<=', $request->date('date_to')))
-            ->when($request->filled('search'), fn ($q) => $q->where(fn ($sub) => $sub->where('transaction_reference', 'like', '%'.$request->string('search').'%')->orWhere('reference_number', 'like', '%'.$request->string('search').'%')->orWhere('reason', 'like', '%'.$request->string('search').'%')->orWhere('responsible_party', 'like', '%'.$request->string('search').'%')->orWhereHas('inventoryItem', fn ($item) => $item->where('name', 'like', '%'.$request->string('search').'%')->orWhere('sku', 'like', '%'.$request->string('search').'%'))))
             ->latest('created_at')->latest('id');
+
         return view('inventory.movements', [
-            'movements' => $query->paginate(30)->withQueryString(),
-            'filters' => $request->only(['type','item','category','date_from','date_to','search']),
-            'categories' => InventoryCategory::query()->active()->orderBy('label')->get(['key','label']),
+            'movements' => $query->paginate(30),
         ]);
     }
 
@@ -107,10 +100,6 @@ class InventoryController extends Controller
             'filters' => $filters,
             'filterCategories' => InventoryCategory::query()
                 ->active()
-                ->where(fn ($query) => $query
-                    ->whereIn('key', ['food', 'medical_supplies', 'water_beverages', 'other'])
-                    ->orWhereNotIn('key', array_keys(config('inventory.categories'))))
-                ->orderByRaw('CASE WHEN inventory_categories.key = "other" THEN 1 ELSE 0 END')
                 ->orderBy('label')
                 ->get(),
             ...$this->referenceData(),

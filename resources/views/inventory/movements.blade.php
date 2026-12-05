@@ -3,14 +3,6 @@
 @section('page-title', 'Inventory Movement History')
 @section('content')
 <div class="space-y-5">
-    <form method="GET" class="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-3 xl:grid-cols-7">
-        <input name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Item, SKU, reference or purpose" class="rounded-lg border-slate-300 text-sm">
-        <select name="type" class="rounded-lg border-slate-300 text-sm"><option value="">All movement types</option>@foreach(['stock_in'=>'Stock-In','stock_out'=>'Stock-Out','return'=>'Return','adjustment'=>'Adjustment'] as $key=>$label)<option value="{{ $key }}" @selected(($filters['type'] ?? '') === $key)>{{ $label }}</option>@endforeach</select>
-        <select name="category" class="rounded-lg border-slate-300 text-sm"><option value="">All categories</option>@foreach($categories as $category)<option value="{{ $category->key }}" @selected(($filters['category'] ?? '') === $category->key)>{{ $category->label }}</option>@endforeach</select>
-        <input type="date" name="date_from" value="{{ $filters['date_from'] ?? '' }}" class="rounded-lg border-slate-300 text-sm" aria-label="From date">
-        <input type="date" name="date_to" value="{{ $filters['date_to'] ?? '' }}" class="rounded-lg border-slate-300 text-sm" aria-label="To date">
-        <button class="ui-button w-auto">Filter</button>
-    </form>
     <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table class="min-w-full divide-y divide-slate-200 text-sm">
             <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Reference</th><th class="px-4 py-3">Item / SKU</th><th class="px-4 py-3">Movement</th><th class="px-4 py-3">Quantity</th><th class="px-4 py-3">Balance</th><th class="px-4 py-3">Purpose / Source</th><th class="px-4 py-3">Date / Staff</th><th class="px-4 py-3">Return tracking</th></tr></thead>
@@ -40,7 +32,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="8" class="px-4 py-10 text-center text-slate-500">No inventory movements match these filters.</td></tr>
+                <tr><td colspan="8" class="px-4 py-10 text-center text-slate-500">No inventory movements have been recorded yet.</td></tr>
             @endforelse
             </tbody>
         </table>

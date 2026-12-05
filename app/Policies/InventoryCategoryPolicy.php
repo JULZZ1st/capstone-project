@@ -14,17 +14,17 @@ class InventoryCategoryPolicy
 
     public function create(User $user): bool
     {
-        return $this->active($user) && $user->hasRole('admin');
+        return $this->active($user) && $user->hasRole('staff');
     }
 
     public function update(User $user, InventoryCategory $inventoryCategory): bool
     {
-        return $this->sameWorkspace($user, $inventoryCategory) && $user->hasRole('admin');
+        return $this->sameWorkspace($user, $inventoryCategory) && $user->hasRole('staff');
     }
 
     public function delete(User $user, InventoryCategory $inventoryCategory): bool
     {
-        return $this->sameWorkspace($user, $inventoryCategory) && $user->hasRole('admin');
+        return $this->sameWorkspace($user, $inventoryCategory) && $user->hasRole('staff');
     }
 
     private function active(User $user): bool { return app(\App\Support\Workspaces\WorkspaceAuthorizer::class)->hasActiveWorkspace(); }

@@ -6,11 +6,14 @@ use App\Models\InventoryItem;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 class CreateInventoryItem
 {
     public function handle(array $data, User $user, ResolveInventoryClassification $resolver): InventoryItem
     {
+        Gate::forUser($user)->authorize('create', InventoryItem::class);
+
         return DB::transaction(function () use ($data, $user, $resolver) {
             $initialQuantity = (float) $data['initial_quantity'];
             $factor = (float) ($data['base_unit_factor'] ?? 1);

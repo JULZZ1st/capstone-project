@@ -19,19 +19,25 @@ class InventoryItemPolicy
 
     public function create(User $user): bool
     {
-        return $this->active($user) && $user->hasRole(['admin', 'staff']);
+        return $this->active($user) && $user->hasRole('staff');
     }
 
     public function update(User $user, InventoryItem $inventoryItem): bool
     {
-        return $this->active($user) && $this->sameWorkspace($user, $inventoryItem) && $user->hasRole(['admin', 'staff']);
+        return $this->active($user) && $this->sameWorkspace($user, $inventoryItem) && $user->hasRole('staff');
     }
 
     public function adjustStock(User $user, InventoryItem $inventoryItem): bool
     {
-        return $inventoryItem->status === config('inventory.defaults.status')
+        return $this->active($user)
+            && $inventoryItem->status === config('inventory.defaults.status')
             && $this->sameWorkspace($user, $inventoryItem)
-            && $user->hasRole(['admin', 'staff']);
+            && $user->hasRole('staff');
+    }
+
+    public function stockOut(User $user): bool
+    {
+        return $this->active($user) && $user->hasRole('staff');
     }
 
     public function audit(User $user, InventoryItem $inventoryItem): bool
@@ -41,7 +47,7 @@ class InventoryItemPolicy
 
     public function archive(User $user, InventoryItem $inventoryItem): bool
     {
-        return $this->active($user) && $this->sameWorkspace($user, $inventoryItem) && $user->hasRole('admin');
+        return $this->active($user) && $this->sameWorkspace($user, $inventoryItem) && $user->hasRole('staff');
     }
 
     private function active(User $user): bool { return app(\App\Support\Workspaces\WorkspaceAuthorizer::class)->hasActiveWorkspace(); }

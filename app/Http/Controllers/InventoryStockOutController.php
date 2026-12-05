@@ -14,7 +14,7 @@ class InventoryStockOutController extends Controller
 {
     public function create(Request $request): View
     {
-        Gate::authorize('viewAny', InventoryItem::class);
+        Gate::authorize('stockOut', InventoryItem::class);
         $items = InventoryItem::query()->active()->orderBy('name')->get(['id','sku','name','unit','current_quantity','base_unit_factor','classification']);
         return view('inventory.stock-out', compact('items'));
     }

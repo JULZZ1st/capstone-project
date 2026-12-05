@@ -10,6 +10,7 @@ use App\Models\InventorySubcategory;
 use App\Models\InventoryStockMovement;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -26,6 +27,8 @@ class PostContributionToInventory
         if (! $contribution->isInKind() || $contribution->status !== 'verified') {
             return;
         }
+
+        Gate::forUser($user)->authorize('postInventory', $contribution);
 
         DB::transaction(function () use ($contribution, $user): void {
             $items = ContributionItem::query()

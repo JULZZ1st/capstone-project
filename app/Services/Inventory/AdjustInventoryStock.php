@@ -7,12 +7,15 @@ use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class AdjustInventoryStock
 {
     public function handle(InventoryItem $inventoryItem, array $data, User $user): InventoryItem
     {
+        Gate::forUser($user)->authorize('adjustStock', $inventoryItem);
+
         return DB::transaction(function () use ($inventoryItem, $data, $user) {
             $item = InventoryItem::query()
                 ->whereKey($inventoryItem->id)
@@ -24,6 +27,8 @@ class AdjustInventoryStock
                     'movement_type' => 'Stock can only be adjusted for active inventory items.',
                 ]);
             }
+
+            Gate::forUser($user)->authorize('adjustStock', $item);
 
             $quantity = (string) $data['quantity'];
             $baseQuantity = bcmul($quantity, (string) ($item->base_unit_factor ?: 1), 4);

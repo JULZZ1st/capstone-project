@@ -57,64 +57,65 @@ Route::middleware([
     Route::post('/cashbook/certification/{certification}/verify', [CashbookController::class, 'verify'])->middleware('role:admin')->name('cashbook.certification.verify');
     Route::post('/cashbook/certification/{certification}/return', [CashbookController::class, 'returnForCorrection'])->middleware('role:admin')->name('cashbook.certification.return');
     Route::get('/donors', [DonorController::class, 'index'])->name('donors.index');
-    Route::post('/donors', [DonorController::class, 'store'])->name('donors.store');
+    Route::post('/donors', [DonorController::class, 'store'])->middleware('role:staff')->name('donors.store');
     Route::get('/donors/{donor}', [DonorController::class, 'show'])->name('donors.show');
-    Route::patch('/donors/{donor}', [DonorController::class, 'update'])->name('donors.update');
-    Route::delete('/donors/{donor}', [DonorController::class, 'destroy'])->name('donors.destroy');
+    Route::patch('/donors/{donor}', [DonorController::class, 'update'])->middleware('role:staff')->name('donors.update');
+    Route::delete('/donors/{donor}', [DonorController::class, 'destroy'])->middleware('role:staff')->name('donors.destroy');
     Route::get('/locations/provinces', [LocationController::class, 'provinces'])->name('locations.provinces');
     Route::get('/locations/cities', [LocationController::class, 'cities'])->name('locations.cities');
     Route::get('/locations/barangays', [LocationController::class, 'barangays'])->name('locations.barangays');
     Route::get('/donations', [DonationPortalController::class, 'index'])->name('donations.index');
-    Route::get('/donations/create', [DonationPortalController::class, 'create'])->name('donations.create');
-    Route::get('/donations/select-type', [DonationPortalController::class, 'selectType'])->name('donations.type-selection');
-    Route::get('/donations/create/{type}', [DonationPortalController::class, 'createTyped'])->whereIn('type', ['cash', 'in_kind'])->name('donations.create.type');
-    Route::post('/donations', [DonationPortalController::class, 'store'])->name('donations.store');
+    Route::get('/donations/create', [DonationPortalController::class, 'create'])->middleware('role:staff')->name('donations.create');
+    Route::get('/donations/select-type', [DonationPortalController::class, 'selectType'])->middleware('role:staff')->name('donations.type-selection');
+    Route::get('/donations/create/{type}', [DonationPortalController::class, 'createTyped'])->middleware('role:staff')->whereIn('type', ['cash', 'in_kind'])->name('donations.create.type');
+    Route::post('/donations', [DonationPortalController::class, 'store'])->middleware('role:staff')->name('donations.store');
     Route::get('/donations/{contribution}/photo', [DonationPortalController::class, 'photo'])->name('donations.photo');
     Route::get('/donations/{contribution}', [DonationPortalController::class, 'show'])->name('donations.show');
     Route::get('/donations/{contribution}/evidence/{evidence}', [DonationPortalController::class, 'downloadEvidence'])->name('donations.evidence');
-    Route::patch('/donations/{contribution}', [DonationPortalController::class, 'update'])->name('donations.update');
-    Route::patch('/donations/{contribution}/verify', [DonationPortalController::class, 'verify'])->name('donations.verify');
-    Route::patch('/donations/{contribution}/deed', [DonationPortalController::class, 'uploadDeed'])->name('donations.deed.upload');
-    Route::patch('/donations/{contribution}/request-documents', [DonationPortalController::class, 'requestDocuments'])->name('donations.request-documents');
-    Route::patch('/donations/{contribution}/certificate', [DonationPortalController::class, 'issueCertificate'])->name('donations.certificate.issue');
+    Route::patch('/donations/{contribution}', [DonationPortalController::class, 'update'])->middleware('role:staff')->name('donations.update');
+    Route::patch('/donations/{contribution}/verify', [DonationPortalController::class, 'verify'])->middleware('role:staff')->name('donations.verify');
+    Route::patch('/donations/{contribution}/deed', [DonationPortalController::class, 'uploadDeed'])->middleware('role:staff')->name('donations.deed.upload');
+    Route::patch('/donations/{contribution}/request-documents', [DonationPortalController::class, 'requestDocuments'])->middleware('role:staff')->name('donations.request-documents');
+    Route::patch('/donations/{contribution}/certificate', [DonationPortalController::class, 'issueCertificate'])->middleware('role:staff')->name('donations.certificate.issue');
 
     Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
-    Route::get('/inventory/create', [InventoryController::class, 'create'])->name('inventory.create');
-    Route::post('/inventory', [InventoryController::class, 'store'])->name('inventory.store');
+    Route::get('/inventory/create', [InventoryController::class, 'create'])->middleware('role:staff')->name('inventory.create');
+    Route::post('/inventory', [InventoryController::class, 'store'])->middleware('role:staff')->name('inventory.store');
     Route::get('/inventory/export/pdf', [InventoryController::class, 'exportPdf'])->name('inventory.export.pdf');
     Route::get('/inventory/movements', [InventoryController::class, 'movements'])->name('inventory.movements');
-    Route::get('/inventory/stock-out', [\App\Http\Controllers\InventoryStockOutController::class, 'create'])->name('inventory.stock-out');
-    Route::post('/inventory/stock-out/{inventoryItem}', [\App\Http\Controllers\InventoryStockOutController::class, 'store'])->name('inventory.stock-out.store');
-    Route::post('/inventory/{inventoryItem}/movements/{movement}/returns', [\App\Http\Controllers\InventoryReturnController::class, 'store'])->name('inventory.returns.store');
+    Route::get('/inventory/stock-out', [\App\Http\Controllers\InventoryStockOutController::class, 'create'])->middleware('role:staff')->name('inventory.stock-out');
+    Route::post('/inventory/stock-out/{inventoryItem}', [\App\Http\Controllers\InventoryStockOutController::class, 'store'])->middleware('role:staff')->name('inventory.stock-out.store');
+    Route::post('/inventory/{inventoryItem}/movements/{movement}/returns', [\App\Http\Controllers\InventoryReturnController::class, 'store'])->middleware('role:staff')->name('inventory.returns.store');
 
     Route::get('/inventory/categories', [InventoryCategoryController::class, 'index'])->name('inventory.categories.index');
-    Route::post('/inventory/categories', [InventoryCategoryController::class, 'store'])->name('inventory.categories.store');
-    Route::patch('/inventory/categories/{inventoryCategory}', [InventoryCategoryController::class, 'update'])->name('inventory.categories.update');
-    Route::delete('/inventory/categories/{inventoryCategory}', [InventoryCategoryController::class, 'destroy'])->name('inventory.categories.destroy');
-    Route::patch('/inventory/categories/{inventoryCategory}/deactivate', [InventoryCategoryController::class, 'deactivate'])->name('inventory.categories.deactivate');
-    Route::patch('/inventory/categories/{inventoryCategory}/reactivate', [InventoryCategoryController::class, 'reactivate'])->name('inventory.categories.reactivate');
-    Route::post('/inventory/subcategories', [InventorySubcategoryController::class, 'store'])->name('inventory.subcategories.store');
-    Route::patch('/inventory/subcategories/{inventorySubcategory}', [InventorySubcategoryController::class, 'update'])->name('inventory.subcategories.update');
-    Route::delete('/inventory/subcategories/{inventorySubcategory}', [InventorySubcategoryController::class, 'destroy'])->name('inventory.subcategories.destroy');
-    Route::patch('/inventory/subcategories/{inventorySubcategory}/deactivate', [InventorySubcategoryController::class, 'deactivate'])->name('inventory.subcategories.deactivate');
-    Route::patch('/inventory/subcategories/{inventorySubcategory}/reactivate', [InventorySubcategoryController::class, 'reactivate'])->name('inventory.subcategories.reactivate');
+    Route::post('/inventory/categories', [InventoryCategoryController::class, 'store'])->middleware('role:staff')->name('inventory.categories.store');
+    Route::patch('/inventory/categories/{inventoryCategory}', [InventoryCategoryController::class, 'update'])->middleware('role:staff')->name('inventory.categories.update');
+    Route::delete('/inventory/categories/{inventoryCategory}', [InventoryCategoryController::class, 'destroy'])->middleware('role:staff')->name('inventory.categories.destroy');
+    Route::patch('/inventory/categories/{inventoryCategory}/deactivate', [InventoryCategoryController::class, 'deactivate'])->middleware('role:staff')->name('inventory.categories.deactivate');
+    Route::patch('/inventory/categories/{inventoryCategory}/reactivate', [InventoryCategoryController::class, 'reactivate'])->middleware('role:staff')->name('inventory.categories.reactivate');
+    Route::post('/inventory/subcategories', [InventorySubcategoryController::class, 'store'])->middleware('role:staff')->name('inventory.subcategories.store');
+    Route::patch('/inventory/subcategories/{inventorySubcategory}', [InventorySubcategoryController::class, 'update'])->middleware('role:staff')->name('inventory.subcategories.update');
+    Route::delete('/inventory/subcategories/{inventorySubcategory}', [InventorySubcategoryController::class, 'destroy'])->middleware('role:staff')->name('inventory.subcategories.destroy');
+    Route::patch('/inventory/subcategories/{inventorySubcategory}/deactivate', [InventorySubcategoryController::class, 'deactivate'])->middleware('role:staff')->name('inventory.subcategories.deactivate');
+    Route::patch('/inventory/subcategories/{inventorySubcategory}/reactivate', [InventorySubcategoryController::class, 'reactivate'])->middleware('role:staff')->name('inventory.subcategories.reactivate');
 
-    Route::post('/inventory/units', [InventoryUnitController::class, 'store'])->name('inventory.units.store');
-    Route::patch('/inventory/units/{inventoryUnit}', [InventoryUnitController::class, 'update'])->name('inventory.units.update');
-    Route::delete('/inventory/units/{inventoryUnit}', [InventoryUnitController::class, 'destroy'])->name('inventory.units.destroy');
-    Route::patch('/inventory/units/{inventoryUnit}/deactivate', [InventoryUnitController::class, 'deactivate'])->name('inventory.units.deactivate');
-    Route::patch('/inventory/units/{inventoryUnit}/reactivate', [InventoryUnitController::class, 'reactivate'])->name('inventory.units.reactivate');
+    Route::post('/inventory/units', [InventoryUnitController::class, 'store'])->middleware('role:staff')->name('inventory.units.store');
+    Route::patch('/inventory/units/{inventoryUnit}', [InventoryUnitController::class, 'update'])->middleware('role:staff')->name('inventory.units.update');
+    Route::delete('/inventory/units/{inventoryUnit}', [InventoryUnitController::class, 'destroy'])->middleware('role:staff')->name('inventory.units.destroy');
+    Route::patch('/inventory/units/{inventoryUnit}/deactivate', [InventoryUnitController::class, 'deactivate'])->middleware('role:staff')->name('inventory.units.deactivate');
+    Route::patch('/inventory/units/{inventoryUnit}/reactivate', [InventoryUnitController::class, 'reactivate'])->middleware('role:staff')->name('inventory.units.reactivate');
 
     Route::get('/inventory/{inventoryItem}', [InventoryController::class, 'show'])->name('inventory.show');
-    Route::get('/inventory/{inventoryItem}/edit', [InventoryController::class, 'edit'])->name('inventory.edit');
-    Route::patch('/inventory/{inventoryItem}', [InventoryController::class, 'update'])->name('inventory.update');
+    Route::get('/inventory/{inventoryItem}/edit', [InventoryController::class, 'edit'])->middleware('role:staff')->name('inventory.edit');
+    Route::patch('/inventory/{inventoryItem}', [InventoryController::class, 'update'])->middleware('role:staff')->name('inventory.update');
     Route::post('/inventory/{inventoryItem}/adjustments', [InventoryStockAdjustmentController::class, 'store'])
+        ->middleware('role:staff')
         ->name('inventory.adjustments.store');
     Route::get('/inventory/{inventoryItem}/donor-recommendations', [InventoryDonorRecommendationController::class, 'show'])
         ->middleware('role:admin')
         ->name('inventory.donors.suggested');
     Route::patch('/inventory/{inventoryItem}/donor-recommendations', [InventoryDonorRecommendationController::class, 'update'])
-        ->middleware('role:admin')
+        ->middleware('role:staff')
         ->name('inventory.donors.suggested.update');
 
     Route::get('/bank-reconciliation', [BankReconciliationController::class, 'index'])->name('bank-reconciliation.index');
@@ -154,7 +155,7 @@ Route::middleware([
     Route::patch('/disbursements/{disbursement}/approve', [DisbursementController::class, 'approve'])->name('disbursements.approve');
     Route::patch('/disbursements/{disbursement}/reject', [DisbursementController::class, 'reject'])->name('disbursements.reject');
     Route::patch('/disbursements/{disbursement}/void', [DisbursementController::class, 'voidDisbursement'])->name('disbursements.void');
-    Route::patch('/contributions/{contribution}/void', [DisbursementController::class, 'voidContribution'])->name('contributions.void');
+    Route::patch('/contributions/{contribution}/void', [DisbursementController::class, 'voidContribution'])->middleware('role:staff')->name('contributions.void');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/financial/csv', [ReportController::class, 'financialCsv'])->name('reports.financial.csv');

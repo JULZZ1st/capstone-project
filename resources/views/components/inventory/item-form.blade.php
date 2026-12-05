@@ -10,16 +10,8 @@
     $selectedCategoryIsOther = old('category') === '__other__';
     $selectedSubcategory = old('subcategory_selection', $item?->subcategory?->key);
     $selectedCategory = old('category', $item?->category);
-    $standardEntryCategories = [
-        'food' => 'Food',
-        'medical_supplies' => 'Medicine',
-        'water_beverages' => 'Water',
-    ];
     $canCreateCustomSubcategories = auth()->user()->can('create', \App\Models\InventoryCategory::class)
         || auth()->user()->can('create', \App\Models\InventoryItem::class);
-    $selectableCategories = $item
-        ? $categories
-        : $categories->whereIn('key', array_keys($standardEntryCategories));
     $unitLocked = $item && ! $item->canChangeUnit();
     $canArchive = $item ? auth()->user()->can('archive', $item) : auth()->user()->hasRole('admin');
     $statusLocked = $item?->status === 'archived' && ! $canArchive;
@@ -71,8 +63,8 @@
                         <x-form.label for="category">Category</x-form.label>
                         <select id="category" name="category" data-inventory-category class="{{ $fieldClass }}" required>
                             <option value="">Select category</option>
-                            @foreach ($selectableCategories as $category)
-                                <option value="{{ $category->key }}" @selected($selectedCategory === $category->key)>{{ $item ? $category->label : $standardEntryCategories[$category->key] }}{{ $category->is_active ? '' : ' (inactive)' }}</option>
+                            @foreach ($categories as $category)
+                                <option value="{{ $category->key }}" @selected($selectedCategory === $category->key)>{{ $category->label }}{{ $category->is_active ? '' : ' (inactive)' }}</option>
                             @endforeach
                             <option value="__other__" @selected($selectedCategoryIsOther)>Other</option>
                         </select>
