@@ -21,7 +21,8 @@ class UpdateDisbursementRequest extends FormRequest
         return [
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999.99'],
             'purpose' => ['required', 'string', 'max:2000'],
-            'emergency_category' => ['sometimes', 'nullable', Rule::in(StoreDisbursementRequest::EMERGENCY_CATEGORIES)],
+            'request_type' => ['sometimes', Rule::in(StoreDisbursementRequest::REQUEST_TYPES)],
+            'emergency_category' => ['sometimes', 'nullable', 'required_if:request_type,emergency', Rule::in(StoreDisbursementRequest::EMERGENCY_CATEGORIES)],
             'recipient' => ['required', 'string', 'max:255'],
             'payee_address' => ['required', 'string', 'max:255'],
             'province' => ['nullable', 'string', 'max:255'],
@@ -41,13 +42,19 @@ class UpdateDisbursementRequest extends FormRequest
         // The edit form may omit this legacy field. Preserve the stored value
         // instead of applying the create-form default and invalidating a
         // Treasurer certification on an otherwise unrelated edit.
-        if (! $this->has('emergency_category')) {
+        if (! $this->has('request_type')) {
             $this->merge([
-                'emergency_category' => $this->route('disbursement')
-                    ? $this->route('disbursement')->emergency_category
-                    : 'Other Emergency',
+                'request_type' => $this->route('disbursement')?->request_type ?: 'emergency',
             ]);
         }
+
+        $requestType = $this->scalarInput('request_type') ?: ($this->route('disbursement')?->request_type ?: 'emergency');
+        $this->merge([
+            'request_type' => $requestType,
+            'emergency_category' => $requestType === 'emergency'
+                ? ($this->scalarInput('emergency_category') ?: $this->route('disbursement')?->emergency_category ?: 'Other Emergency')
+                : null,
+        ]);
 
         foreach (['purpose', 'recipient', 'payee_address', 'fund_source'] as $key) {
             $this->merge([$key => trim((string) $this->scalarInput($key))]);

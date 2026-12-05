@@ -21,6 +21,11 @@
                     <option value="rejected" @selected($fundRequestStatus === 'rejected')>Rejected</option>
                     <option value="cancelled" @selected($fundRequestStatus === 'cancelled')>Cancelled</option>
                 </select>
+                <select id="fund-request-type" name="request_type" aria-label="Request type" onchange="this.form.submit()" class="ui-control ui-select--compact h-10 w-44 py-2">
+                    <option value="">All request types</option>
+                    <option value="emergency" @selected($fundRequestType === 'emergency')>Emergency</option>
+                    <option value="non_emergency" @selected($fundRequestType === 'non_emergency')>Non-Emergency</option>
+                </select>
                 @can('create', \App\Models\CashDisbursement::class)
                     <a href="{{ route('disbursements.create') }}" class="ui-button ui-button--primary w-auto whitespace-nowrap">Create Fund Request</a>
                 @endcan

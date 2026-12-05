@@ -40,6 +40,7 @@ class DisbursementController extends Controller
 
         $search = trim((string) request()->query('search', ''));
         $status = (string) request()->query('status', '');
+        $requestType = (string) request()->query('request_type', '');
 
         $disbursements = CashDisbursement::query()
             ->with(['requester', 'approver', 'voider', 'treasurerCertifier', 'latestVoucher.uploader', 'latestVoucher.reviewer', 'payment.releaser'])
@@ -73,6 +74,7 @@ class DisbursementController extends Controller
 
                 $query->where('status', $status)->whereNull('voided_at');
             })
+            ->when(in_array($requestType, ['emergency', 'non_emergency'], true), fn ($query) => $query->where('request_type', $requestType))
             ->latest()
             ->paginate(5)
             ->withQueryString();
@@ -83,6 +85,7 @@ class DisbursementController extends Controller
             'disbursements' => $disbursements,
             'fundRequestSearch' => $search,
             'fundRequestStatus' => $status,
+            'fundRequestType' => $requestType,
             'fundRequestProvinces' => Province::query()->orderBy('name')->get(['code', 'name']),
             'fundRequestLocationDefaults' => [
                 'province' => old('province', config('disbursements.barangay.province') ?: 'Cebu'),

@@ -59,6 +59,62 @@ class DisbursementWorkflowTest extends TestCase
             ->assertDontSee('Medical assistance payout');
     }
 
+    public function test_fund_requests_can_be_segregated_into_emergency_and_non_emergency_types(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)->post(route('disbursements.store'), [
+            'amount' => 1500,
+            'purpose' => 'Purchase of emergency food packs',
+            'request_type' => 'emergency',
+            'emergency_category' => 'Flood',
+            'recipient' => 'Relief Supplier',
+            'payee_address' => 'Barangay Poblacion',
+            'requested_date' => '2026-12-05',
+        ])->assertRedirect(route('disbursements.index'));
+
+        $this->actingAs($requester)->post(route('disbursements.store'), [
+            'amount' => 3000,
+            'purpose' => 'Purchase of office filing cabinets',
+            'request_type' => 'non_emergency',
+            'recipient' => 'Office Supplier',
+            'payee_address' => 'Barangay Poblacion',
+            'requested_date' => '2026-12-05',
+        ])->assertRedirect(route('disbursements.index'));
+
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'emergency',
+            'emergency_category' => 'Flood',
+        ]);
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'non_emergency',
+            'emergency_category' => null,
+        ]);
+
+        $this->get(route('disbursements.index', ['request_type' => 'non_emergency']))
+            ->assertOk()
+            ->assertSee('Purchase of office filing cabinets')
+            ->assertDontSee('Purchase of emergency food packs');
+    }
+
+    public function test_emergency_requests_require_an_emergency_category(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)
+            ->post(route('disbursements.store'), [
+                'amount' => 1500,
+                'purpose' => 'Emergency supplies',
+                'request_type' => 'emergency',
+                'recipient' => 'Relief Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
+            ])
+            ->assertSessionHasErrors('emergency_category');
+
+        $this->assertDatabaseCount('cash_disbursements', 0);
+    }
+
     public function test_existing_staff_permission_assignments_are_preserved_when_defaults_are_updated(): void
     {
         $staff = $this->userWithRole('staff');

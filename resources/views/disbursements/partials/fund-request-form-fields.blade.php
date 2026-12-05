@@ -46,6 +46,14 @@
                 @if($useOld)<x-form.error name="payee_address" :id="$formId.'-payee_address-error'" />@endif
             </div>
             <div class="sm:col-span-2">
+                <label for="{{ $formId }}-request-type" class="block text-sm font-medium text-slate-700">Request Type <span class="text-red-600">*</span></label>
+                <x-form.custom-select id="{{ $formId }}-request-type" name="request_type" placeholder="Select request type" required data-request-type-select>
+                    <option value="emergency" @selected($fieldValue('request_type', 'emergency') === 'emergency')>Emergency</option>
+                    <option value="non_emergency" @selected($fieldValue('request_type', 'emergency') === 'non_emergency')>Non-Emergency</option>
+                </x-form.custom-select>
+                @if($useOld)<x-form.error name="request_type" :id="$formId.'-request-type-error'" />@endif
+            </div>
+            <div class="sm:col-span-2" data-emergency-category-field>
                 <label for="{{ $formId }}-emergency-category" class="block text-sm font-medium text-slate-700">Emergency Category <span class="text-red-600">*</span></label>
                 <x-form.custom-select id="{{ $formId }}-emergency-category" name="emergency_category" placeholder="" required data-emergency-category-select>
                     @foreach (\App\Http\Requests\Disbursements\StoreDisbursementRequest::EMERGENCY_CATEGORIES as $category)
@@ -55,7 +63,7 @@
                 <x-form.error name="emergency_category" />
             </div>
             <div class="sm:col-span-2">
-                <label for="{{ $formId }}-purpose" class="block text-sm font-medium text-slate-700">Purpose / Description of Emergency <span class="text-red-600">*</span></label>
+                <label for="{{ $formId }}-purpose" class="block text-sm font-medium text-slate-700">Purpose / Description <span class="text-red-600">*</span></label>
                 <textarea id="{{ $formId }}-purpose" name="purpose" rows="3" required placeholder="e.g. Purchase of relief goods for affected families" class="mt-1.5 block w-full resize-y rounded-lg border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">{{ $fieldValue('purpose') }}</textarea>
                 @if($useOld)<x-form.error name="purpose" :id="$formId.'-purpose-error'" />@endif
             </div>

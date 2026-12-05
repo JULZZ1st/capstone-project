@@ -189,7 +189,29 @@ const filterCustomSelectOptions = (wrapper, query) => {
 
 document.querySelectorAll('[data-custom-select-native]').forEach(refreshCustomSelect);
 
+const syncFundRequestType = (select) => {
+    const form = select.closest('[data-fund-request-form-scroll]');
+    const categorySelect = form?.querySelector('[data-emergency-category-select]');
+    const categoryField = categorySelect?.closest('[data-emergency-category-field]');
+
+    if (! categorySelect || ! categoryField) return;
+
+    const isEmergency = select.value === 'emergency';
+    categoryField.hidden = ! isEmergency;
+    categorySelect.disabled = ! isEmergency;
+    categorySelect.required = isEmergency;
+
+    if (! isEmergency) categorySelect.value = '';
+    refreshCustomSelect(categorySelect);
+};
+
+document.querySelectorAll('[data-request-type-select]').forEach(syncFundRequestType);
+
 document.addEventListener('change', (event) => {
+    if (event.target.matches('[data-request-type-select]')) {
+        syncFundRequestType(event.target);
+    }
+
     if (event.target.matches('[data-custom-select-native]')) {
         refreshCustomSelect(event.target);
     }

@@ -13,6 +13,7 @@
         <span class="whitespace-nowrap">{{ ($disbursement->requested_date ?? $disbursement->created_at)->format('M d, Y') }}</span>
         <span class="data-table__secondary max-w-40">By {{ $disbursement->requester?->name ?? 'System' }}</span>
     </td>
+    <td><span class="inline-flex rounded-lg px-2.5 py-1 text-xs font-semibold {{ $disbursement->request_type === 'emergency' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $disbursement->request_type === 'emergency' ? 'Emergency' : 'Non-Emergency' }}</span></td>
     <td><span class="data-table__primary">{{ $disbursement->recipient ?? 'Not provided' }}</span></td>
     <td>
         <span class="data-table__primary">{{ $disbursement->purpose }}</span>
