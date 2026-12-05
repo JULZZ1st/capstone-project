@@ -136,17 +136,18 @@ class DisbursementWorkflowTest extends TestCase
 
         $this->actingAs($admin)
             ->post(route('disbursements.store'), [
-                'amount' => 1000,
-                'purpose' => 'Admin direct submission attempt',
-                'emergency_category' => 'Other Emergency',
-                'recipient' => 'Test Recipient',
-                'payee_address' => 'Test Address',
-                'requested_date' => '2026-12-03',
+                'amount' => 1500,
+                'purpose' => 'Office supplies',
+                'request_type' => 'non_emergency',
+                'expense_category' => 'office_supplies',
+                'recipient' => 'Office Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
             ])
             ->assertForbidden();
 
         $this->assertDatabaseMissing('cash_disbursements', [
-            'purpose' => 'Admin direct submission attempt',
+            'purpose' => 'Office supplies',
         ]);
     }
 
