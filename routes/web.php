@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\BankReconciliationController;
+use App\Http\Controllers\CashbookController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DisbursementController;
 use App\Http\Controllers\DonationPortalController;
@@ -44,6 +45,17 @@ Route::middleware([
     'workspace.models',
 ])->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
+    Route::get('/cashbook', [CashbookController::class, 'index'])->name('cashbook.index');
+    Route::get('/cashbook/export', [CashbookController::class, 'exportCsv'])->name('cashbook.export');
+    Route::get('/cashbook/export/csv', [CashbookController::class, 'exportCsv'])->name('cashbook.export.csv');
+    Route::get('/cashbook/export/pdf', [CashbookController::class, 'exportPdf'])->name('cashbook.export.pdf');
+    Route::get('/cashbook/bank-deposits/create', [CashbookController::class, 'createBankDeposit'])->middleware('role:staff')->name('cashbook.bank-deposits.create');
+    Route::post('/cashbook/bank-deposits', [CashbookController::class, 'storeBankDeposit'])->name('cashbook.bank-deposits.store');
+    Route::get('/cashbook/adjusting-entries/create', [CashbookController::class, 'createAdjustingEntry'])->middleware('role:staff')->name('cashbook.adjusting-entries.create');
+    Route::post('/cashbook/adjusting-entries', [CashbookController::class, 'storeAdjustingEntry'])->name('cashbook.adjusting-entries.store');
+    Route::post('/cashbook/certification/submit', [CashbookController::class, 'submit'])->name('cashbook.certification.submit');
+    Route::post('/cashbook/certification/{certification}/verify', [CashbookController::class, 'verify'])->middleware('role:admin')->name('cashbook.certification.verify');
+    Route::post('/cashbook/certification/{certification}/return', [CashbookController::class, 'returnForCorrection'])->middleware('role:admin')->name('cashbook.certification.return');
     Route::get('/donors', [DonorController::class, 'index'])->name('donors.index');
     Route::post('/donors', [DonorController::class, 'store'])->name('donors.store');
     Route::get('/donors/{donor}', [DonorController::class, 'show'])->name('donors.show');
