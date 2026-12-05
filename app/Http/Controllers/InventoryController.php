@@ -72,7 +72,6 @@ class InventoryController extends Controller
             ->when(($filters['stock_status'] ?? null) === 'low_stock', fn ($q) => $q->lowStock())
             ->when(($filters['stock_status'] ?? null) === 'out_of_stock', fn ($q) => $q->outOfStock())
             ->when(isset($filters['classification']), fn ($q) => $q->where('classification', $filters['classification']))
-            ->when(isset($filters['storage_location']), fn ($q) => $q->where('storage_location', $filters['storage_location']))
             ->when(isset($filters['subcategory_id']), fn ($q) => $q->where('inventory_subcategory_id', $filters['subcategory_id']))
             ->orderByRaw(
                 'CASE
@@ -109,10 +108,8 @@ class InventoryController extends Controller
                 'low' => InventoryItem::query()->lowStock()->count(),
                 'empty' => InventoryItem::query()->outOfStock()->count(),
                 'returnable' => InventoryItem::query()->where('classification', 'returnable')->count(),
-                'outstanding' => InventoryStockMovement::query()->where('movement_type', 'stock_out')->whereNotNull('expected_return_at')->selectRaw('COALESCE(SUM(quantity - returned_quantity), 0) as total')->value('total'),
             ],
             'filterSubcategories' => \App\Models\InventorySubcategory::query()->active()->orderBy('label')->get(['id','label']),
-            'filterLocations' => InventoryItem::query()->whereNotNull('storage_location')->distinct()->orderBy('storage_location')->pluck('storage_location'),
         ]);
     }
 
