@@ -206,6 +206,19 @@
 		@apply min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm;
 		min-width: 8rem;
 	}
+	.report-filter-select--transaction-type {
+		min-width: 11.5rem;
+		padding-right: 2.5rem;
+	}
+	.report-filter-form--cheque { gap: 0 !important; }
+	.report-filter-form--cheque > div { flex-shrink: 0; }
+	.report-filter-select--cheque-control { flex: 0 0 auto; font-size: 0.75rem; padding-right: 2.25rem; }
+	.report-filter-select--cheque-period { min-width: 6.875rem; width: 6.875rem; }
+	.report-filter-select--cheque-month { min-width: 6.875rem; width: 6.875rem; }
+	.report-filter-select--cheque-year { min-width: 5rem; width: 5rem; }
+	.report-filter-select--cheque-status { min-width: 7.5rem; width: 7.5rem; }
+	.report-filter-select--cheque-instrument { min-width: 11.5rem; width: 11.5rem; }
+	.report-filter-select--cheque-direction { min-width: 7.5rem; width: 7.5rem; }
 	.report-filter-select option {
 		padding: 0.5rem 0.75rem;
 		line-height: 1.5;
@@ -299,9 +312,10 @@
     .report-page .data-table__table tbody td { @apply px-3 py-2.5 align-middle; }
     .report-page .data-table__footer { @apply px-3 py-2.5; }
 
-    /* Report Generator: keep the filter toolbar fixed while each report table scrolls as one
-       table. A single scroll owner keeps the sticky header and body columns on the same grid. */
-    body:has(.report-page) .app-shell__main { overflow-y: hidden; }
+    /* Report Generator: the app main is the page-level vertical scroll owner. The
+       sidebar and top header remain fixed outside it; report tables keep their own
+       horizontal or bounded scrolling where needed. */
+    body:has(.report-page) .app-shell__main { overflow-y: auto; }
     .report-table { @apply flex min-h-0 flex-col overflow-hidden; }
     .report-table .data-table__scroll {
         overflow: auto;

@@ -98,13 +98,47 @@ class ReportGeneratorTest extends TestCase
         $response->assertSee('Pending Ledger Clear');
     }
 
+    public function test_cashbook_report_uses_the_annex8_layout_and_read_only_export_label(): void
+    {
+        $response = $this->actingAs(User::factory()->create())
+            ->get(route('reports.index', ['tab' => 'cashbook', 'year' => 2026, 'month' => 12]));
+
+        $response->assertOk()
+            ->assertSee('COA Annex 8')
+            ->assertSee('Cashbook Ledger')
+            ->assertSee('Beginning Balance')
+            ->assertSee('Total Cash In')
+            ->assertSee('Total Cash Out')
+            ->assertSee('Ending Cash Balance')
+            ->assertSee('Official monthly COA Annex 8 preview. Manage period certifications in the Cashbook module.')
+            ->assertSee('Export Annex 8')
+            ->assertDontSee('Barangay Financial Audit Summary')
+            ->assertDontSee('Settled Cash Receipts Ledger')
+            ->assertDontSee('Monthly Certification &amp; Admin Verification', false);
+    }
+
+    public function test_cashbook_report_supports_daily_and_yearly_preview_modes(): void
+    {
+        $user = User::factory()->create();
+
+        $daily = $this->actingAs($user)->get(route('reports.index', ['tab' => 'cashbook', 'period_type' => 'daily', 'date' => '2026-10-13', 'year' => 2026, 'month' => 10]));
+        $daily->assertOk()->assertSee('Cashbook Daily Summary')->assertSee('Daily Preview')->assertDontSee('COA Annex 8 — Cashbook');
+
+        $yearly = $this->actingAs($user)->get(route('reports.index', ['tab' => 'cashbook', 'period_type' => 'yearly', 'year' => 2026]));
+        $yearly->assertOk()->assertSee('Annual Cashbook Summary')->assertSee('Monthly Cash Movement Summary')->assertSee('January')->assertSee('December')->assertDontSee('Monthly Certification &amp; Admin Verification', false);
+
+        $csv = $this->actingAs($user)->get(route('reports.cashbook.summary.csv', ['period_type' => 'yearly', 'year' => 2026]));
+        $csv->assertOk()->assertHeader('content-type', 'text/csv; charset=utf-8');
+        $this->assertStringContainsString('January', $csv->streamedContent());
+    }
+
     public function test_month_filter_scopes_the_report(): void
     {
         $this->cashContribution(['amount' => 8000, 'payment_method' => 'gcash', 'received_at' => '2026-05-20', 'donor_name' => 'May Donor']);
         $this->cashContribution(['amount' => 12000, 'payment_method' => 'gcash', 'received_at' => '2026-06-20', 'donor_name' => 'June Donor']);
 
         $response = $this->actingAs(User::factory()->create())
-            ->get(route('reports.index', ['year' => 2026, 'month' => 6]));
+            ->get(route('reports.index', ['tab' => 'financial-ledgers', 'year' => 2026, 'month' => 6]));
 
         $response->assertOk();
         $response->assertSee('June Donor');
@@ -117,7 +151,7 @@ class ReportGeneratorTest extends TestCase
         $this->cashContribution(['amount' => 115000, 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-06']);
 
         $response = $this->actingAs(User::factory()->create())
-            ->get(route('reports.index', ['year' => 2026, 'month' => 6]));
+            ->get(route('reports.index', ['tab' => 'financial-ledgers', 'year' => 2026, 'month' => 6]));
 
         $response->assertOk();
         $response->assertSee('GCash');

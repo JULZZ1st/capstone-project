@@ -21,6 +21,7 @@ use App\Services\Reports\InventoryReportPdfExporter;
 use App\Services\Reports\ReconciliationReportBuilder;
 use App\Services\Reports\ReportCsvExporter;
 use App\Services\Reports\OperationalReportBuilder;
+use App\Services\Cashbook\CashbookService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
 use Illuminate\Http\RedirectResponse;
@@ -39,11 +40,17 @@ class ReportController extends Controller
         AuditTrailReportBuilder $auditBuilder,
         InKindAuditReportBuilder $inKindAuditBuilder,
         ReconciliationReportBuilder $reconciliationBuilder,
+        Annex11ReportBuilder $annex11Builder,
         OperationalReportBuilder $operationalBuilder,
+        CashbookService $cashbookBuilder,
         ReportAccess $access,
         Annex11ExportPolicy $annex11Policy
     ): View {
         $reportType = $request->reportType();
+        $isCashbookReport = $request->query('tab') === 'cashbook' || $reportType === 'cashbook';
+        if ($isCashbookReport) {
+            $reportType = 'cashbook';
+        }
         $tab = $request->tab();
         $access->authorize($request->user(), $tab);
 
@@ -61,7 +68,9 @@ class ReportController extends Controller
             'sort' => $request->sort(),
             'status' => $request->status(),
             'transactionType' => $request->transactionType(),
-            'report' => in_array($tab, ['financial', 'financial-ledgers'], true) ? $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate()) : null,
+            'bankAccount' => $request->bankAccount(),
+            'report' => ($tab === 'financial' || ($tab === 'financial-ledgers' && $reportType !== 'cashbook')) ? $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate()) : null,
+            'cashbookReport' => $isCashbookReport ? $cashbookBuilder->buildReport($request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->bankAccount()) : null,
             'inventoryReport' => $tab === 'inventory' ? $inventoryBuilder->build([
                 'year' => $request->year(), 'month' => $request->month(),
                 'period_type' => $request->periodType(), 'date' => $request->reportDate(),
@@ -82,10 +91,10 @@ class ReportController extends Controller
                 : null,
             'reconciliationPeriods' => $reconciliationPeriods = BankReconciliation::query()->orderByDesc('period_end')->get(),
             'reconciliationReport' => $tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty()
-                ? $reconciliationBuilder->build($request->periodId() ?? (int) $reconciliationPeriods->first()->id)
+                ? $annex11Builder->build($request->periodId() ?? (int) $reconciliationPeriods->first()->id)
                 : null,
             'operationalReport' => in_array($reportType, ['bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true)
-                ? $operationalBuilder->build($reportType, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType())
+                ? $operationalBuilder->build($reportType, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType(), $request->instrument(), $request->direction(), $request->search())
                 : null,
             'allowedTabs' => $access->allowedTabs($request->user()),
             'annex11ExportState' => $tab === 'reconciliation' && isset($reconciliationPeriods)
@@ -97,6 +106,26 @@ class ReportController extends Controller
     private function authorizeReport(ReportIndexRequest $request, string $tab): void
     {
         app(ReportAccess::class)->authorize($request->user(), $tab);
+    }
+
+    public function cashbookSummaryCsv(ReportIndexRequest $request, CashbookService $cashbook, ReportCsvExporter $exporter): StreamedResponse
+    {
+        $this->authorizeReport($request, 'financial-ledgers');
+        abort_if($request->periodType() === 'monthly', 404);
+        $report = $cashbook->buildReport($request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->bankAccount());
+        $rows = $request->periodType() === 'yearly'
+            ? $report['months']->map(fn (array $month) => [$month['month_label'], number_format($month['beginning_balance'], 2, '.', ''), number_format($month['total_cash_in'], 2, '.', ''), number_format($month['total_cash_out'], 2, '.', ''), number_format($month['ending_balance'], 2, '.', '')])
+            : $report['rows']->map(fn (array $row) => [$row['date']->format('Y-m-d'), $row['particulars'], $row['reference'], number_format($row['external_inflow'], 2, '.', ''), number_format($row['external_outflow'], 2, '.', ''), number_format($row['combined_balance'], 2, '.', '')]);
+        $headers = $request->periodType() === 'yearly' ? ['Month', 'Beginning Balance', 'Cash In', 'Cash Out', 'Ending Balance'] : ['Date', 'Particulars', 'Reference', 'Cash In', 'Cash Out', 'Ending Balance'];
+        return $exporter->handle($rows, $headers, 'cashbook-'.$request->periodType().'-summary-'.$request->periodSuffix().'.csv');
+    }
+
+    public function cashbookSummaryPdf(ReportIndexRequest $request, CashbookService $cashbook): Response
+    {
+        $this->authorizeReport($request, 'financial-ledgers');
+        abort_if($request->periodType() === 'monthly', 404);
+        $report = $cashbook->buildReport($request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->bankAccount());
+        return Pdf::loadView('reports.pdf.cashbook-summary', ['report' => $report])->setPaper('a4', 'landscape')->download('cashbook-'.$request->periodType().'-summary-'.$request->periodSuffix().'.pdf');
     }
 
     public function financialLedgersCsv(
@@ -356,9 +385,21 @@ class ReportController extends Controller
             'fund-requests', 'donations' => 'financial-ledgers',
             default => 'financial-ledgers',
         });
-        $report = $builder->build($type, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType());
-        $rows = $report['rows']->map(fn (array $row) => [$row['date']?->format('Y-m-d'), $row['reference'], $row['description'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
-        return $exporter->handle($rows, ['Date', 'Reference', 'Description', 'Type', 'Amount (PHP)', 'Status'], $type.'-'.$request->periodSuffix().'.csv');
+        $report = $builder->build($type, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType(), $request->instrument(), $request->direction(), $request->search());
+        if ($type === 'bank-transactions') {
+            $rows = $report['rows']->map(fn (array $row) => [$row['date']?->format('Y-m-d'), $row['description'], $row['linked_record'], ucfirst($row['type']), number_format($row['amount'], 2, '.', ''), $row['status'], $row['reconciliation_status']]);
+        } elseif ($type === 'cheque-pdc') {
+            $rows = $report['rows']->map(fn (array $row) => [$row['cheque_date']?->format('Y-m-d'), $row['clearing_date']?->format('Y-m-d'), $row['reference'], $row['linked_record'], $row['instrument_label'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
+        } else {
+            $rows = $report['rows']->map(fn (array $row) => [$row['date']?->format('Y-m-d'), $row['reference'], $row['description'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
+        }
+        $rows = $rows instanceof \Illuminate\Support\Collection ? $rows : collect($rows);
+        $headers = match ($type) {
+            'bank-transactions' => ['Date', 'Description', 'Linked Record', 'Type', 'Amount (PHP)', 'Operational Status', 'Reconciliation Status'],
+            'cheque-pdc' => ['Cheque Date', 'Clearing Date', 'Reference', 'Linked Record', 'Instrument', 'Direction', 'Amount (PHP)', 'Status'],
+            default => ['Date', 'Reference', 'Description', 'Type', 'Amount (PHP)', 'Status'],
+        };
+        return $exporter->handle($rows, $headers, $type.'-'.$request->periodSuffix().'.csv');
     }
 
     public function operationalPdf(string $type, ReportIndexRequest $request, OperationalReportBuilder $builder): Response
@@ -368,8 +409,9 @@ class ReportController extends Controller
             'bank-transactions', 'cheque-pdc' => 'reconciliation',
             default => 'financial-ledgers',
         });
-        $report = $builder->build($type, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType());
-        return Pdf::loadView('reports.pdf.operational', ['report' => $report, 'title' => str_replace('-', ' ', ucfirst($type))])->setPaper('a4', 'landscape')->download($type.'-'.$request->periodSuffix().'.pdf');
+        $report = $builder->build($type, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType(), $request->instrument(), $request->direction(), $request->search());
+        $view = $type === 'cheque-pdc' ? 'reports.pdf.cheque-pdc' : 'reports.pdf.operational';
+        return Pdf::loadView($view, ['report' => $report, 'title' => str_replace('-', ' ', ucfirst($type)), 'type' => $type])->setPaper('a4', 'landscape')->download($type.'-'.$request->periodSuffix().'.pdf');
     }
 
 }

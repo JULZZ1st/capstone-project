@@ -45,6 +45,52 @@ class CashbookService
         $timezone = config('cashbook.timezone', 'Asia/Manila');
         $start = Carbon::create($year, $month, 1, 0, 0, 0, $timezone)->startOfMonth();
         $end = $start->copy()->endOfMonth();
+        return $this->buildRange($start, $end, $year, $month, 'monthly', $bankAccount);
+    }
+
+    public function buildDaily(string $date, ?string $bankAccount = null): array
+    {
+        $timezone = config('cashbook.timezone', 'Asia/Manila');
+        $start = Carbon::parse($date, $timezone)->startOfDay();
+        return $this->buildRange($start, $start->copy()->endOfDay(), $start->year, $start->month, 'daily', $bankAccount);
+    }
+
+    public function buildYearly(int $year, ?string $bankAccount = null): array
+    {
+        $timezone = config('cashbook.timezone', 'Asia/Manila');
+        $start = Carbon::create($year, 1, 1, 0, 0, 0, $timezone)->startOfYear();
+        $months = collect(range(1, 12))->map(fn (int $month): array => $this->build($year, $month, $bankAccount))->map(fn (array $month): array => [
+            'month' => $month['month'], 'month_label' => $month['period_label'],
+            'beginning_balance' => $month['beginning_balance'], 'total_cash_in' => $month['total_cash_in'],
+            'total_cash_out' => $month['total_cash_out'], 'ending_balance' => $month['ending_balance'],
+        ]);
+        $last = $this->build($year, 12, $bankAccount);
+
+        return [
+            'mode' => 'yearly', 'year' => $year, 'month' => null, 'period_label' => (string) $year,
+            'period_start' => $start, 'period_end' => $start->copy()->endOfYear(),
+            'period_ended' => $start->copy()->endOfYear()->lessThanOrEqualTo(Carbon::today($timezone)),
+            'certification_today' => Carbon::today($timezone), 'barangay_name' => $last['barangay_name'],
+            'treasurer_name' => $last['treasurer_name'], 'rows' => collect(), 'months' => $months,
+            'beginning_balance' => (float) $months->first()['beginning_balance'],
+            'total_cash_in' => (float) $months->sum('total_cash_in'), 'total_cash_out' => (float) $months->sum('total_cash_out'),
+            'ending_balance' => (float) $last['ending_balance'], 'ending_local_balance' => $last['ending_local_balance'],
+            'ending_bank_balance' => $last['ending_bank_balance'], 'certification' => null,
+        ];
+    }
+
+    public function buildReport(int $year, int $month, string $periodType = 'monthly', ?string $date = null, ?string $bankAccount = null): array
+    {
+        return match ($periodType) {
+            'daily' => $this->buildDaily($date ?: Carbon::create($year, $month, 1)->toDateString(), $bankAccount),
+            'yearly' => $this->buildYearly($year, $bankAccount),
+            default => $this->build($year, $month, $bankAccount),
+        };
+    }
+
+    private function buildRange(Carbon $start, Carbon $end, int $year, int $month, string $mode, ?string $bankAccount = null): array
+    {
+        $timezone = config('cashbook.timezone', 'Asia/Manila');
         $today = Carbon::today($timezone);
         $allRows = $this->sourceRows($end, $bankAccount);
         $openingRows = $allRows->filter(fn (array $row): bool => $row['date']->lt($start));
@@ -63,7 +109,7 @@ class CashbookService
         });
 
         return [
-            'year' => $year, 'month' => $month, 'period_label' => $start->format('F Y'),
+            'mode' => $mode, 'year' => $year, 'month' => $month, 'period_label' => $mode === 'daily' ? $start->format('F j, Y') : $start->format('F Y'),
             'period_start' => $start, 'period_end' => $end,
             'period_ended' => $end->lessThanOrEqualTo($today), 'certification_today' => $today,
             'barangay_name' => config('cashbook.barangay_name') ?: (config('disbursements.barangay.location_barangay') ?: config('dashboard.barangay_name')),
@@ -138,7 +184,7 @@ class CashbookService
     private function row(mixed $date, string $reference, string $particulars, float $localCollection, float $localOutflow, float $localDeposit, float $bankDeposit, float $bankOutflow, string $source, int $sourceId, string $account, float $externalInflow, float $externalOutflow): array
     {
         return ['date' => $date instanceof Carbon ? $date : Carbon::parse($date), 'particulars' => $particulars, 'reference' => $reference,
-            'local_collection' => $localCollection, 'local_outflow' => 0, 'local_cash_outflow' => $localOutflow, 'local_deposit' => $localDeposit, 'bank_deposit' => $bankDeposit, 'bank_outflow' => $bankOutflow,
+            'local_collection' => $localCollection, 'local_outflow' => $localOutflow, 'local_cash_outflow' => $localOutflow, 'local_deposit' => $localDeposit, 'bank_deposit' => $bankDeposit, 'bank_outflow' => $bankOutflow,
             'particulars' => $localOutflow > 0 ? $particulars.' - Local cash outflow '.number_format($localOutflow, 2) : $particulars,
             'local_delta' => $localCollection - $localDeposit - $localOutflow, 'bank_delta' => $bankDeposit - $bankOutflow,
             'external_inflow' => $externalInflow, 'external_outflow' => $externalOutflow, 'source' => $source, 'source_id' => $sourceId, 'account' => $account];
