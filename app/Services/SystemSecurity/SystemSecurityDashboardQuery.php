@@ -3,6 +3,7 @@
 namespace App\Services\SystemSecurity;
 
 use App\Models\SecurityActivityEvent;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -21,6 +22,9 @@ class SystemSecurityDashboardQuery
             'activityEvents' => $this->activityEvents($filters),
             'actionOptions' => $this->actionOptions(),
             'filters' => $filters,
+            'annex11Settings' => collect(['telephone_number', 'bank_branch', 'current_account_number', 'city_municipal_accountant'])
+                ->mapWithKeys(fn (string $key) => [$key => SystemSetting::query()->where('key', 'annex11.'.$key)->value('value')])
+                ->all(),
         ];
     }
 

@@ -7,8 +7,10 @@ use App\Models\BankReconciliation;
 use App\Models\ReconciliationDiscrepancy;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
+use App\Services\Reports\Annex11ExportPolicy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Storage;
 
 class ReconciliationApprovalService
 {
@@ -34,7 +36,7 @@ class ReconciliationApprovalService
                 throw ValidationException::withMessages(['period' => 'Only an independent administrator can approve this period.']);
             }
             $this->validateForApproval($period);
-            $period->forceFill(['status' => 'approved_locked', 'approved_by' => $actor->id, 'approved_at' => now(), 'locked_by' => $actor->id, 'locked_at' => now()])->save();
+            $period->forceFill(['status' => 'approved_locked', 'approved_by' => $actor->id, 'approved_at' => now(), 'locked_by' => $actor->id, 'locked_at' => now(), 'annex11_configuration_snapshot' => app(Annex11ExportPolicy::class)->snapshotAtFinalization($period)])->save();
             $this->audit($actor, 'bank_reconciliation_approved', $period, "{$actor->name} approved and locked reconciliation period #{$period->id}.");
             return $period;
         });
@@ -82,6 +84,9 @@ class ReconciliationApprovalService
         app(ReconciliationPeriodService::class)->recalculate($period->fresh());
         $period->refresh();
         $errors = [];
+        if (filled($period->statement_source) && (blank($period->statement_document_path) || ! Storage::disk('local')->exists($period->statement_document_path))) {
+            $errors['statement'] = 'The original bank statement supporting document is required before this period can be approved.';
+        }
         if ($period->bank_ending_balance === null) $errors['bank_ending_balance'] = 'A raw bank ending balance is required.';
         if (abs((float) $period->reconciliation_difference) >= 0.005) {
             $errors['reconciliation_difference'] = sprintf(

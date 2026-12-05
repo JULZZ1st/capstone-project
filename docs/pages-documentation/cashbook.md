@@ -1,5 +1,7 @@
 # COA Annex 8 Cashbook
 
+> Bank Transactions links to the existing Cashbook bank-deposit form. It does not duplicate deposits or bypass the Cashbook source allocation, supporting-slip validation, audit event, or linked bank-ledger creation.
+
 ## Purpose and reference
 
 The Cashbook records supported cash activity for a selected month and year, keeps separate balances for Cash in Local Treasury and Cash in Bank, and provides a printable/exportable Annex 8-shaped report. The official reference is [COA Circular No. 2015-011](https://www.coa.gov.ph/wpfd_file/coa-circular-no-2015-011-december-1-2015/), specifically the [official Annex 8 template and instructions](https://coa.gov.ph/wp-content/uploads/ABC-Help/Financial_Management_Brgy/annex8.htm).
@@ -48,6 +50,8 @@ For each row:
 - Ending Cash Balance = ending Local Treasury balance + ending Cash in Bank balance.
 - Total Cash In includes external verified collections/deposits and positive bank adjustments.
 - Total Cash Out includes actual released payments and negative bank adjustments.
+
+Cheque statuses in Bank Transactions do not create a second Cashbook posting. Incoming uncleared checks remain outside available cash; outgoing checks use the existing released payment as the single book deduction, including after clearance. Bounced or cancelled checks require the existing audited correction workflow if a Cashbook reversal is necessary.
 - Internal Local Treasury-to-LandBank deposits affect the two account balances but do not change combined cash or KPI totals.
 - Beginning balances are carried from all prior supported transactions for the selected workspace/account.
 
@@ -56,6 +60,8 @@ For each row:
 Staff opens `+ Record Bank Deposit` and supplies deposit date, amount, deposit slip/reference, bank account, source of funds, remarks, and a required validated PDF/image deposit slip. The page displays the available Local Treasury balance and a text-only live preview showing the Local Treasury deduction, LandBank increase, and remaining Local Treasury balance. The service checks available Local Treasury cash, then creates the Cashbook deposit and a linked unmatched bank-ledger deposit inside one database transaction. The linked bank-ledger row makes the transaction available for Bank Reconciliation.
 
 Only verified physical cash donations with an undeposited balance appear in Source of Funds. A source contribution may be allocated across multiple deposits, but each allocation is rechecked under a row lock and cannot exceed its remaining amount. The reference is unique within the workspace. A deposit over available undeposited Local Treasury cash, a duplicate source allocation, a wrong-period/future date, or a missing/invalid deposit slip is rejected. Statement import recognizes a matching Cashbook deposit by account, date, amount, and reference and updates the existing linked bank row instead of creating a duplicate. Deposits remain internal transfers: they change Local Treasury and LandBank balances equally and do not increase combined cash or income.
+
+The validated deposit slip is required and accepts PDF, JPG, JPEG, or PNG up to 10 MB. The upload is validated server-side and retained with the Cashbook deposit record. Spreadsheet statement uploads do not belong to the Cashbook deposit form; `.xls` files are unsupported and must be converted to `.xlsx` or `.csv` for Bank Statement Reconciliation.
 
 ## Bank adjustments
 
@@ -103,6 +109,8 @@ Authorization is enforced in Form Requests, route middleware, controller checks,
 - `resources/views/cashbook/bank-deposit.blade.php` and `bank-adjustment.blade.php` - dedicated entry forms using the existing POST Form Requests and submission endpoints. The deposit page provides available-balance/source allocation controls, text-only transfer preview, required slip upload, and selected-period date bounds; the bank-adjustment page provides the live effect indicator, signed type labels, and selected-period date bounds.
 
 ## Setup and testing
+
+Latest upload regression verification: the required deposit-slip field remains PDF/JPG/JPEG/PNG-only and the Bank Transactions statement workflow rejects `.xls` before parsing. The focused suite passed 45 tests and 229 assertions, including Cashbook deposit/adjustment workflows, scanned statement storage/preview, manual statement encoding, and `.xls` conversion guidance. Playwright isolated-browser checks confirmed the digital XLSX fixture selection, scanned PDF option, and frontend legacy-XLS rejection message.
 
 Apply the additive migration without resetting the database:
 

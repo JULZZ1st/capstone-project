@@ -39,6 +39,10 @@ class BankReconciliation extends Model
         'locked_at',
         'calculated_at',
         'notes',
+        'statement_source', 'statement_document_path', 'statement_document_original_name',
+        'statement_document_mime_type', 'statement_document_size', 'statement_document_uploaded_by',
+        'statement_document_uploaded_at',
+        'annex11_configuration_snapshot',
     ];
 
     protected function casts(): array
@@ -68,6 +72,8 @@ class BankReconciliation extends Model
             'submitted_at' => 'datetime',
             'approved_at' => 'datetime',
             'correction_requested_at' => 'datetime',
+            'statement_document_uploaded_at' => 'datetime',
+            'annex11_configuration_snapshot' => 'array',
         ];
     }
 
@@ -82,6 +88,7 @@ class BankReconciliation extends Model
     }
 
     public function preparer() { return $this->belongsTo(User::class, 'prepared_by'); }
+    public function statementUploader() { return $this->belongsTo(User::class, 'statement_document_uploaded_by'); }
     public function approver() { return $this->belongsTo(User::class, 'approved_by'); }
 
     public function isDraft(): bool { return $this->status === 'draft'; }

@@ -41,7 +41,7 @@ class November2026Period12CorrectionSeeder extends Seeder
                 $this->command?->info('Period #12 is already Approved & Locked; no correction changes were needed.');
                 return;
             }
-            $correctionReason = 'Demo correction: match verified donations before final approval.';
+            $correctionReason = 'Authorized correction: matched verified donations and documented outstanding bank items before Admin review.';
             if ($period->isReadyForReview() && $period->rejection_reason !== $correctionReason) {
                 $approvals->reject($period, $admin, $correctionReason);
                 $period = $period->fresh();

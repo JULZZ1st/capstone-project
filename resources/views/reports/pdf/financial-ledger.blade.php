@@ -41,7 +41,7 @@
         </tr>
     </table>
 
-    <h2 style="font-size:13px;">Settled Cash Receipts &amp; Disbursements Ledger</h2>
+    <h2 style="font-size:13px;">Settled Cash Receipts Ledger</h2>
     <table>
         <thead>
             <tr>
@@ -55,7 +55,7 @@
             </tr>
         </thead>
         <tbody>
-            @forelse ($report['ledger'] as $row)
+            @forelse ($report['receipts'] ?? $report['ledger'] as $row)
                 <tr>
                     <td>{{ $row['entry_type'] ?? 'Contribution' }}</td>
                     <td>{{ $row['donor_name'] }}</td>
@@ -67,6 +67,18 @@
                 </tr>
             @empty
                 <tr><td colspan="7">No cash receipts recorded for this period.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <h2 style="font-size:13px;">Cash Out / Released Disbursements</h2>
+    <table>
+        <thead><tr><th>Requester</th><th>Purpose</th><th>Payment Method</th><th class="text-right">Amount (PHP)</th><th>Date</th><th>Status</th></tr></thead>
+        <tbody>
+            @forelse ($report['disbursements'] ?? [] as $row)
+                <tr><td>{{ $row['donor_name'] }}</td><td>{{ $row['purpose'] }}</td><td>{{ $row['payment_method_label'] }}</td><td class="text-right">{{ number_format($row['amount'], 2) }}</td><td>{{ $row['received_at']->format('Y-m-d') }}</td><td>{{ $row['status_label'] }}</td></tr>
+            @empty
+                <tr><td colspan="6">No cash out transactions recorded for this period.</td></tr>
             @endforelse
         </tbody>
     </table>
