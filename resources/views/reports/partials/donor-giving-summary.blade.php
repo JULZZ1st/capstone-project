@@ -78,7 +78,7 @@
                         <x-data-table.heading align="center">Contributions</x-data-table.heading>
                         <x-data-table.heading align="right">Cash</x-data-table.heading>
                         <x-data-table.heading align="right">In-Kind (est.)</x-data-table.heading>
-                        <x-data-table.heading align="right">Combined</x-data-table.heading>
+                        <x-data-table.heading align="right">Combined Valuation (not cash)</x-data-table.heading>
                         <x-data-table.heading>First / Last Gift</x-data-table.heading>
                     </x-slot:head>
                     @foreach ($donorSummary['rows'] as $row)

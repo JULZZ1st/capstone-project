@@ -66,6 +66,8 @@ Route::middleware([
     Route::get('/locations/barangays', [LocationController::class, 'barangays'])->name('locations.barangays');
     Route::get('/donations', [DonationPortalController::class, 'index'])->name('donations.index');
     Route::get('/donations/create', [DonationPortalController::class, 'create'])->name('donations.create');
+    Route::get('/donations/select-type', [DonationPortalController::class, 'selectType'])->name('donations.type-selection');
+    Route::get('/donations/create/{type}', [DonationPortalController::class, 'createTyped'])->whereIn('type', ['cash', 'in_kind'])->name('donations.create.type');
     Route::post('/donations', [DonationPortalController::class, 'store'])->name('donations.store');
     Route::get('/donations/{contribution}/photo', [DonationPortalController::class, 'photo'])->name('donations.photo');
     Route::get('/donations/{contribution}', [DonationPortalController::class, 'show'])->name('donations.show');
@@ -80,6 +82,10 @@ Route::middleware([
     Route::get('/inventory/create', [InventoryController::class, 'create'])->name('inventory.create');
     Route::post('/inventory', [InventoryController::class, 'store'])->name('inventory.store');
     Route::get('/inventory/export/pdf', [InventoryController::class, 'exportPdf'])->name('inventory.export.pdf');
+    Route::get('/inventory/movements', [InventoryController::class, 'movements'])->name('inventory.movements');
+    Route::get('/inventory/stock-out', [\App\Http\Controllers\InventoryStockOutController::class, 'create'])->name('inventory.stock-out');
+    Route::post('/inventory/stock-out/{inventoryItem}', [\App\Http\Controllers\InventoryStockOutController::class, 'store'])->name('inventory.stock-out.store');
+    Route::post('/inventory/{inventoryItem}/movements/{movement}/returns', [\App\Http\Controllers\InventoryReturnController::class, 'store'])->name('inventory.returns.store');
 
     Route::get('/inventory/categories', [InventoryCategoryController::class, 'index'])->name('inventory.categories.index');
     Route::post('/inventory/categories', [InventoryCategoryController::class, 'store'])->name('inventory.categories.store');

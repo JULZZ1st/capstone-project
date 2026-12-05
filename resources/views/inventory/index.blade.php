@@ -28,12 +28,28 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('inventory.movements') }}" class="ui-button ui-button--secondary w-auto">Movement History</a>
+                <a href="{{ route('inventory.stock-out') }}" class="ui-button w-auto">Stock-Out</a>
                 <select id="inventory-filter-category" name="category" aria-label="Category" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Categories</option>
                     @foreach ($filterCategories as $category)
                         @php($filterCategoryLabel = ['food' => 'Food', 'medical_supplies' => 'Medicine', 'water_beverages' => 'Water'][$category->key] ?? $category->label)
                         <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $filterCategoryLabel }}</option>
                     @endforeach
+                </select>
+
+                <select name="subcategory_id" aria-label="Subcategory" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
+                    <option value="">All Subcategories</option>
+                    @foreach ($filterSubcategories as $subcategory)<option value="{{ $subcategory->id }}" @selected((string)($filters['subcategory_id'] ?? '') === (string)$subcategory->id)>{{ $subcategory->label }}</option>@endforeach
+                </select>
+                <select name="stock_status" aria-label="Stock status" class="ui-control ui-select--compact h-10 w-40 py-2" data-inventory-autosubmit>
+                    <option value="">All Stock Statuses</option><option value="low_stock" @selected(($filters['stock_status'] ?? '') === 'low_stock')>Low Stock</option><option value="out_of_stock" @selected(($filters['stock_status'] ?? '') === 'out_of_stock')>Out of Stock</option>
+                </select>
+                <select name="classification" aria-label="Item classification" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
+                    <option value="">All Item Types</option><option value="returnable" @selected(($filters['classification'] ?? '') === 'returnable')>Returnable</option><option value="non_returnable" @selected(($filters['classification'] ?? '') === 'non_returnable')>Non-Returnable</option>
+                </select>
+                <select name="storage_location" aria-label="Storage location" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
+                    <option value="">All Locations</option>@foreach ($filterLocations as $location)<option value="{{ $location }}" @selected(($filters['storage_location'] ?? '') === $location)>{{ $location }}</option>@endforeach
                 </select>
 
                 @can('create', App\Models\InventoryCategory::class)
@@ -44,6 +60,15 @@
 
             </div>
         </form>
+
+        <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6" aria-label="Inventory summary">
+            @foreach ([['Total Items', $inventorySummary['items'], []], ['Available Stock', number_format((float) $inventorySummary['available'], 2), []], ['Low Stock', $inventorySummary['low'], ['stock_status' => 'low_stock']], ['Out of Stock', $inventorySummary['empty'], ['stock_status' => 'out_of_stock']], ['Returnable Items', $inventorySummary['returnable'], ['classification' => 'returnable']], ['Borrowed Outstanding', number_format((float) $inventorySummary['outstanding'], 2), ['classification' => 'returnable']]] as [$label, $value, $filter])
+                <a href="{{ route('inventory.index', $filter) }}" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-violet-300">
+                    <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $label }}</div>
+                    <div class="mt-2 text-2xl font-bold text-slate-900">{{ $value }}</div>
+                </a>
+            @endforeach
+        </section>
 
         <x-inventory.live-updates />
         <div data-inventory-results>

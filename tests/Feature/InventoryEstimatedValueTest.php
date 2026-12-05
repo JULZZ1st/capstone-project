@@ -53,7 +53,7 @@ class InventoryEstimatedValueTest extends TestCase
         ]))->assertSessionDoesntHaveErrors()->assertRedirect(route('inventory.show', $item));
 
         $this->assertSame('9876.50', $item->fresh()->estimated_unit_value);
-        $this->assertSame('20.00', $item->fresh()->current_quantity);
+        $this->assertSame('20.0000', $item->fresh()->current_quantity);
         $this->assertDatabaseCount('inventory_stock_movements', 0);
         $this->assertStringContainsString("\u{20B1}9,876.50", $this->getJson(route('inventory.show', $item))->assertOk()->json('html'));
     }
@@ -274,7 +274,7 @@ class InventoryEstimatedValueTest extends TestCase
         app(AdjustInventoryStock::class)->handle($item, [
             'movement_type' => 'stock_in', 'quantity' => '2', 'reason' => 'correction',
         ], $user);
-        $this->assertSame('0.00', $item->current_quantity);
+        $this->assertSame('0.0000', $item->current_quantity);
 
         try {
             app(UpdateInventoryItem::class)->handle(
@@ -286,7 +286,7 @@ class InventoryEstimatedValueTest extends TestCase
             $this->assertArrayHasKey('unit', $error->errors());
         }
         $this->assertSame('sack', $item->fresh()->unit);
-        $this->assertSame('2.00', $item->fresh()->current_quantity);
+        $this->assertSame('2.0000', $item->fresh()->current_quantity);
     }
 
     private function payload(array $overrides = []): array

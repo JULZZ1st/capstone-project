@@ -5,11 +5,12 @@
 @section('page-subtitle', 'Record a cash or in-kind contribution.')
 
 @section('content')
-    @php($selectedType = old('donation_type', 'cash'))
+    @php($selectedType = old('donation_type', $selectedType ?? 'cash'))
+    @php($fixedType = $fixedType ?? false)
 
     <div class="mx-auto max-w-5xl space-y-4">
-        <a href="{{ route('donations.index') }}" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
-            Back to Donations Portal
+        <a href="{{ $fixedType ? route('donations.type-selection') : route('donations.index') }}" class="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
+            {{ $fixedType ? 'Back to Donation Type Selection' : 'Back to Donations Portal' }}
         </a>
 
         @if ($errors->any())
@@ -19,6 +20,7 @@
         <form method="POST" action="{{ route('donations.store') }}" enctype="multipart/form-data" class="ui-card overflow-hidden" data-contribution-form>
             @csrf
             <div class="space-y-5 p-4 sm:p-6">
+                @unless($fixedType)
                 <div class="grid gap-2 sm:grid-cols-2" role="tablist" aria-label="Contribution type">
                     @foreach (config('donations.types') as $value => $label)
                         @php($isCash = $value === 'cash')
@@ -28,11 +30,12 @@
                         </button>
                     @endforeach
                 </div>
+                @endunless
 
                 <input id="donation_type" type="hidden" name="donation_type" value="{{ $selectedType }}" data-contribution-type>
                 <x-form.error name="donation_type" />
                 <x-donations.cash-fields :active="$selectedType === 'cash'" :donors="$donors" />
-                <x-donations.in-kind-fields :active="$selectedType === 'in_kind'" :donors="$donors" />
+                <x-donations.in-kind-fields :active="$selectedType === 'in_kind'" :donors="$donors" :inventory-categories="$inventoryCategories" :inventory-units="$inventoryUnits" />
 
                 <div>
                     <x-form.label for="photo">Donation Photo (Optional)</x-form.label>

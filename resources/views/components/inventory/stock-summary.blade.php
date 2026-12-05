@@ -9,7 +9,7 @@
 <div class="grid gap-4 md:grid-cols-4">
     <div class="rounded-lg border border-slate-200 bg-white p-4">
         <p class="text-xs font-semibold uppercase text-slate-500">Current Stock</p>
-        <p class="mt-2 text-2xl font-semibold text-slate-950">{{ number_format((float) $item->current_quantity, 2) }}</p>
+        <p class="mt-2 text-2xl font-semibold text-slate-950">{{ number_format((float) $item->current_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001), 2) }}</p>
         <p class="text-sm text-slate-500">{{ $unitLabel }}</p>
         <div class="mt-3 border-t border-slate-100 pt-3">
             <p class="text-xs text-slate-500">Estimated value per unit</p>
@@ -23,7 +23,7 @@
     </div>
     <div class="rounded-lg border border-slate-200 bg-white p-4">
         <p class="text-xs font-semibold uppercase text-slate-500">Minimum Reserve</p>
-        <p class="mt-2 text-2xl font-semibold text-slate-950">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</p>
+        <p class="mt-2 text-2xl font-semibold text-slate-950">{{ number_format((float) $item->minimum_reserve_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001), 2) }}</p>
         <div class="mt-3 h-2 rounded-full bg-slate-100">
             <div class="h-2 rounded-full bg-blue-700" style="width: {{ $percentage }}%"></div>
         </div>

@@ -31,7 +31,7 @@ class InKindAuditReportBuilder
 
         $movements = InventoryStockMovement::query()
             ->with([
-                'inventoryItem:id,name,category,inventory_subcategory_id,unit',
+                'inventoryItem:id,sku,name,category,inventory_subcategory_id,unit,base_unit,classification',
                 'inventoryItem.subcategory:id,label',
                 'creator:id,name,first_name,last_name',
             ])
@@ -50,6 +50,7 @@ class InKindAuditReportBuilder
                 'stock_in_quantity' => (float) $movements->where('movement_type', 'stock_in')->sum('quantity'),
                 'stock_out_quantity' => (float) $movements->where('movement_type', 'stock_out')->sum('quantity'),
                 'adjustment_quantity' => (float) $movements->where('movement_type', 'adjustment')->sum('quantity'),
+                'return_quantity' => (float) $movements->where('movement_type', 'return')->sum('quantity'),
             ],
             'movements' => $movements,
         ];

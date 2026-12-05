@@ -8,12 +8,14 @@
 
 <tr @class(['bg-blue-50/60' => session('highlight_inventory_item') === $item->id, 'hover:bg-slate-50' => session('highlight_inventory_item') !== $item->id])>
     <td>
+        <span class="data-table__secondary font-mono">{{ $item->sku ?? '—' }}@if($item->brand_name) · {{ $item->brand_name }}@endif</span>
         <a href="{{ route('inventory.show', $item) }}" class="data-table__primary hover:text-blue-700">{{ $item->name }}</a>
+        <span class="data-table__secondary">{{ ucfirst(str_replace('_', ' ', $item->classification ?? 'non_returnable')) }}</span>
         <span class="data-table__secondary">{{ $categoryLabel }}@if ($item->subcategory) / {{ $item->subcategory->label }}@endif</span>
         <span class="data-table__secondary max-w-56">{{ $item->storage_location }}@if ($item->batch_number) / Batch {{ $item->batch_number }}@endif</span>
     </td>
     <td class="data-table__number">
-        <span class="font-semibold text-slate-950">{{ number_format((float) $item->current_quantity, 2) }}</span>
+        <span class="font-semibold text-slate-950">{{ number_format((float) $item->current_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001), 2) }}</span>
         <span class="block text-xs text-slate-500">{{ $unitLabel }}</span>
     </td>
     <td class="data-table__number">
@@ -26,7 +28,7 @@
     </td>
     <td class="min-w-44 px-4 py-4 align-top">
         <div class="flex items-center justify-between gap-3">
-            <span class="text-xs text-slate-500">Min {{ number_format((float) $item->minimum_reserve_quantity, 2) }}</span>
+            <span class="text-xs text-slate-500">Min {{ number_format((float) $item->minimum_reserve_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001), 2) }}</span>
             <span class="text-xs font-semibold text-slate-700">{{ $percentage }}%</span>
         </div>
         <div class="mt-2 h-1.5 rounded-full bg-slate-100">

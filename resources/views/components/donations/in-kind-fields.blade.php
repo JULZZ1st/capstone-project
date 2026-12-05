@@ -1,4 +1,4 @@
-@props(['active' => false, 'donors'])
+@props(['active' => false, 'donors', 'inventoryCategories' => collect(), 'inventoryUnits' => collect()])
 
 <section
     class="space-y-4 border-t border-slate-100 pt-4"
@@ -16,8 +16,8 @@
         :selected="old('donor_id')"
     />
 
-    <x-donations.items-table />
-    <x-donations.add-item-modal />
+    <x-donations.items-table :categories="$inventoryCategories" :units="$inventoryUnits" />
+    <x-donations.add-item-modal :categories="$inventoryCategories" :units="$inventoryUnits" />
 
     <div class="max-w-sm">
         <x-form.label for="in_kind_received_at">Date Received</x-form.label>

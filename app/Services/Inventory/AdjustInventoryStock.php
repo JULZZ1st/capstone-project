@@ -26,13 +26,18 @@ class AdjustInventoryStock
             }
 
             $quantity = (string) $data['quantity'];
+            $baseQuantity = bcmul($quantity, (string) ($item->base_unit_factor ?: 1), 4);
             $quantityBefore = $item->current_quantity;
+            $returnableLoan = $data['movement_type'] === 'stock_out' && $item->classification === 'returnable';
+            if ($returnableLoan && (blank($data['expected_return_at'] ?? null) || blank($data['responsible_party'] ?? null))) {
+                throw ValidationException::withMessages(['expected_return_at' => 'Returnable releases require a responsible party and expected return date.']);
+            }
             $quantityAfter = match ($data['movement_type']) {
-                'stock_in', 'adjustment' => bcadd($quantityBefore, $quantity, 2),
-                'stock_out' => bcsub($quantityBefore, $quantity, 2),
+                'stock_in', 'adjustment' => bcadd($quantityBefore, $baseQuantity, 4),
+                'stock_out' => bcsub($quantityBefore, $baseQuantity, 4),
             };
 
-            if (bccomp($quantityAfter, '0', 2) < 0) {
+            if (bccomp($quantityAfter, '0', 4) < 0) {
                 throw ValidationException::withMessages([
                     'quantity' => 'Stock out cannot reduce current stock below zero.',
                 ]);
@@ -47,6 +52,11 @@ class AdjustInventoryStock
                 'reason' => $data['reason'],
                 'reference_number' => Arr::get($data, 'reference_number'),
                 'remarks' => Arr::get($data, 'remarks'),
+                'transaction_reference' => 'MOV-'.strtoupper(substr((string) \Illuminate\Support\Str::uuid(), 0, 12)),
+                'batch_number' => $item->batch_number,
+                'expected_return_at' => Arr::get($data, 'expected_return_at'),
+                'responsible_party' => Arr::get($data, 'responsible_party'),
+                'processed_at' => now(),
             ]);
 
             $item->forceFill([

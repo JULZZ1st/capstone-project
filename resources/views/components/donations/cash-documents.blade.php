@@ -23,11 +23,12 @@
         <p class="text-xs text-slate-500">For cash donations of PHP 5,000 or above, upload the required documents below.</p>
     </div>
     <div class="grid gap-4 md:grid-cols-2">
-        <div>
-            <x-form.label for="deed_of_donation">Deed of Donation <span data-document-required-indicator class="hidden text-red-600" aria-hidden="true">*</span><span data-document-optional-indicator class="font-normal text-slate-400">(optional)</span></x-form.label>
-            <input id="deed_of_donation" name="deed_of_donation" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-conditional-document data-single-document class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700">
-            <div class="mt-1 flex min-w-0 items-center gap-2 text-xs text-slate-500" data-single-document-status><span class="min-w-0 flex-1 truncate" data-single-document-name>Choose a file. Optional below PHP 5,000.</span><button type="button" class="hidden shrink-0 rounded-full p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus:ring-2 focus:ring-blue-500" data-single-document-remove aria-label="Remove selected Deed of Donation">&times;</button></div>
-            <p class="sr-only" data-document-help>Required at PHP 5,000 or above unless the donor exception is recorded.</p>
+        <div data-deed-document-field hidden>
+            <x-form.label for="deed_of_donation">Deed of Donation <span class="text-red-600" aria-hidden="true">*</span></x-form.label>
+            <p class="mt-1 text-xs text-slate-500">Upload the signed Deed of Donation document.</p>
+            <input id="deed_of_donation" name="deed_of_donation" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-conditional-document data-single-document disabled class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700">
+            <div class="mt-1 flex min-w-0 items-center gap-2 text-xs text-slate-500" data-single-document-status><span class="min-w-0 flex-1 truncate" data-single-document-name>Upload the signed Deed of Donation.</span><button type="button" class="hidden shrink-0 rounded-full p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus:ring-2 focus:ring-blue-500" data-single-document-remove aria-label="Remove selected Deed of Donation">&times;</button></div>
+            <p class="sr-only" data-document-help>Required for identified cash donations of PHP 5,000 or more. PDF, JPG, JPEG, or PNG up to 10MB.</p>
             <x-form.error name="deed_of_donation" />
         </div>
         <div>
@@ -38,19 +39,6 @@
             <x-form.error name="certificate_of_acceptance" />
         </div>
     </div>
-    <fieldset class="rounded-lg border border-amber-200 bg-amber-50/60 p-3" data-deed-exception-section hidden>
-        <label class="inline-flex items-start gap-2 text-sm font-medium text-slate-800">
-            <input id="deed_declined" name="deed_declined" type="checkbox" value="1" data-deed-declined @checked(old('deed_declined')) class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
-            <span>Donor declined to sign a Deed of Donation.</span>
-        </label>
-        <p class="mt-1 text-xs text-amber-800">This saves the donation as Pending and sends it to Admin Review. It does not automatically waive the documentation requirement.</p>
-        <div class="mt-3" data-deed-exception-reason hidden>
-            <x-form.label for="deed_decline_reason">Reason / Explanation <span class="text-red-600" aria-hidden="true">*</span></x-form.label>
-            <textarea id="deed_decline_reason" name="deed_decline_reason" rows="2" placeholder="Explain why the donor declined to sign" disabled class="mt-1 block w-full rounded-lg border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">{{ old('deed_decline_reason') }}</textarea>
-            <x-form.error name="deed_decline_reason" />
-        </div>
-        <x-form.error name="deed_declined" />
-    </fieldset>
     <fieldset class="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
         <legend class="px-1 text-sm font-medium text-slate-800">Did the donor request a Certificate of Donation?</legend>
         <div class="mt-2 flex gap-5 text-sm text-slate-700">

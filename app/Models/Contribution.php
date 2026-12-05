@@ -282,8 +282,11 @@ class Contribution extends Model
         if (! $documents->contains('certificate_of_acceptance')) {
             $errors['certificate_of_acceptance'] = 'Certificate of Acceptance is required before verification.';
         }
-        if ((float) $this->amount >= 5000 && ! $documents->contains('deed_of_donation')) {
-            $errors['deed_of_donation'] = 'This cash donation cannot be verified while the required Deed of Donation is missing. Review the donor exception and obtain the written document before verification.';
+        $this->loadMissing('donor');
+        $identifiedDonor = $this->donor
+            && $this->donor->full_name !== Donor::SYSTEM_PLACEHOLDER_NAME;
+        if ($identifiedDonor && (float) $this->amount >= 5000 && ! $documents->contains('deed_of_donation')) {
+            $errors['deed_of_donation'] = 'This cash donation cannot be verified while the required Deed of Donation is missing.';
         }
 
         return $errors;

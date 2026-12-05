@@ -372,7 +372,7 @@ class InventoryManagementTest extends TestCase
             'movement_type' => 'stock_out', 'quantity' => '0.335', 'reason' => 'distribution',
         ])->assertUnprocessable()->assertJsonValidationErrors('quantity');
 
-        $this->assertSame('0.67', $item->fresh()->current_quantity);
+        $this->assertSame('0.6700', $item->fresh()->current_quantity);
         $this->assertDatabaseCount('inventory_stock_movements', 0);
     }
 
@@ -387,8 +387,8 @@ class InventoryManagementTest extends TestCase
             ])->assertSessionDoesntHaveErrors()->assertRedirect();
         }
 
-        $this->assertSame('0.00', $item->fresh()->current_quantity);
-        $this->assertSame(['0.30', '0.00'], $item->stockMovements()->orderBy('id')->pluck('quantity_after')->all());
+        $this->assertSame('0.0000', $item->fresh()->current_quantity);
+        $this->assertSame(['0.3000', '0.0000'], $item->stockMovements()->orderBy('id')->pluck('quantity_after')->all());
     }
 
     private function inventoryItem(array $overrides = []): InventoryItem
