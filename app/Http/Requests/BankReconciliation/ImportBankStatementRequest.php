@@ -22,4 +22,11 @@ class ImportBankStatementRequest extends FormRequest
             'bank_account' => ['nullable', 'string', 'max:255'],
         ];
     }
+
+    public function messages(): array
+    {
+        return [
+            'statement.mimes' => 'Unsupported statement format. Convert legacy .xls files to .xlsx or .csv before uploading.',
+        ];
+    }
 }

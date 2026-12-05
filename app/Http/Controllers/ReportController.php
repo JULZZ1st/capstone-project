@@ -6,6 +6,7 @@ use App\Http\Requests\Reports\ReportIndexRequest;
 use App\Models\BankReconciliation;
 use App\Services\Reports\Annex11PdfExporter;
 use App\Services\Reports\Annex11ReportBuilder;
+use App\Services\Reports\Annex11ExportPolicy;
 use App\Services\Reports\AuditTrailReportBuilder;
 use App\Services\Reports\DonorGivingSummaryPdfExporter;
 use App\Services\Reports\DonorGivingSummaryReportBuilder;
@@ -19,11 +20,14 @@ use App\Services\Reports\InventoryReportBuilder;
 use App\Services\Reports\InventoryReportPdfExporter;
 use App\Services\Reports\ReconciliationReportBuilder;
 use App\Services\Reports\ReportCsvExporter;
+use App\Services\Reports\OperationalReportBuilder;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 use App\Support\Authorization\ReportAccess;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class ReportController extends Controller
 {
@@ -35,13 +39,17 @@ class ReportController extends Controller
         AuditTrailReportBuilder $auditBuilder,
         InKindAuditReportBuilder $inKindAuditBuilder,
         ReconciliationReportBuilder $reconciliationBuilder,
-        ReportAccess $access
+        OperationalReportBuilder $operationalBuilder,
+        ReportAccess $access,
+        Annex11ExportPolicy $annex11Policy
     ): View {
+        $reportType = $request->reportType();
         $tab = $request->tab();
         $access->authorize($request->user(), $tab);
 
         return view('reports.index', [
             'tab' => $tab,
+            'reportType' => $reportType,
             'year' => $request->year(),
             'month' => $request->month(),
             'periodType' => $request->periodType(),
@@ -51,6 +59,8 @@ class ReportController extends Controller
             'to' => $request->to(),
             'search' => $request->search(),
             'sort' => $request->sort(),
+            'status' => $request->status(),
+            'transactionType' => $request->transactionType(),
             'report' => in_array($tab, ['financial', 'financial-ledgers'], true) ? $builder->build($request->year(), $request->month(), $request->periodType(), $request->reportDate()) : null,
             'inventoryReport' => $tab === 'inventory' ? $inventoryBuilder->build([
                 'year' => $request->year(), 'month' => $request->month(),
@@ -74,7 +84,13 @@ class ReportController extends Controller
             'reconciliationReport' => $tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty()
                 ? $reconciliationBuilder->build($request->periodId() ?? (int) $reconciliationPeriods->first()->id)
                 : null,
+            'operationalReport' => in_array($reportType, ['bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true)
+                ? $operationalBuilder->build($reportType, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType())
+                : null,
             'allowedTabs' => $access->allowedTabs($request->user()),
+            'annex11ExportState' => $tab === 'reconciliation' && isset($reconciliationPeriods)
+                ? $annex11Policy->state($reconciliationPeriods->firstWhere('id', $request->periodId() ?? $reconciliationPeriods->first()?->id))
+                : null,
         ]);
     }
 
@@ -281,13 +297,79 @@ class ReportController extends Controller
         return Pdf::loadView('reports.pdf.reconciliation', compact('report'))->setPaper('a4', 'landscape')->download('bank-reconciliation-'.$report['period']->id.'.pdf');
     }
 
-    public function reconciliationAnnex11Pdf(ReportIndexRequest $request, Annex11ReportBuilder $builder, Annex11PdfExporter $exporter): Response
+    public function reconciliationAnnex11Pdf(ReportIndexRequest $request, Annex11ReportBuilder $builder, Annex11PdfExporter $exporter, Annex11ExportPolicy $policy): Response|RedirectResponse
     {
         $this->authorizeReport($request, 'reconciliation');
         $periodId = $request->periodId();
         abort_unless($periodId, 422, 'A reconciliation period is required.');
         $report = $builder->build($periodId);
+        try {
+            $policy->assertCanExport($report['period']);
+        } catch (HttpException $exception) {
+            return redirect()
+                ->route('reports.index', ['tab' => 'reconciliation', 'period_id' => $periodId])
+                ->with('error', $exception->getMessage());
+        }
         return $exporter->handle($report, 'annex-11-bank-reconciliation-'.$report['period']->id.'.pdf');
+    }
+
+    public function reconciliationAnnex11Csv(ReportIndexRequest $request, Annex11ReportBuilder $builder, ReportCsvExporter $exporter, Annex11ExportPolicy $policy): StreamedResponse|RedirectResponse
+    {
+        $this->authorizeReport($request, 'reconciliation');
+        $periodId = $request->periodId();
+        abort_unless($periodId, 422, 'A reconciliation period is required.');
+        $report = $builder->build($periodId);
+        $period = $report['period'];
+        try {
+            $policy->assertCanExport($period);
+        } catch (HttpException $exception) {
+            return redirect()
+                ->route('reports.index', ['tab' => 'reconciliation', 'period_id' => $periodId])
+                ->with('error', $exception->getMessage());
+        }
+        $rows = collect([
+            ['Certification', 'Reporting / certification date', $report['report_date'], null, null],
+            ['Certification', 'Prepared by', $report['prepared_by'], null, null],
+            ['Certification', 'Approved by', $period->approver?->name, null, null],
+            ['Certification', 'Approved at', optional($period->approved_at)->toDateTimeString(), null, null],
+            ['Bank Balance', 'Unadjusted Bank Balance', null, $report['bank_unadjusted'], null],
+            ['Book Balance', 'Unadjusted Book Balance', $report['book_unadjusted'], null, null],
+            ['Adjusted Balance', 'Adjusted Book Balance', $report['book_adjusted'], null, null],
+            ['Adjusted Balance', 'Adjusted Bank Balance', null, $report['bank_adjusted'], null],
+        ])->concat(collect($report['lines'])->map(fn ($line) => [
+            'Reconciling Item',
+            $line['label'],
+            ($line['header'] ?? false) ? null : $line['book'],
+            ($line['header'] ?? false) ? null : $line['bank'],
+            ($line['header'] ?? false) ? null : $line['comment'],
+        ]))
+            ->push(['Variance', 'Adjusted Bank minus Adjusted Book', null, $report['bank_adjusted'] === null || $report['book_adjusted'] === null ? null : $report['bank_adjusted'] - $report['book_adjusted'], null]);
+
+        return $exporter->handle($rows, ['Section', 'Particular', 'Book', 'Bank', 'Comment'], 'annex-11-bank-reconciliation-'.$period->id.'.csv');
+    }
+
+    public function operationalCsv(string $type, ReportIndexRequest $request, OperationalReportBuilder $builder, ReportCsvExporter $exporter): StreamedResponse
+    {
+        abort_unless(in_array($type, ['bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true), 404);
+        $this->authorizeReport($request, match ($type) {
+            'bank-transactions', 'cheque-pdc' => 'reconciliation',
+            'fund-requests', 'donations' => 'financial-ledgers',
+            default => 'financial-ledgers',
+        });
+        $report = $builder->build($type, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType());
+        $rows = $report['rows']->map(fn (array $row) => [$row['date']?->format('Y-m-d'), $row['reference'], $row['description'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
+        return $exporter->handle($rows, ['Date', 'Reference', 'Description', 'Type', 'Amount (PHP)', 'Status'], $type.'-'.$request->periodSuffix().'.csv');
+    }
+
+    public function operationalPdf(string $type, ReportIndexRequest $request, OperationalReportBuilder $builder): Response
+    {
+        abort_unless(in_array($type, ['bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true), 404);
+        $this->authorizeReport($request, match ($type) {
+            'bank-transactions', 'cheque-pdc' => 'reconciliation',
+            default => 'financial-ledgers',
+        });
+        $report = $builder->build($type, $request->year(), $request->month(), $request->periodType(), $request->reportDate(), $request->status(), $request->transactionType());
+        return Pdf::loadView('reports.pdf.operational', ['report' => $report, 'title' => str_replace('-', ' ', ucfirst($type))])->setPaper('a4', 'landscape')->download($type.'-'.$request->periodSuffix().'.pdf');
     }
 
 }

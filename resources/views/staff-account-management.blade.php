@@ -8,6 +8,26 @@
     <div class="space-y-5">
         @if ($errors->any())<x-alert type="error">Please review the highlighted account fields and try again.</x-alert>@endif
 
+        <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Report configuration</p>
+                    <h2 class="mt-1 text-base font-bold text-slate-950">COA Annex 11 identity and signatory</h2>
+                    <p class="mt-1 max-w-3xl text-sm text-slate-500">These values appear on approved and locked Bank Reconciliation Statement exports. Leave a field blank when the official value is not available; the PDF will show a dash.</p>
+                </div>
+            </div>
+            <form method="POST" action="{{ route('system-security.annex11-settings.update') }}" class="mt-5 space-y-4">
+                @csrf @method('PATCH')
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <label class="space-y-1 text-sm font-semibold text-slate-800">Telephone Number<input name="telephone_number" value="{{ old('telephone_number', $annex11Settings['telephone_number'] ?? '') }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-sm" placeholder="Official barangay telephone number"></label>
+                    <label class="space-y-1 text-sm font-semibold text-slate-800">Bank Branch<input name="bank_branch" value="{{ old('bank_branch', $annex11Settings['bank_branch'] ?? '') }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-sm" placeholder="Configured bank branch"></label>
+                    <label class="space-y-1 text-sm font-semibold text-slate-800">Current Account Number<input name="current_account_number" value="{{ old('current_account_number', $annex11Settings['current_account_number'] ?? '') }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-sm" placeholder="Official current account number"></label>
+                    <label class="space-y-1 text-sm font-semibold text-slate-800">City/Municipal Accountant<input name="city_municipal_accountant" value="{{ old('city_municipal_accountant', $annex11Settings['city_municipal_accountant'] ?? '') }}" class="mt-1 h-10 w-full rounded-lg border-slate-300 text-sm" placeholder="Configured accountant name"></label>
+                </div>
+                <div class="flex justify-end border-t border-slate-100 pt-4"><button type="submit" class="ui-button ui-button--primary">Save Annex 11 Settings</button></div>
+            </form>
+        </section>
+
         <section class="rounded-xl border border-slate-200 bg-white shadow-sm">
             <div class="staff-admin-toolbar flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:px-5">
                 <form method="GET" action="{{ route('system-security.index') }}" class="staff-admin-filters grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-[minmax(18rem,1fr)_9rem_10rem]">

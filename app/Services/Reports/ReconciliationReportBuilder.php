@@ -11,6 +11,6 @@ class ReconciliationReportBuilder
     {
         $period = BankReconciliation::query()->with(['discrepancies', 'preparer', 'approver'])->findOrFail($periodId);
         $entries = BankLedgerEntry::query()->whereDate('transaction_date', '>=', $period->period_start->toDateString())->whereDate('transaction_date', '<=', $period->period_end->toDateString())->orderBy('transaction_date')->get();
-        return ['period' => $period, 'entries' => $entries, 'outstanding' => $period->discrepancies->where('resolution_status', 'unresolved')];
+        return ['period' => $period, 'entries' => $entries, 'outstanding' => $period->discrepancies];
     }
 }

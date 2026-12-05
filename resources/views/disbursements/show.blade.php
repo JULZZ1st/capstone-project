@@ -262,7 +262,7 @@
                             <p class="text-sm font-semibold text-slate-900"><x-format.currency :value="$disbursement->remainingBalance()" prefix="PHP " /> of <x-format.currency :value="$disbursement->amount" prefix="PHP " /></p>
                         </div>
                         @can('recordPayment', $disbursement)
-                            <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" class="mt-4 space-y-4" data-testid="record-payment-form">
+                            <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-4" data-testid="record-payment-form">
                                 @csrf
                                 <p class="text-xs text-slate-500">The current workflow records one full payment only. Partial payments are not supported.</p>
                                 <div class="grid gap-4 sm:grid-cols-3">
@@ -290,6 +290,12 @@
                                     <label for="payment_reference" class="block text-sm font-medium text-slate-700">Payment / Check Reference <span class="font-normal text-slate-500">(required for Check or Bank Transfer)</span></label>
                                     <input id="payment_reference" name="reference_number" type="text" value="{{ old('reference_number') }}" class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
                                     <x-form.error name="reference_number" />
+                                </div>
+                                <div>
+                                    <label for="payment_supporting_document" class="block text-sm font-medium text-slate-700">Withdrawal Slip / Receipt <span class="font-normal text-slate-500">(optional)</span></label>
+                                    <input id="payment_supporting_document" name="supporting_document" type="file" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                                    <p class="mt-1 text-xs text-slate-500">PDF, JPG, JPEG, or PNG up to 10 MB.</p>
+                                    <x-form.error name="supporting_document" />
                                 </div>
                                 @if(count(config('bank_reconciliation.bank_accounts', [])) > 1)
                                     <div>

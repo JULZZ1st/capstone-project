@@ -29,6 +29,7 @@ class RecordDisbursementPaymentRequest extends FormRequest
                 'string',
                 'max:255',
             ],
+            'supporting_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ];
     }
 

@@ -27,19 +27,26 @@ class ReportIndexRequest extends FormRequest
         ][$this->route()?->getName()] ?? null;
 
         $tab = $routeTab ?? $this->scalarInput('tab');
+        $tab = [
+            'cashbook' => 'financial-ledgers', 'bank-transactions' => 'reconciliation',
+            'cheque-pdc' => 'reconciliation', 'bank-reconciliation' => 'reconciliation',
+            'fund-requests' => 'financial-ledgers', 'donations' => 'financial-ledgers', 'donor-report' => 'philanthropy-roster',
+        ][$tab] ?? $tab;
         return app(ReportAccess::class)->can($this->user(), (string) ($tab ?: app(ReportAccess::class)->allowedTabs($this->user())->first()));
     }
 
     public function rules(): array
     {
         return [
-            'tab' => ['nullable', Rule::in(['financial', 'inventory', 'audit', 'financial-ledgers', 'in-kind-audits', 'philanthropy-roster', 'reconciliation'])],
+            'tab' => ['nullable', Rule::in(['cashbook', 'bank-transactions', 'cheque-pdc', 'bank-reconciliation', 'fund-requests', 'donations', 'inventory', 'in-kind-audits', 'donor-report', 'financial', 'financial-ledgers', 'audit', 'philanthropy-roster', 'reconciliation'])],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
             'period_type' => ['nullable', Rule::in(['daily', 'monthly', 'yearly'])],
             'date' => ['nullable', 'date'],
             'search' => ['nullable', 'string', 'max:255'],
             'sort' => ['nullable', Rule::in(['highest', 'lowest', 'most_contributions', 'latest'])],
+            'status' => ['nullable', 'string', 'max:40'],
+            'transaction_type' => ['nullable', Rule::in(['all', 'deposit', 'withdrawal', 'cheque', 'pdc'])],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
             'period_id' => ['nullable', 'integer', WorkspaceValidationRules::exists('bank_reconciliations')],
@@ -48,7 +55,20 @@ class ReportIndexRequest extends FormRequest
 
     public function tab(): string
     {
-        return $this->validated('tab') ?? (string) app(ReportAccess::class)->allowedTabs($this->user())->first();
+        return [
+            'cashbook' => 'financial-ledgers',
+            'bank-transactions' => 'reconciliation',
+            'cheque-pdc' => 'reconciliation',
+            'bank-reconciliation' => 'reconciliation',
+            'fund-requests' => 'financial-ledgers',
+            'donations' => 'financial-ledgers',
+            'donor-report' => 'philanthropy-roster',
+        ][$this->reportType()] ?? ($this->reportType() ?: (string) app(ReportAccess::class)->allowedTabs($this->user())->first());
+    }
+
+    public function reportType(): string
+    {
+        return (string) ($this->validated('tab') ?? 'cashbook');
     }
 
     public function year(): int
@@ -110,5 +130,9 @@ class ReportIndexRequest extends FormRequest
     }
 
     public function periodId(): ?int { return $this->validated('period_id') ? (int) $this->validated('period_id') : null; }
+
+    public function status(): ?string { return $this->validated('status'); }
+
+    public function transactionType(): ?string { return $this->validated('transaction_type'); }
 
 }

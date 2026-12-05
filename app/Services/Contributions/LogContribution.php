@@ -136,6 +136,9 @@ class LogContribution
                 if ($type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ! empty($data['check_photo'])) {
                     $this->storeDocument($contribution, $data['check_photo'], 'check_photo', $user, $storedPaths);
                 }
+                if ($type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ! empty($data['check_supporting_document'])) {
+                    $this->storeDocument($contribution, $data['check_supporting_document'], 'check_supporting_document', $user, $storedPaths);
+                }
 
                 foreach ([
                     'official_receipt_document' => 'official_receipt',

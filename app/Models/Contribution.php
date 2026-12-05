@@ -51,6 +51,10 @@ class Contribution extends Model
         'voided_at',
         'voided_by',
         'void_reason',
+        'cheque_status', 'cheque_status_date', 'cheque_status_reference', 'cheque_status_explanation',
+        'cheque_status_updated_by', 'cheque_status_updated_at',
+        'cheque_status_document_path', 'cheque_status_document_original_name', 'cheque_status_document_mime_type',
+        'cheque_status_document_size', 'cheque_status_document_uploaded_by', 'cheque_status_document_uploaded_at',
     ];
 
     protected function casts(): array
@@ -66,6 +70,9 @@ class Contribution extends Model
             'certificate_issued_at' => 'datetime',
             'deed_declined' => 'boolean',
             'documents_requested_at' => 'datetime',
+            'cheque_status_date' => 'date',
+            'cheque_status_updated_at' => 'datetime',
+            'cheque_status_document_uploaded_at' => 'datetime',
         ];
     }
 

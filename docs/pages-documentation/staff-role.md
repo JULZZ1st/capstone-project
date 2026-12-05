@@ -121,3 +121,14 @@ However, the corresponding `regions`, `provinces`, `cities`, and `barangays` tab
 - The migration-history mismatch and the other pending migrations remain unresolved by design. No commit or push is part of this audit.
 
 The detailed Cashbook page is the authoritative operational view; the existing financial-ledger report template is reused for reporting rather than inventing an official COA layout. The configured shared database has an older migration-history mismatch, so the exact consolidation migration path should be used instead of a full migration/reset. No commit or push is part of this change.
+# Bank Transactions access
+
+Staff can view the Bank Transactions tabs and use the existing Cashbook deposit and Fund Request workflows where their current permissions allow. Staff cannot approve or lock reconciliation periods, and the tab page does not create alternate financial records.
+
+## COA Annex 11 exports and maker-checker controls
+
+Official Annex 11 identity settings—telephone number, bank branch, current account number, and City/Municipal Accountant—are Admin-only System Administration settings. Changes are recorded in the security audit trail. Staff can view the export state and download draft PDF/CSV/Print reports for review; those reports are labelled `DRAFT — NOT FOR OFFICIAL SUBMISSION` and warn when configuration is incomplete.
+
+Final Annex 11 PDF, CSV, and Print output is available to both Staff and Admin only after the period is Approved & Locked, the adjusted variance is ₱0.00, no blocking discrepancies remain, and all four official settings are configured. The server applies the same checks to Report Generator and direct export URLs. If configuration is incomplete, the final-export message is: `COA Annex 11 details must be configured by the Admin before exporting the final report.`
+
+The workflow remains maker-checker: Staff prepare statements, matches, reconciling items, and draft reports; an independent Admin reviews, approves, and locks the period. Locked periods and their finalized Annex 11 configuration/signatory snapshot are read-only. Staff cannot edit official settings, approve their own period, or bypass the final export checks.
