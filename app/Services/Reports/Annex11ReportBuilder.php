@@ -32,6 +32,7 @@ class Annex11ReportBuilder
         $debitMemos = $accountingSettled->whereIn('type', self::DEBIT_MEMO_TYPES);
         $creditMemos = $accountingSettled->whereIn('type', self::CREDIT_MEMO_TYPES);
         $otherAdjustments = $accountingSettled->whereIn('type', self::OTHER_ADJUSTMENT_TYPES);
+        $blockingDiscrepancies = $discrepancies->filter(fn (ReconciliationDiscrepancy $item) => $item->needsFurtherAction())->values();
 
         $bookOpening = (float) ($period->book_opening_balance ?? $period->opening_balance ?? 0);
         $bookUnadjusted = $bookOpening + (float) $period->financial_ledger_cash_in - (float) $period->financial_ledger_cash_out;
@@ -65,10 +66,31 @@ class Annex11ReportBuilder
             ],
             'report_date' => ($period->approved_at ?: $period->period_end)?->format('F d, Y'),
             'prepared_by' => $accountant,
+            'prepared_by_user' => $period->preparer?->name,
+            'approved_by' => $period->approver?->name,
+            'approved_at' => $period->approved_at,
             'book_unadjusted' => $bookUnadjusted,
             'bank_unadjusted' => $period->bank_ending_balance === null ? null : (float) $period->bank_ending_balance,
             'book_adjusted' => $period->adjusted_book_balance === null ? null : (float) $period->adjusted_book_balance,
             'bank_adjusted' => $period->adjusted_bank_balance === null ? null : (float) $period->adjusted_bank_balance,
+            'blocking_discrepancies' => $blockingDiscrepancies,
+            'blocking_discrepancy_count' => $blockingDiscrepancies->count(),
+            'breakdown' => [
+                'bank' => [
+                    'unadjusted' => $period->bank_ending_balance === null ? null : (float) $period->bank_ending_balance,
+                    'deposits_in_transit' => (float) $depositsInTransit->sum('amount'),
+                    'outstanding_checks' => (float) $outstandingChecks->sum('amount'),
+                    'adjusted' => $period->adjusted_bank_balance === null ? null : (float) $period->adjusted_bank_balance,
+                ],
+                'book' => [
+                    'unadjusted' => $bookUnadjusted,
+                    'credit_memos' => (float) $creditMemos->sum('adjustment_amount'),
+                    'debit_memos' => (float) $debitMemos->sum('adjustment_amount'),
+                    'other_items' => (float) $otherAdjustments->sum('adjustment_amount'),
+                    'adjusted' => $period->adjusted_book_balance === null ? null : (float) $period->adjusted_book_balance,
+                ],
+            ],
+            'schedule' => $discrepancies->sortByDesc('created_at')->values()->map(fn (ReconciliationDiscrepancy $item): array => $this->scheduleRow($item)),
             'lines' => [
                 ['label' => 'Check Issued not taken up:', 'header' => true],
                 $this->untrackedLine('By the Barangay'),
@@ -164,5 +186,30 @@ class Annex11ReportBuilder
 
             return $reference.implode(' · ', $details);
         })->implode("\n");
+    }
+
+    private function scheduleRow(ReconciliationDiscrepancy $item): array
+    {
+        $bankEntry = $item->bankLedgerEntry;
+        $contribution = $bankEntry?->matchedContribution;
+        $disbursement = $bankEntry?->matchedDisbursements?->first();
+        $systemRecord = $item->systemRecord;
+        $date = $contribution?->check_date ?: ($disbursement?->payment?->payment_date ?: ($bankEntry?->transaction_date ?: ($systemRecord?->payment_date ?: ($systemRecord?->received_at ?: $systemRecord?->requested_date))));
+        $reference = $contribution?->check_number ?: ($disbursement?->payment?->reference_number ?: ($bankEntry?->reference_number ?: $item->evidence_reference));
+        $party = $disbursement?->recipient ?: ($contribution?->donor?->full_name ?: ($systemRecord?->recipient ?: null));
+        $status = in_array($item->resolution_status, ['resolved', 'accounted'], true)
+            ? 'Resolved'
+            : ($item->admin_review_status === 'accepted' ? 'Accepted' : ($item->admin_review_status === 'correction_requested' ? 'Correction Required' : 'Pending'));
+
+        return [
+            'date' => $date,
+            'reference' => $reference,
+            'type' => $item->typeLabel(),
+            'party' => $party,
+            'explanation' => $item->explanation,
+            'amount' => (float) $item->amount,
+            'status' => $status,
+            'blocking' => $item->needsFurtherAction(),
+        ];
     }
 }

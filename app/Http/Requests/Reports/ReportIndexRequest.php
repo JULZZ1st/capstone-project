@@ -47,6 +47,9 @@ class ReportIndexRequest extends FormRequest
             'sort' => ['nullable', Rule::in(['highest', 'lowest', 'most_contributions', 'latest'])],
             'status' => ['nullable', 'string', 'max:40'],
             'transaction_type' => ['nullable', Rule::in(['all', 'deposit', 'withdrawal', 'cheque', 'pdc'])],
+            'instrument' => ['nullable', Rule::in(['all', 'regular_cheque', 'pdc'])],
+            'direction' => ['nullable', Rule::in(['all', 'incoming', 'outgoing'])],
+            'bank_account' => ['nullable', Rule::in(config('bank_reconciliation.bank_accounts', []))],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
             'period_id' => ['nullable', 'integer', WorkspaceValidationRules::exists('bank_reconciliations')],
@@ -134,5 +137,11 @@ class ReportIndexRequest extends FormRequest
     public function status(): ?string { return $this->validated('status'); }
 
     public function transactionType(): ?string { return $this->validated('transaction_type'); }
+
+    public function instrument(): ?string { return $this->validated('instrument'); }
+
+    public function direction(): ?string { return $this->validated('direction'); }
+
+    public function bankAccount(): ?string { return $this->validated('bank_account'); }
 
 }
