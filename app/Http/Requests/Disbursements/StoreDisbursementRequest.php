@@ -12,6 +12,16 @@ class StoreDisbursementRequest extends FormRequest
     use ReadsScalarInput;
 
     public const EMERGENCY_CATEGORIES = ['Fire', 'Typhoon', 'Flood', 'Earthquake', 'Landslide', 'Volcanic Activity', 'Drought', 'Health Outbreak', 'Other Emergency'];
+    public const REQUEST_TYPES = ['emergency', 'non_emergency'];
+    public const EXPENSE_CATEGORIES = [
+        'office_supplies',
+        'utilities',
+        'maintenance',
+        'administrative_services',
+        'program_operations',
+        'emergency_relief',
+        'other',
+    ];
 
     public function authorize(): bool
     {
@@ -23,7 +33,9 @@ class StoreDisbursementRequest extends FormRequest
         return [
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999.99'],
             'purpose' => ['required', 'string', 'max:2000'],
-            'emergency_category' => ['required', Rule::in(self::EMERGENCY_CATEGORIES)],
+            'expense_category' => ['required', Rule::in(self::EXPENSE_CATEGORIES)],
+            'request_type' => ['required', Rule::in(self::REQUEST_TYPES)],
+            'emergency_category' => ['nullable', 'required_if:request_type,emergency', Rule::in(self::EMERGENCY_CATEGORIES)],
             'recipient' => ['required', 'string', 'max:255'],
             'payee_address' => ['required', 'string', 'max:255'],
             'payee_tin' => ['nullable', 'string', 'max:30'],
@@ -35,9 +47,14 @@ class StoreDisbursementRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $requestType = $this->scalarInput('request_type') ?: 'non_emergency';
         $this->merge([
-            'emergency_category' => $this->scalarInput('emergency_category') ?: 'Other Emergency',
+            'request_type' => $requestType,
+            'emergency_category' => $requestType === 'emergency'
+                ? ($this->has('request_type') ? $this->scalarInput('emergency_category') : ($this->scalarInput('emergency_category') ?: 'Other Emergency'))
+                : null,
             'purpose' => trim((string) $this->scalarInput('purpose')),
+            'expense_category' => $this->scalarInput('expense_category') ?: 'other',
             'recipient' => trim((string) $this->scalarInput('recipient')),
             'payee_address' => trim((string) $this->scalarInput('payee_address')),
             'province' => $this->nullableTrim('province'),
