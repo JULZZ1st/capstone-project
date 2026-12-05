@@ -27,6 +27,21 @@ class InventoryManagementTest extends TestCase
         $response->assertSee('Search by item name, category, batch, location, or notes');
     }
 
+    public function test_other_category_is_last_in_inventory_category_filter(): void
+    {
+        $response = $this->actingAs(User::factory()->create())->get(route('inventory.index'));
+
+        $response->assertOk();
+        $html = $response->getContent();
+
+        $foodPosition = strpos($html, 'value="food"');
+        $otherPosition = strpos($html, 'value="other"');
+
+        $this->assertNotFalse($foodPosition);
+        $this->assertNotFalse($otherPosition);
+        $this->assertGreaterThan($foodPosition, $otherPosition);
+    }
+
     public function test_inventory_movement_history_is_paginated_without_dropping_records(): void
     {
         $user = User::factory()->create();

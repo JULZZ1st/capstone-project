@@ -59,6 +59,35 @@ class DisbursementWorkflowTest extends TestCase
             ->assertDontSee('Medical assistance payout');
     }
 
+    public function test_admin_cannot_create_or_see_create_fund_request_action(): void
+    {
+        $admin = $this->userWithRole('admin');
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.index'))
+            ->assertOk()
+            ->assertDontSee('Create Fund Request');
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.create'))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->post(route('disbursements.store'), [
+                'amount' => 1000,
+                'purpose' => 'Admin direct submission attempt',
+                'emergency_category' => 'Other Emergency',
+                'recipient' => 'Test Recipient',
+                'payee_address' => 'Test Address',
+                'requested_date' => '2026-12-03',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('cash_disbursements', [
+            'purpose' => 'Admin direct submission attempt',
+        ]);
+    }
+
     public function test_existing_staff_permission_assignments_are_preserved_when_defaults_are_updated(): void
     {
         $staff = $this->userWithRole('staff');

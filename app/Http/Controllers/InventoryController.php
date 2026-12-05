@@ -81,6 +81,7 @@ class InventoryController extends Controller
                 ->where(fn ($query) => $query
                     ->whereIn('key', ['food', 'medical_supplies', 'water_beverages', 'other'])
                     ->orWhereNotIn('key', array_keys(config('inventory.categories'))))
+                ->orderByRaw('CASE WHEN inventory_categories.key = "other" THEN 1 ELSE 0 END')
                 ->orderBy('label')
                 ->get(),
             ...$this->referenceData(),
@@ -104,6 +105,7 @@ class InventoryController extends Controller
                     ->where(fn ($query) => $query->where('is_active', true)
                         ->when($item?->inventory_subcategory_id, fn ($query) => $query->orWhere('id', $item->inventory_subcategory_id)))
                     ->orderBy('label')])
+                ->orderByRaw('CASE WHEN inventory_categories.key = "other" THEN 1 ELSE 0 END')
                 ->orderBy('label')
                 ->get(),
             'units' => InventoryUnit::query()

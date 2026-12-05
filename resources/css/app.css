@@ -299,24 +299,30 @@
     .report-page .data-table__table tbody td { @apply px-3 py-2.5 align-middle; }
     .report-page .data-table__footer { @apply px-3 py-2.5; }
 
-    /* Report Generator: filter toolbar stays fixed; only each report's table body (or ledger list)
-       scrolls, with the header kept outside the scroll owner so the scrollbar never runs behind it.
-       --report-table-offset lets a tab tune how much fixed chrome sits above its table while reusing
-       the same mechanism everywhere. */
+    /* Report Generator: keep the filter toolbar fixed while each report table scrolls as one
+       table. A single scroll owner keeps the sticky header and body columns on the same grid. */
     body:has(.report-page) .app-shell__main { overflow-y: hidden; }
     .report-table { @apply flex min-h-0 flex-col overflow-hidden; }
-    .report-table .data-table__scroll { overflow-x: auto; overflow-y: hidden; }
-    .report-table .data-table__table { table-layout: fixed; }
-    .report-table .data-table__table thead,
-    .report-table .data-table__table tbody tr { display: table; width: 100%; table-layout: fixed; }
-    .report-table .data-table__table tbody {
-        display: block;
-        max-height: max(14rem, calc(100dvh - var(--report-table-offset, 25rem)));
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        scrollbar-gutter: stable;
+    .report-table .data-table__scroll {
+        overflow: auto;
+        max-height: max(14rem, calc(100dvh - var(--report-table-offset, 25rem))) !important;
     }
-    /* Header and body are separate tables while report rows scroll. Keep their columns aligned. */
+    .report-table .data-table__table { table-layout: fixed; }
+    .report-table .data-table__table thead th { position: sticky; top: 0; z-index: 10; }
+
+    /* Keep the donor summary proportions readable on wide and narrow report screens. */
+    .report-table--donor-summary .data-table__table th,
+    .report-table--donor-summary .data-table__table td { box-sizing: border-box; }
+    .report-table--donor-summary .data-table__table th:nth-child(1),
+    .report-table--donor-summary .data-table__table td:nth-child(1),
+    .report-table--donor-summary .data-table__table th:nth-child(2),
+    .report-table--donor-summary .data-table__table td:nth-child(2),
+    .report-table--donor-summary .data-table__table th:nth-child(7),
+    .report-table--donor-summary .data-table__table td:nth-child(7) { text-align: left; }
+    .report-table--donor-summary .data-table__table th:nth-child(3),
+    .report-table--donor-summary .data-table__table td:nth-child(3) { text-align: center; }
+    .report-table--donor-summary .data-table__table th:nth-child(n+4):nth-child(-n+6),
+    .report-table--donor-summary .data-table__table td:nth-child(n+4):nth-child(-n+6) { text-align: right; }
     .report-table--donor-summary .data-table__table th:nth-child(1),
     .report-table--donor-summary .data-table__table td:nth-child(1) { width: 18%; }
     .report-table--donor-summary .data-table__table th:nth-child(2),
