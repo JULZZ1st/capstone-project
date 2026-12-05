@@ -26,6 +26,12 @@ The Cashbook page uses a compact light-theme layout aligned to the Annex 8 workf
 
 Responsive behavior was checked at 1440px, 1024px, and 390px browser widths. Desktop uses four KPI columns, tablet uses two, mobile stacks them, and the page body does not overflow horizontally; only the wide ledger table scrolls when required.
 
+## Report Generator integration
+
+The `Cashbook Ledger (COA Annex 8)` option in `/reports` calls the same `CashbookService` used by this dedicated page. Monthly is a read-only Annex 8 preview with four KPI cards, Local Treasury and LandBank balances, grouped ledger, running balances, ending balances, and compact certification status; it does not display mutation or certification actions. Daily shows a selected-day cash movement summary, and Yearly shows January–December beginning/in/out/ending totals. Daily and yearly views are explicitly reporting previews, not official Annex 8 documents. Monthly `Export Annex 8` uses the existing Cashbook PDF, CSV, and browser Print behavior; daily/yearly use labeled summary exports.
+
+The service loads supported transactions through the selected period end, uses earlier activity only for beginning balances, and displays only rows inside the selected month. This prevents September activity from appearing as December ledger rows while preserving carry-forward balances. Internal Local Treasury deposits are shown in the two account columns but remain excluded from combined cash-in and cash-out totals. October, November, and December 2026 comparisons should match the dedicated Cashbook page for the same selected month.
+
 ## Automatic sources and classifications
 
 Cashbook data is read from existing authoritative records; Staff does not re-encode donations or fund releases.

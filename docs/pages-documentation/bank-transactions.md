@@ -22,6 +22,10 @@ The page reads `BankLedgerEntry`, `CashbookBankDeposit`, verified `Contribution`
 
 ### Status definitions
 
+Report Generator Cheque and PDC verification: the report reuses the tracker’s UpdateChequeStatus resolver, including derived Cleared status from an existing withdrawal match. Instrument filters expose All Instruments, Regular Cheque, and explicit Post-Dated Cheque (PDC) records only; the current schema does not infer PDC from dates. Direction, status, search, period, PDF, and CSV filters are applied to the same source rows. KPI totals separate cleared, pending/uncleared, and bounced/cancelled amounts and counts. Incoming uncleared instruments are not available cash, and outgoing released checks are not deducted again.
+
+Report Generator Annex 11 verification: the reconciliation report is a read-only presentation of Annex11ReportBuilder and does not modify the operational Bank Transactions page. It distinguishes accepted reconciling items, resolved/accounted discrepancies, and genuinely blocking pending items; approved locked periods are not made to appear balanced by changing historical data. Bank/book adjusted balances, variance, linked references, classifications, explanations, preparer, approver, PDF, CSV, and Print remain tied to the existing authoritative reconciliation services and export policies.
+
 ### Detailed cheque status reference
 
 Each status is stored on the existing `Contribution` or released `CashDisbursementPayment` source record. Updating a status records the updater, timestamp, status date, supporting reference, explanation, and old/new values in the security audit trail. The status update itself never creates, reverses, or reposts a Cashbook or bank-ledger transaction. Reconciliation behavior below refers to the existing statement matching, outstanding-check, Admin review, discrepancy, and period-lock workflows; a tracker status does not by itself mark a statement row matched or approve a period.

@@ -177,6 +177,8 @@ Route::middleware([
     Route::get('/reports/audit/pdf', [ReportController::class, 'auditPdf'])->name('reports.audit.pdf');
     Route::get('/reports/financial-ledgers/csv', [ReportController::class, 'financialLedgersCsv'])->name('reports.financial-ledgers.csv');
     Route::get('/reports/financial-ledgers/pdf', [ReportController::class, 'financialLedgersPdf'])->name('reports.financial-ledgers.pdf');
+    Route::get('/reports/cashbook-summary/csv', [ReportController::class, 'cashbookSummaryCsv'])->name('reports.cashbook.summary.csv');
+    Route::get('/reports/cashbook-summary/pdf', [ReportController::class, 'cashbookSummaryPdf'])->name('reports.cashbook.summary.pdf');
     Route::get('/reports/reconciliation/csv', [ReportController::class, 'reconciliationCsv'])->name('reports.reconciliation.csv');
     Route::get('/reports/reconciliation/pdf', [ReportController::class, 'reconciliationPdf'])->name('reports.reconciliation.pdf');
     Route::get('/reports/reconciliation/annex-11', [ReportController::class, 'reconciliationAnnex11Pdf'])->name('reports.reconciliation.annex11');

@@ -163,7 +163,9 @@ class CashbookController extends Controller
 
     public function exportCsv(CashbookService $cashbook): StreamedResponse
     {
-        $report = $cashbook->build((int) request('year', now()->year), (int) request('month', now()->month));
+        $bankAccount = request('bank_account');
+        abort_unless(blank($bankAccount) || in_array($bankAccount, config('bank_reconciliation.bank_accounts', []), true), 422);
+        $report = $cashbook->build((int) request('year', now()->year), (int) request('month', now()->month), $bankAccount ?: null);
         return response()->streamDownload(function () use ($report): void {
             $handle = fopen('php://output', 'wb');
             fputcsv($handle, [$report['barangay_name'], 'COA Annex 8 - Cashbook', $report['period_label'], 'Barangay Treasurer: '.$report['treasurer_name']]);
@@ -180,7 +182,9 @@ class CashbookController extends Controller
 
     public function exportPdf(CashbookService $cashbook)
     {
-        $report = $cashbook->build((int) request('year', now()->year), (int) request('month', now()->month));
+        $bankAccount = request('bank_account');
+        abort_unless(blank($bankAccount) || in_array($bankAccount, config('bank_reconciliation.bank_accounts', []), true), 422);
+        $report = $cashbook->build((int) request('year', now()->year), (int) request('month', now()->month), $bankAccount ?: null);
         return Pdf::loadView('reports.pdf.cashbook-annex-8', ['report' => $report])->setPaper('a4', 'landscape')->download('cashbook-annex-8-'.$report['year'].'-'.$report['month'].'.pdf');
     }
 
