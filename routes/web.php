@@ -84,6 +84,7 @@ Route::middleware([
     Route::get('/inventory/export/pdf', [InventoryController::class, 'exportPdf'])->name('inventory.export.pdf');
     Route::get('/inventory/movements', [InventoryController::class, 'movements'])->name('inventory.movements');
     Route::get('/inventory/stock-out', [\App\Http\Controllers\InventoryStockOutController::class, 'create'])->middleware('role:staff')->name('inventory.stock-out');
+    Route::post('/inventory/stock-out', [\App\Http\Controllers\InventoryStockOutController::class, 'storeMany'])->middleware('role:staff')->name('inventory.stock-out.bulk.store');
     Route::post('/inventory/stock-out/{inventoryItem}', [\App\Http\Controllers\InventoryStockOutController::class, 'store'])->middleware('role:staff')->name('inventory.stock-out.store');
     Route::post('/inventory/{inventoryItem}/movements/{movement}/returns', [\App\Http\Controllers\InventoryReturnController::class, 'store'])->middleware('role:staff')->name('inventory.returns.store');
 

@@ -12,6 +12,36 @@ use Illuminate\Validation\ValidationException;
 
 class AdjustInventoryStock
 {
+    /**
+     * Record a single release for each selected item in one atomic transaction.
+     *
+     * @param  array<int, array{inventory_item_id: int|string, quantity: int|float|string}>  $lines
+     * @return array<int, InventoryItem>
+     */
+    public function handleStockOutMany(array $lines, array $data, User $user): array
+    {
+        Gate::forUser($user)->authorize('stockOut', InventoryItem::class);
+
+        return DB::transaction(function () use ($lines, $data, $user): array {
+            $updatedItems = [];
+
+            foreach ($lines as $line) {
+                $item = InventoryItem::query()
+                    ->whereKey($line['inventory_item_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $updatedItems[] = $this->handle($item, [
+                    ...$data,
+                    'movement_type' => 'stock_out',
+                    'quantity' => $line['quantity'],
+                ], $user);
+            }
+
+            return $updatedItems;
+        });
+    }
+
     public function handle(InventoryItem $inventoryItem, array $data, User $user): InventoryItem
     {
         Gate::forUser($user)->authorize('adjustStock', $inventoryItem);

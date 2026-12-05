@@ -14,7 +14,7 @@
             @can('stockOut', App\Models\InventoryItem::class)
                 <a href="{{ route('inventory.stock-out') }}" class="ui-button ui-button--primary inline-flex w-full items-center justify-center gap-2 sm:w-auto">
                     <x-icon name="cube" class="h-4 w-4" />
-                    Stock-Out
+                    Request Stock Out
                 </a>
             @endcan
         </div>
