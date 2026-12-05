@@ -1040,10 +1040,11 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('Already paid bank request');
     }
 
-    public function test_pending_unreconciled_contribution_can_be_voided_and_audited(): void
+    public function test_only_staff_can_void_pending_unreconciled_contributions_and_action_is_audited(): void
     {
         $admin = $this->userWithRole('admin');
         $creator = $this->userWithRole('staff');
+        $staff = $this->userWithRole('staff');
         $donor = Donor::query()->create([
             'donor_type' => 'individual', 'full_name' => 'Test Donor', 'address' => 'Test Address',
             'contact_number' => '09170000000', 'email' => 'void-test@example.com', 'status' => 'active',
@@ -1053,10 +1054,17 @@ class DisbursementWorkflowTest extends TestCase
             'amount' => 500, 'payment_method' => 'cash', 'received_at' => now(),
         ]);
 
-        $this->actingAs($admin)->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])->assertRedirect();
+        $this->actingAs($admin)
+            ->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])
+            ->assertForbidden();
+        $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'pending']);
 
-        $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'cancelled', 'voided_by' => $admin->id, 'void_reason' => 'Duplicate entry']);
-        $this->assertDatabaseHas('security_activity_events', ['action' => 'contribution_voided', 'actor_id' => $admin->id]);
+        $this->actingAs($staff)
+            ->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'cancelled', 'voided_by' => $staff->id, 'void_reason' => 'Duplicate entry']);
+        $this->assertDatabaseHas('security_activity_events', ['action' => 'contribution_voided', 'actor_id' => $staff->id]);
     }
 
     public function test_approved_disbursement_can_be_voided_and_audited(): void
