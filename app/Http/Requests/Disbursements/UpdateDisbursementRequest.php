@@ -21,6 +21,7 @@ class UpdateDisbursementRequest extends FormRequest
         return [
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999.99'],
             'purpose' => ['required', 'string', 'max:2000'],
+            'expense_category' => ['sometimes', Rule::in(StoreDisbursementRequest::EXPENSE_CATEGORIES)],
             'request_type' => ['sometimes', Rule::in(StoreDisbursementRequest::REQUEST_TYPES)],
             'emergency_category' => ['sometimes', 'nullable', 'required_if:request_type,emergency', Rule::in(StoreDisbursementRequest::EMERGENCY_CATEGORIES)],
             'recipient' => ['required', 'string', 'max:255'],
@@ -44,11 +45,11 @@ class UpdateDisbursementRequest extends FormRequest
         // Treasurer certification on an otherwise unrelated edit.
         if (! $this->has('request_type')) {
             $this->merge([
-                'request_type' => $this->route('disbursement')?->request_type ?: 'emergency',
+                'request_type' => $this->route('disbursement')?->request_type ?: 'non_emergency',
             ]);
         }
 
-        $requestType = $this->scalarInput('request_type') ?: ($this->route('disbursement')?->request_type ?: 'emergency');
+        $requestType = $this->scalarInput('request_type') ?: ($this->route('disbursement')?->request_type ?: 'non_emergency');
         $this->merge([
             'request_type' => $requestType,
             'emergency_category' => $requestType === 'emergency'
@@ -58,6 +59,12 @@ class UpdateDisbursementRequest extends FormRequest
 
         foreach (['purpose', 'recipient', 'payee_address', 'fund_source'] as $key) {
             $this->merge([$key => trim((string) $this->scalarInput($key))]);
+        }
+
+        if (! $this->has('expense_category')) {
+            $this->merge([
+                'expense_category' => $this->route('disbursement')?->expense_category ?: 'other',
+            ]);
         }
 
         foreach (['province', 'city_municipality', 'barangay', 'payee_tin', 'obr_number', 'notes'] as $key) {

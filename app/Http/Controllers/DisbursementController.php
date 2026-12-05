@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Disbursements\RejectDisbursementRequest;
 use App\Http\Requests\Disbursements\RecordDisbursementPaymentRequest;
+use App\Http\Requests\Disbursements\RequestDisbursementDocumentsRequest;
 use App\Http\Requests\Disbursements\StoreDisbursementRequest;
 use App\Http\Requests\Disbursements\UpdateDisbursementRequest;
 use App\Http\Requests\Disbursements\UploadSignedVoucherRequest;
@@ -47,23 +48,7 @@ class DisbursementController extends Controller
             ->when($search !== '', function ($query) use ($search): void {
                 $like = '%'.$search.'%';
                 $query->where(function ($query) use ($like, $search): void {
-                    $query
-                        ->where('requested_date', 'like', $like)
-                        ->orWhere('recipient', 'like', $like)
-                        ->orWhere('payee_address', 'like', $like)
-                        ->orWhere('purpose', 'like', $like)
-                        ->orWhere('amount', 'like', $like)
-                        ->orWhere(function ($statusQuery) use ($like, $search): void {
-                            $statusQuery->where('status', 'like', $like);
-                            if (str_contains(strtolower($search), 'cancel')) {
-                                $statusQuery->orWhereNotNull('voided_at');
-                            }
-                        })
-                        ->orWhere('void_reason', 'like', $like)
-                        ->orWhereHas('requester', fn ($requester) => $requester
-                            ->where('name', 'like', $like)
-                            ->orWhere('first_name', 'like', $like)
-                            ->orWhere('last_name', 'like', $like));
+                    $query->where('recipient', 'like', $like);
                 });
             })
             ->when($status !== '', function ($query) use ($status): void {
@@ -75,7 +60,8 @@ class DisbursementController extends Controller
                 $query->where('status', $status)->whereNull('voided_at');
             })
             ->when(in_array($requestType, ['emergency', 'non_emergency'], true), fn ($query) => $query->where('request_type', $requestType))
-            ->latest()
+            ->orderByDesc('requested_date')
+            ->orderByDesc('created_at')
             ->paginate(5)
             ->withQueryString();
 
@@ -372,6 +358,45 @@ class DisbursementController extends Controller
         });
 
         return redirect()->route('disbursements.show', $disbursement)->with('success', 'Fund request marked as reviewed.');
+    }
+
+    public function requestDocuments(RequestDisbursementDocumentsRequest $request, CashDisbursement $disbursement): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $disbursement): void {
+            $locked = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
+            Gate::authorize('requestDocuments', $locked);
+            $voucher = $locked->latestVoucher;
+
+            if ($voucher === null) {
+                throw ValidationException::withMessages([
+                    'documents' => 'A submitted signed voucher is required before requesting corrections.',
+                ]);
+            }
+
+            $reason = trim((string) $request->validated('reason'));
+            $voucher->forceFill([
+                'review_status' => 'missing',
+                'review_reason' => $reason,
+            ])->save();
+
+            $locked->forceFill([
+                'signed_voucher_status' => 'missing',
+                'signed_voucher_request_reason' => $reason,
+                'signed_voucher_requested_by' => $request->user()->id,
+                'signed_voucher_requested_at' => now(),
+            ])->save();
+
+            $this->audit(
+                $request->user(),
+                'disbursement_documents_requested',
+                $locked,
+                "{$request->user()->name} requested missing documents for fund request #{$locked->id}.",
+                ['reason' => $reason, 'voucher_id' => $voucher->id]
+            );
+        });
+
+        return redirect()->route('disbursements.show', $disbursement)
+            ->with('success', 'Missing documents requested from the Staff requester.');
     }
 
     public function approve(CashDisbursement $disbursement, ApproveDisbursement $approver): RedirectResponse

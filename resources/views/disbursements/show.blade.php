@@ -134,6 +134,26 @@
                     @endcan
                 @endif
 
+                @if ($disbursement->signed_voucher_status === 'missing')
+                    <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
+                        <p class="font-semibold">Additional documents are required before approval.</p>
+                        <p class="mt-1">{{ $disbursement->signed_voucher_request_reason ?: 'Please upload a corrected signed DV.' }}</p>
+                    </div>
+                @endif
+
+                @can('requestDocuments', $disbursement)
+                    <form method="POST" action="{{ route('disbursements.documents.request', $disbursement) }}" class="mt-4 space-y-3 rounded-lg border border-orange-200 bg-orange-50 p-4" data-testid="request-disbursement-documents-form">
+                        @csrf @method('PATCH')
+                        <div>
+                            <label for="missing-document-reason" class="block text-sm font-semibold text-orange-950">Request Missing Documents</label>
+                            <p class="mt-1 text-xs text-orange-800">Explain what must be corrected or submitted before this request can be approved.</p>
+                            <textarea id="missing-document-reason" name="reason" rows="3" maxlength="2000" required class="mt-2 block w-full rounded-lg border-orange-300 bg-white text-sm" placeholder="Example: Upload a clearer signed DV showing the Treasurer certification."></textarea>
+                            <x-form.error name="reason" />
+                        </div>
+                        <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800">Request Documents</button>
+                    </form>
+                @endcan
+
                 @can('uploadSignedVoucher', $disbursement)
                     <form method="POST" action="{{ route('disbursements.signed-voucher.upload', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4" data-testid="signed-voucher-upload-form">
                         @csrf
@@ -184,6 +204,10 @@
                 <div>
                     <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt>
                     <dd class="mt-1 text-sm font-medium text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></dd>
+                </div>
+                <div>
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Expense Category</dt>
+                    <dd class="mt-1 text-sm font-medium text-slate-950">{{ str_replace('_', ' ', ucfirst($disbursement->expense_category ?: 'other')) }}</dd>
                 </div>
                 <div>
                     <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Payee Address</dt>

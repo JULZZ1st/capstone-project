@@ -326,6 +326,14 @@ const submitDonationFilters = (form) => {
 };
 
 document.addEventListener('input', (event) => {
+    const input = event.target.closest('#fund-request-search');
+
+    if (! input || input.value.trim() !== '') return;
+
+    input.form?.requestSubmit();
+});
+
+document.addEventListener('input', (event) => {
     const input = event.target.closest('[data-donation-live-search]');
     const form = input?.closest('[data-donation-filter-form]');
 

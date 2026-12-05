@@ -14,11 +14,12 @@ class CashDisbursementPolicy
 
     public function create(User $user): bool
     {
-        return $this->viewAny($user) && (
-            $user->hasRole('admin')
-            || $user->hasSecurityPermission('submit_fund_requests')
-            || ($user->hasRole('staff') && ! $user->securityPermissions()->exists())
-        );
+        return $this->viewAny($user)
+            && $user->hasRole('staff')
+            && (
+                $user->hasSecurityPermission('submit_fund_requests')
+                || ! $user->securityPermissions()->exists()
+            );
     }
 
     public function update(User $user, CashDisbursement $disbursement): bool
@@ -59,6 +60,13 @@ class CashDisbursementPolicy
         return $this->canCheckRequest($user, $disbursement)
             && in_array($disbursement->latestVoucher?->review_status, ['pending_review', 'approved'], true)
             && $disbursement->hasSignedVoucherForApproval();
+    }
+
+    public function requestDocuments(User $user, CashDisbursement $disbursement): bool
+    {
+        return $this->canCheckRequest($user, $disbursement)
+            && $disbursement->latestVoucher !== null
+            && $disbursement->latestVoucher->review_status !== 'missing';
     }
 
     public function approve(User $user, CashDisbursement $disbursement): bool
