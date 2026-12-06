@@ -47,7 +47,8 @@ class InventoryItemPolicy
 
     public function archive(User $user, InventoryItem $inventoryItem): bool
     {
-        return $this->active($user) && $this->sameWorkspace($user, $inventoryItem) && $user->hasRole('staff');
+        // No archive workflow is exposed; keep this ability closed until one is reviewed.
+        return false;
     }
 
     private function active(User $user): bool { return app(\App\Support\Workspaces\WorkspaceAuthorizer::class)->hasActiveWorkspace(); }

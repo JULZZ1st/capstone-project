@@ -99,14 +99,12 @@
                 <x-donations.verification-form :contribution="$contribution" />
             @endcan
             <div class="flex flex-wrap items-center justify-end gap-2">
-                @can('update', $contribution)
-                    @if(auth()->user()->hasRole('admin') && $contribution->status === 'pending' && (int) auth()->id() !== (int) $contribution->created_by)
-                        <form method="POST" action="{{ route('donations.update', $contribution) }}">
-                            @csrf @method('PATCH')
-                            <input type="hidden" name="status" value="rejected">
-                            <button type="submit" class="rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Reject Donation</button>
-                        </form>
-                    @endif
+                @can('reject', $contribution)
+                    <form method="POST" action="{{ route('donations.update', $contribution) }}">
+                        @csrf @method('PATCH')
+                        <input type="hidden" name="status" value="rejected">
+                        <button type="submit" class="rounded-lg border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Reject Donation</button>
+                    </form>
                 @endcan
             </div>
         </footer>

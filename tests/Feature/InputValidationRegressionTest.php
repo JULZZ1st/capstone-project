@@ -16,7 +16,13 @@ class InputValidationRegressionTest extends TestCase
     public function test_malformed_text_returns_validation_errors(string $method, string $route, array $payload, string $field): void
     {
         if ($route !== 'login.store') {
-            $role = Role::firstOrCreate(['name' => 'admin'], config('auth_defaults.roles.admin'));
+            $roleName = in_array($route, [
+                'donors.store',
+                'inventory.store',
+                'donations.store',
+                'inventory.categories.store',
+            ], true) ? 'staff' : 'admin';
+            $role = Role::firstOrCreate(['name' => $roleName], config("auth_defaults.roles.{$roleName}"));
             $this->actingAs(User::factory()->create(['role_id' => $role->id]));
         }
 

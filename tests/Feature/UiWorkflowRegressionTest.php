@@ -96,15 +96,14 @@ class UiWorkflowRegressionTest extends TestCase
         }
     }
 
-    public function test_bank_matched_update_form_locks_status_but_keeps_notes_editable(): void
+    public function test_bank_matched_verified_donation_has_no_staff_update_form(): void
     {
-        $donation = $this->donation(['status' => 'verified']);
+        $staff = $this->user('staff');
+        $donation = $this->donation(['status' => 'verified', 'created_by' => $staff->id]);
         $donation->ledgerEntry()->create(['statement_id' => 'UI-STATEMENT', 'description' => 'Matched deposit',
             'amount' => $donation->amount, 'transaction_date' => now(), 'transaction_type' => 'deposit', 'status' => 'reconciled']);
-        $xpath = $this->xpath($this->actingAs($this->user('admin'))->get(route('donations.index'))->assertOk()->getContent());
-        $this->assertSame(1, $xpath->query('//dialog[@id="update-contribution-'.$donation->id.'"]//select[@name="status"]/option')->length);
-        $this->assertSame('verified', $xpath->evaluate('string(//dialog[@id="update-contribution-'.$donation->id.'"]//select[@name="status"]/option/@value)'));
-        $this->assertSame(1, $xpath->query('//dialog[@id="update-contribution-'.$donation->id.'"]//textarea[@name="notes"]')->length);
+        $xpath = $this->xpath($this->actingAs($staff)->get(route('donations.index'))->assertOk()->getContent());
+        $this->assertSame(0, $xpath->query('//dialog[@id="update-contribution-'.$donation->id.'"]')->length);
     }
 
     public function test_category_validation_reopens_only_the_submitted_form_and_preserves_other_values(): void
@@ -112,7 +111,7 @@ class UiWorkflowRegressionTest extends TestCase
         $category = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $other = InventoryCategory::query()->where('key', 'clothing')->firstOrFail();
         $this->validationSession(['_modal' => 'category-edit-'.$category->id, 'key' => 'invalid', 'label' => 'Submitted label', 'is_active' => '0'], ['key' => 'Duplicate key']);
-        $xpath = $this->xpath($this->actingAs($this->user('admin'))->get(route('inventory.categories.index'))->assertOk()->getContent());
+        $xpath = $this->xpath($this->actingAs($this->user('staff'))->get(route('inventory.categories.index'))->assertOk()->getContent());
         $this->assertSame(1, $xpath->query('//dialog[@open]')->length);
         $this->assertSame('category-edit-'.$category->id, $xpath->evaluate('string(//dialog[@open]/@id)'));
         $this->assertSame($other->label, $xpath->evaluate('string(//dialog[@id="category-edit-'.$other->id.'"]//input[@name="label"]/@value)'));

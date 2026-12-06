@@ -28,7 +28,6 @@ class InventoryCategoryManagementTest extends TestCase
         $this->assertSame(count(config('inventory.categories')), DB::table('inventory_categories')->count());
         $this->assertSame(count(config('inventory.units')), DB::table('inventory_units')->count());
     }
-
     public function test_inventory_category_options_only_include_active_categories(): void
     {
         InventoryCategory::query()->create(['key' => 'test_active', 'label' => 'Test Active', 'is_active' => true]);
@@ -51,29 +50,29 @@ class InventoryCategoryManagementTest extends TestCase
         $this->assertArrayNotHasKey('test_unit_inactive', $options);
     }
 
-    public function test_inventory_category_policy_restricts_mutations_to_admin(): void
+    public function test_inventory_category_policy_allows_staff_mutations_and_admin_read_only(): void
     {
+        $staff = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
-        $secretary = $this->userWithRole('staff');
         $category = InventoryCategory::query()->first();
 
-        $this->assertTrue($admin->can('create', InventoryCategory::class));
-        $this->assertFalse($secretary->can('create', InventoryCategory::class));
-        $this->assertTrue($admin->can('update', $category));
-        $this->assertFalse($secretary->can('update', $category));
-        $this->assertTrue($admin->can('delete', $category));
-        $this->assertFalse($secretary->can('delete', $category));
-        $this->assertTrue($secretary->can('viewAny', InventoryCategory::class));
+        $this->assertTrue($staff->can('create', InventoryCategory::class));
+        $this->assertFalse($admin->can('create', InventoryCategory::class));
+        $this->assertTrue($staff->can('update', $category));
+        $this->assertFalse($admin->can('update', $category));
+        $this->assertTrue($staff->can('delete', $category));
+        $this->assertFalse($admin->can('delete', $category));
+        $this->assertTrue($admin->can('viewAny', InventoryCategory::class));
     }
 
-    public function test_inventory_unit_policy_restricts_mutations_to_admin(): void
+    public function test_inventory_unit_policy_allows_staff_mutations_and_admin_read_only(): void
     {
+        $staff = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
-        $secretary = $this->userWithRole('staff');
 
-        $this->assertTrue($admin->can('create', InventoryUnit::class));
-        $this->assertFalse($secretary->can('create', InventoryUnit::class));
-        $this->assertTrue($secretary->can('viewAny', InventoryUnit::class));
+        $this->assertTrue($staff->can('create', InventoryUnit::class));
+        $this->assertFalse($admin->can('create', InventoryUnit::class));
+        $this->assertTrue($admin->can('viewAny', InventoryUnit::class));
     }
 
     public function test_manage_inventory_reference_item_service_creates_updates_and_deletes(): void
@@ -215,18 +214,18 @@ class InventoryCategoryManagementTest extends TestCase
         $this->get(route('inventory.categories.index'))->assertRedirect(route('login'));
     }
 
-    public function test_non_admin_cannot_manage_categories(): void
-    {
-        $secretary = $this->userWithRole('staff');
-
-        $this->actingAs($secretary)->post(route('inventory.categories.store'), ['key' => 'blocked', 'label' => 'Blocked'])->assertForbidden();
-    }
-
-    public function test_admin_can_create_update_and_delete_a_category(): void
+    public function test_admin_cannot_mutate_categories(): void
     {
         $admin = $this->userWithRole('admin');
 
-        $this->actingAs($admin)->post(route('inventory.categories.store'), [
+        $this->actingAs($admin)->post(route('inventory.categories.store'), ['key' => 'blocked', 'label' => 'Blocked'])->assertForbidden();
+    }
+
+    public function test_staff_can_create_update_and_delete_a_category(): void
+    {
+        $staff = $this->userWithRole('staff');
+
+        $this->actingAs($staff)->post(route('inventory.categories.store'), [
             'key' => 'new_category',
             'label' => 'New Category',
             'is_active' => '1',
@@ -236,7 +235,7 @@ class InventoryCategoryManagementTest extends TestCase
 
         $category = InventoryCategory::query()->where('key', 'new_category')->firstOrFail();
 
-        $this->actingAs($admin)->patch(route('inventory.categories.update', $category), [
+        $this->actingAs($staff)->patch(route('inventory.categories.update', $category), [
             'key' => 'new_category',
             'label' => 'Renamed Category',
             'is_active' => '1',
@@ -244,17 +243,17 @@ class InventoryCategoryManagementTest extends TestCase
 
         $this->assertDatabaseHas('inventory_categories', ['id' => $category->id, 'label' => 'Renamed Category']);
 
-        $this->actingAs($admin)->delete(route('inventory.categories.destroy', $category))
+        $this->actingAs($staff)->delete(route('inventory.categories.destroy', $category))
             ->assertRedirect(route('inventory.categories.index'));
 
         $this->assertDatabaseMissing('inventory_categories', ['id' => $category->id]);
     }
 
-    public function test_admin_can_create_and_delete_a_unit(): void
+    public function test_staff_can_create_and_delete_a_unit(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
 
-        $this->actingAs($admin)->post(route('inventory.units.store'), [
+        $this->actingAs($staff)->post(route('inventory.units.store'), [
             'key' => 'new_unit',
             'label' => 'New Unit',
             'is_active' => '1',
@@ -262,63 +261,63 @@ class InventoryCategoryManagementTest extends TestCase
 
         $unit = InventoryUnit::query()->where('key', 'new_unit')->firstOrFail();
 
-        $this->actingAs($admin)->delete(route('inventory.units.destroy', $unit))
+        $this->actingAs($staff)->delete(route('inventory.units.destroy', $unit))
             ->assertRedirect(route('inventory.categories.index'));
 
         $this->assertDatabaseMissing('inventory_units', ['id' => $unit->id]);
     }
 
-    public function test_admin_can_deactivate_and_reactivate_a_category_over_http(): void
+    public function test_staff_can_deactivate_and_reactivate_a_category_over_http(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $category = InventoryCategory::query()->where('key', 'food')->firstOrFail();
 
-        $this->actingAs($admin)->patch(route('inventory.categories.deactivate', $category))
+        $this->actingAs($staff)->patch(route('inventory.categories.deactivate', $category))
             ->assertRedirect(route('inventory.categories.index'));
         $this->assertFalse($category->fresh()->is_active);
 
-        $this->actingAs($admin)->patch(route('inventory.categories.reactivate', $category))
+        $this->actingAs($staff)->patch(route('inventory.categories.reactivate', $category))
             ->assertRedirect(route('inventory.categories.index'));
         $this->assertTrue($category->fresh()->is_active);
     }
 
-    public function test_non_admin_cannot_deactivate_or_reactivate_a_category(): void
+    public function test_admin_cannot_deactivate_or_reactivate_a_category(): void
     {
-        $secretary = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
         $category = InventoryCategory::query()->where('key', 'food')->firstOrFail();
 
-        $this->actingAs($secretary)->patch(route('inventory.categories.deactivate', $category))->assertForbidden();
-        $this->actingAs($secretary)->patch(route('inventory.categories.reactivate', $category))->assertForbidden();
+        $this->actingAs($admin)->patch(route('inventory.categories.deactivate', $category))->assertForbidden();
+        $this->actingAs($admin)->patch(route('inventory.categories.reactivate', $category))->assertForbidden();
     }
 
-    public function test_admin_can_deactivate_and_reactivate_a_unit_over_http(): void
+    public function test_staff_can_deactivate_and_reactivate_a_unit_over_http(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $unit = InventoryUnit::query()->where('key', 'piece')->firstOrFail();
+
+        $this->actingAs($staff)->patch(route('inventory.units.deactivate', $unit))->assertRedirect(route('inventory.categories.index'));
+        $this->assertFalse($unit->fresh()->is_active);
+
+        $this->actingAs($staff)->patch(route('inventory.units.reactivate', $unit))->assertRedirect(route('inventory.categories.index'));
+        $this->assertTrue($unit->fresh()->is_active);
+    }
+
+    public function test_admin_cannot_deactivate_or_reactivate_a_unit(): void
     {
         $admin = $this->userWithRole('admin');
         $unit = InventoryUnit::query()->where('key', 'piece')->firstOrFail();
 
-        $this->actingAs($admin)->patch(route('inventory.units.deactivate', $unit))->assertRedirect(route('inventory.categories.index'));
-        $this->assertFalse($unit->fresh()->is_active);
-
-        $this->actingAs($admin)->patch(route('inventory.units.reactivate', $unit))->assertRedirect(route('inventory.categories.index'));
-        $this->assertTrue($unit->fresh()->is_active);
-    }
-
-    public function test_non_admin_cannot_deactivate_or_reactivate_a_unit(): void
-    {
-        $secretary = $this->userWithRole('staff');
-        $unit = InventoryUnit::query()->where('key', 'piece')->firstOrFail();
-
-        $this->actingAs($secretary)->patch(route('inventory.units.deactivate', $unit))->assertForbidden();
-        $this->actingAs($secretary)->patch(route('inventory.units.reactivate', $unit))->assertForbidden();
+        $this->actingAs($admin)->patch(route('inventory.units.deactivate', $unit))->assertForbidden();
+        $this->actingAs($admin)->patch(route('inventory.units.reactivate', $unit))->assertForbidden();
     }
 
     public function test_updating_a_category_over_http_no_longer_accepts_is_active(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $category = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $this->assertTrue($category->is_active);
 
-        $this->actingAs($admin)->patch(route('inventory.categories.update', $category), [
+        $this->actingAs($staff)->patch(route('inventory.categories.update', $category), [
             'key' => 'food', 'label' => 'Food', 'is_active' => '0',
         ])->assertRedirect(route('inventory.categories.index'));
 
@@ -327,11 +326,11 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_updating_a_unit_over_http_no_longer_accepts_is_active(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $unit = InventoryUnit::query()->where('key', 'piece')->firstOrFail();
         $this->assertTrue($unit->is_active);
 
-        $this->actingAs($admin)->patch(route('inventory.units.update', $unit), [
+        $this->actingAs($staff)->patch(route('inventory.units.update', $unit), [
             'key' => 'piece', 'label' => 'Piece', 'is_active' => '0',
         ])->assertRedirect(route('inventory.categories.index'));
 
@@ -340,9 +339,9 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_manage_categories_page_lists_seeded_categories_and_units(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
 
         $response->assertOk();
         $response->assertSee('Manage Item Categories');
@@ -352,7 +351,7 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_manage_categories_page_computes_category_and_unit_dependency_counts(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
 
         InventoryItem::query()->create([
@@ -361,7 +360,7 @@ class InventoryCategoryManagementTest extends TestCase
             'storage_location' => 'Main Storage', 'status' => config('inventory.defaults.status'), 'received_at' => now(),
         ]);
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
         $response->assertOk();
 
         $categories = $response->viewData('categories');
@@ -376,7 +375,7 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_manage_categories_page_computes_subcategory_dependency_counts(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $subcategory = InventorySubcategory::query()->where('inventory_category_id', $food->id)->where('key', 'rice_grains')->firstOrFail();
 
@@ -385,9 +384,9 @@ class InventoryCategoryManagementTest extends TestCase
             'quantity' => 1, 'current_quantity' => 1, 'minimum_reserve_quantity' => 0,
             'storage_location' => 'Main Storage', 'status' => config('inventory.defaults.status'), 'received_at' => now(),
         ]);
-        $this->createContributionItem($admin, 'food', 'rice_grains');
+        $this->createContributionItem($staff, 'food', 'rice_grains');
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
         $response->assertOk();
 
         $categories = $response->viewData('categories');
@@ -399,11 +398,11 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_category_dependency_count_matches_the_cross_workspace_delete_guard(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $workspace = Workspace::query()->create(['slug' => 'count-other', 'name' => 'Other Workspace', 'status' => 'active']);
         $this->referenceItem(['workspace_id' => $workspace->id]); // category 'food', unit 'piece', in a different workspace
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
         $response->assertOk();
 
         $food = $response->viewData('categories')->firstWhere('key', 'food');
@@ -415,11 +414,11 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_in_use_active_category_shows_edit_and_delete_without_lifecycle_actions(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $this->referenceItem(); // uses category 'food', unit 'piece'
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
 
         $response->assertOk();
         $response->assertDontSee("data-dialog-open=\"category-deactivate-{$food->id}\"", false);
@@ -429,10 +428,10 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_unused_inactive_category_shows_delete_without_lifecycle_actions(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $category = InventoryCategory::query()->create(['key' => 'retired_unused', 'label' => 'Retired Unused', 'is_active' => false]);
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
 
         $response->assertOk();
         $response->assertDontSee("data-dialog-open=\"category-reactivate-{$category->id}\"", false);
@@ -441,49 +440,49 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_edit_modals_no_longer_have_an_active_checkbox(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
 
-        $response = $this->actingAs($admin)->get(route('inventory.categories.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.categories.index'));
         $response->assertOk();
 
         // Exactly 3 "create" dialogs (category/unit/subcategory) should still carry the
-        // is_active control — each renders 2 inputs named is_active (hidden "0" + checkbox
+        // is_active control â€” each renders 2 inputs named is_active (hidden "0" + checkbox
         // "1", see reference-form-modal.blade.php). No "edit" dialog should contribute any,
         // regardless of how many categories/units/subcategories exist, so the total must
-        // stay exactly 6 — not "zero", which would wrongly break the Create forms too.
+        // stay exactly 6 â€” not "zero", which would wrongly break the Create forms too.
         $this->assertSame(6, substr_count($response->getContent(), 'name="is_active"'));
     }
 
-    public function test_non_admin_cannot_view_categories_index(): void
+    public function test_staff_can_view_categories_index(): void
     {
-        $secretary = $this->userWithRole('staff');
+        $staff = $this->userWithRole('staff');
 
-        $this->actingAs($secretary)->get(route('inventory.categories.index'))->assertForbidden();
+        $this->actingAs($staff)->get(route('inventory.categories.index'))->assertOk();
     }
 
-    public function test_manage_categories_button_hidden_from_non_admin_on_inventory_index(): void
+    public function test_manage_categories_button_visible_to_staff_on_inventory_index(): void
     {
-        $secretary = $this->userWithRole('staff');
+        $staff = $this->userWithRole('staff');
 
-        $response = $this->actingAs($secretary)->get(route('inventory.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.index'));
 
         $response->assertOk();
-        $response->assertDontSee('Manage Categories');
+        $response->assertSee('Categories &amp; Units', false);
     }
 
     public function test_manage_categories_button_visible_to_admin_on_inventory_index(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
 
-        $response = $this->actingAs($admin)->get(route('inventory.index'));
+        $response = $this->actingAs($staff)->get(route('inventory.index'));
 
         $response->assertOk();
-        $response->assertSee('Manage Categories');
+        $response->assertSee('Categories &amp; Units', false);
     }
 
     public function test_deleting_a_category_in_use_is_blocked_over_http(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
 
         InventoryItem::query()->create([
             'name' => 'Blocks Delete',
@@ -499,7 +498,7 @@ class InventoryCategoryManagementTest extends TestCase
 
         $category = InventoryCategory::query()->where('key', 'food')->firstOrFail();
 
-        $this->actingAs($admin)->delete(route('inventory.categories.destroy', $category))
+        $this->actingAs($staff)->delete(route('inventory.categories.destroy', $category))
             ->assertSessionHasErrors('key');
 
         $this->assertDatabaseHas('inventory_categories', ['id' => $category->id]);
@@ -507,10 +506,10 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_newly_created_category_is_immediately_valid_for_inventory_item_creation(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         InventoryCategory::query()->create(['key' => 'emergency_kits', 'label' => 'Emergency Kits', 'is_active' => true]);
 
-        $response = $this->actingAs($admin)->post(route('inventory.store'), [
+        $response = $this->actingAs($staff)->post(route('inventory.store'), [
             'name' => 'Emergency Kit Bundle',
             'category' => 'emergency_kits',
             'unit' => 'piece',
@@ -526,7 +525,7 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_inventory_create_page_exposes_subcategories_grouped_by_category(): void
     {
-        $response = $this->actingAs($this->userWithRole('admin'))->get(route('inventory.create'));
+        $response = $this->actingAs($this->userWithRole('staff'))->get(route('inventory.create'));
 
         $response->assertOk()
             ->assertSee('data-inventory-item-form', false)
@@ -537,13 +536,13 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_inventory_item_rejects_a_subcategory_from_another_category(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $subcategory = InventorySubcategory::query()
             ->whereHas('category', fn ($query) => $query->where('key', 'kitchen_supplies'))
             ->firstOrFail();
 
-        $response = $this->actingAs($admin)->post(route('inventory.store'), [
+        $response = $this->actingAs($staff)->post(route('inventory.store'), [
             'name' => 'Invalid Subcategory Item',
             'category' => $food->key,
             'subcategory_selection' => $subcategory->key,
@@ -560,11 +559,11 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_inventory_item_rejects_an_inactive_subcategory(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $subcategory = InventorySubcategory::query()->where('key', 'cookware')->firstOrFail();
         $subcategory->update(['is_active' => false]);
 
-        $response = $this->actingAs($admin)->post(route('inventory.store'), [
+        $response = $this->actingAs($staff)->post(route('inventory.store'), [
             'name' => 'Inactive Subcategory Item',
             'category' => 'kitchen_supplies',
             'subcategory_selection' => $subcategory->key,
@@ -581,7 +580,7 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_inventory_item_can_be_created_without_a_subcategory(): void
     {
-        $response = $this->actingAs($this->userWithRole('admin'))->post(route('inventory.store'), [
+        $response = $this->actingAs($this->userWithRole('staff'))->post(route('inventory.store'), [
             'name' => 'Uncategorized School Item',
             'category' => 'school_supplies',
             'unit' => 'piece',
@@ -598,9 +597,9 @@ class InventoryCategoryManagementTest extends TestCase
         ]);
     }
 
-    public function test_admin_can_create_and_reuse_custom_category_and_subcategory(): void
+    public function test_staff_can_create_and_reuse_custom_category_and_subcategory(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $payload = [
             'name' => 'Custom Kitchen Item',
             'category' => '__other__',
@@ -614,11 +613,11 @@ class InventoryCategoryManagementTest extends TestCase
             'status' => 'active',
         ];
 
-        $this->actingAs($admin)->post(route('inventory.store'), $payload)->assertRedirect(route('inventory.index'));
+        $this->actingAs($staff)->post(route('inventory.store'), $payload)->assertRedirect(route('inventory.index'));
         $category = InventoryCategory::query()->where('label', 'Outdoor Cooking')->firstOrFail();
         $subcategory = InventorySubcategory::query()->where('label', 'Portable Stoves')->firstOrFail();
 
-        $this->actingAs($admin)->post(route('inventory.store'), [...$payload, 'name' => 'Second Custom Kitchen Item'])
+        $this->actingAs($staff)->post(route('inventory.store'), [...$payload, 'name' => 'Second Custom Kitchen Item'])
             ->assertRedirect(route('inventory.index'));
 
         $this->assertSame(1, InventoryCategory::query()->whereRaw('LOWER(label) = ?', ['outdoor cooking'])->count());
@@ -670,20 +669,20 @@ class InventoryCategoryManagementTest extends TestCase
             'received_at' => now(),
         ]);
 
-        $this->actingAs($this->userWithRole('admin'))
+        $this->actingAs($this->userWithRole('staff'))
             ->get(route('inventory.show', $item))
             ->assertOk()
             ->assertSee('Food')
-            ->assertDontSee('Food ·');
+            ->assertDontSee('Food Â·');
     }
 
     public function test_deactivated_category_is_rejected_for_inventory_item_creation(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $category = InventoryCategory::query()->where('key', 'other')->firstOrFail();
         $category->update(['is_active' => false]);
 
-        $response = $this->actingAs($admin)->post(route('inventory.store'), [
+        $response = $this->actingAs($staff)->post(route('inventory.store'), [
             'name' => 'Should Fail',
             'category' => 'other',
             'unit' => 'piece',
@@ -708,12 +707,12 @@ class InventoryCategoryManagementTest extends TestCase
         ]);
     }
 
-    public function test_admin_can_create_update_and_delete_a_subcategory(): void
+    public function test_staff_can_create_update_and_delete_a_subcategory(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $category = InventoryCategory::query()->where('key', 'other')->firstOrFail();
 
-        $this->actingAs($admin)->post(route('inventory.subcategories.store'), [
+        $this->actingAs($staff)->post(route('inventory.subcategories.store'), [
             'inventory_category_id' => $category->id,
             'key' => 'custom_subcategory',
             'label' => 'Custom Subcategory',
@@ -722,13 +721,13 @@ class InventoryCategoryManagementTest extends TestCase
 
         $subcategory = InventorySubcategory::query()->where('key', 'custom_subcategory')->firstOrFail();
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.update', $subcategory), [
+        $this->actingAs($staff)->patch(route('inventory.subcategories.update', $subcategory), [
             'inventory_category_id' => $category->id,
             'key' => 'custom_subcategory',
             'label' => 'Renamed Subcategory',
         ])->assertRedirect(route('inventory.categories.index'));
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.deactivate', $subcategory))
+        $this->actingAs($staff)->patch(route('inventory.subcategories.deactivate', $subcategory))
             ->assertRedirect(route('inventory.categories.index'));
 
         $this->assertDatabaseHas('inventory_subcategories', [
@@ -737,7 +736,7 @@ class InventoryCategoryManagementTest extends TestCase
             'is_active' => false,
         ]);
 
-        $this->actingAs($admin)->delete(route('inventory.subcategories.destroy', $subcategory))
+        $this->actingAs($staff)->delete(route('inventory.subcategories.destroy', $subcategory))
             ->assertRedirect(route('inventory.categories.index'));
 
         $this->assertDatabaseMissing('inventory_subcategories', ['id' => $subcategory->id]);
@@ -745,22 +744,22 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_referenced_subcategory_can_be_deactivated_but_not_renamed(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $subcategory = InventorySubcategory::query()
             ->where('inventory_category_id', $food->id)
             ->where('key', 'rice_grains')
             ->firstOrFail();
 
-        $this->createContributionItem($admin, 'food', 'rice_grains');
+        $this->createContributionItem($staff, 'food', 'rice_grains');
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.update', $subcategory), [
+        $this->actingAs($staff)->patch(route('inventory.subcategories.update', $subcategory), [
             'inventory_category_id' => $food->id,
             'key' => 'rice_grains',
             'label' => 'Rice and Grains',
         ])->assertRedirect(route('inventory.categories.index'));
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.deactivate', $subcategory))
+        $this->actingAs($staff)->patch(route('inventory.subcategories.deactivate', $subcategory))
             ->assertRedirect(route('inventory.categories.index'));
 
         $this->assertDatabaseHas('inventory_subcategories', [
@@ -770,7 +769,7 @@ class InventoryCategoryManagementTest extends TestCase
             'is_active' => false,
         ]);
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.update', $subcategory->fresh()), [
+        $this->actingAs($staff)->patch(route('inventory.subcategories.update', $subcategory->fresh()), [
             'inventory_category_id' => $food->id,
             'key' => 'renamed_rice',
             'label' => 'Renamed Rice',
@@ -784,7 +783,7 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_referenced_subcategory_cannot_be_moved_or_deleted(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $kitchen = InventoryCategory::query()->where('key', 'kitchen_supplies')->firstOrFail();
         $subcategory = InventorySubcategory::query()
@@ -792,16 +791,16 @@ class InventoryCategoryManagementTest extends TestCase
             ->where('key', 'rice_grains')
             ->firstOrFail();
 
-        $this->createContributionItem($admin, 'food', 'rice_grains');
+        $this->createContributionItem($staff, 'food', 'rice_grains');
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.update', $subcategory), [
+        $this->actingAs($staff)->patch(route('inventory.subcategories.update', $subcategory), [
             'inventory_category_id' => $kitchen->id,
             'key' => 'rice_grains',
             'label' => 'Rice & Grains',
             'is_active' => '1',
         ])->assertSessionHasErrors('key');
 
-        $this->actingAs($admin)->delete(route('inventory.subcategories.destroy', $subcategory))
+        $this->actingAs($staff)->delete(route('inventory.subcategories.destroy', $subcategory))
             ->assertSessionHasErrors('key');
 
         $this->assertDatabaseHas('inventory_subcategories', [
@@ -813,7 +812,7 @@ class InventoryCategoryManagementTest extends TestCase
 
     public function test_subcategory_referenced_only_by_an_inventory_item_cannot_be_deleted(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $subcategory = InventorySubcategory::query()->where('inventory_category_id', $food->id)->where('key', 'rice_grains')->firstOrFail();
 
@@ -823,39 +822,39 @@ class InventoryCategoryManagementTest extends TestCase
             'storage_location' => 'Main Storage', 'status' => config('inventory.defaults.status'), 'received_at' => now(),
         ]);
 
-        $this->actingAs($admin)->delete(route('inventory.subcategories.destroy', $subcategory))->assertSessionHasErrors('key');
+        $this->actingAs($staff)->delete(route('inventory.subcategories.destroy', $subcategory))->assertSessionHasErrors('key');
         $this->assertDatabaseHas('inventory_subcategories', ['id' => $subcategory->id]);
     }
 
-    public function test_admin_can_deactivate_and_reactivate_a_subcategory_over_http(): void
+    public function test_staff_can_deactivate_and_reactivate_a_subcategory_over_http(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $subcategory = InventorySubcategory::query()->where('key', 'rice_grains')->firstOrFail();
+
+        $this->actingAs($staff)->patch(route('inventory.subcategories.deactivate', $subcategory))->assertRedirect(route('inventory.categories.index'));
+        $this->assertFalse($subcategory->fresh()->is_active);
+
+        $this->actingAs($staff)->patch(route('inventory.subcategories.reactivate', $subcategory))->assertRedirect(route('inventory.categories.index'));
+        $this->assertTrue($subcategory->fresh()->is_active);
+    }
+
+    public function test_admin_cannot_deactivate_or_reactivate_a_subcategory(): void
     {
         $admin = $this->userWithRole('admin');
         $subcategory = InventorySubcategory::query()->where('key', 'rice_grains')->firstOrFail();
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.deactivate', $subcategory))->assertRedirect(route('inventory.categories.index'));
-        $this->assertFalse($subcategory->fresh()->is_active);
-
-        $this->actingAs($admin)->patch(route('inventory.subcategories.reactivate', $subcategory))->assertRedirect(route('inventory.categories.index'));
-        $this->assertTrue($subcategory->fresh()->is_active);
-    }
-
-    public function test_non_admin_cannot_deactivate_or_reactivate_a_subcategory(): void
-    {
-        $secretary = $this->userWithRole('staff');
-        $subcategory = InventorySubcategory::query()->where('key', 'rice_grains')->firstOrFail();
-
-        $this->actingAs($secretary)->patch(route('inventory.subcategories.deactivate', $subcategory))->assertForbidden();
-        $this->actingAs($secretary)->patch(route('inventory.subcategories.reactivate', $subcategory))->assertForbidden();
+        $this->actingAs($admin)->patch(route('inventory.subcategories.deactivate', $subcategory))->assertForbidden();
+        $this->actingAs($admin)->patch(route('inventory.subcategories.reactivate', $subcategory))->assertForbidden();
     }
 
     public function test_updating_a_subcategory_over_http_no_longer_accepts_is_active(): void
     {
-        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
         $food = InventoryCategory::query()->where('key', 'food')->firstOrFail();
         $subcategory = InventorySubcategory::query()->where('inventory_category_id', $food->id)->where('key', 'rice_grains')->firstOrFail();
         $this->assertTrue($subcategory->is_active);
 
-        $this->actingAs($admin)->patch(route('inventory.subcategories.update', $subcategory), [
+        $this->actingAs($staff)->patch(route('inventory.subcategories.update', $subcategory), [
             'inventory_category_id' => $food->id, 'key' => 'rice_grains', 'label' => 'Rice & Grains', 'is_active' => '0',
         ])->assertRedirect(route('inventory.categories.index'));
 

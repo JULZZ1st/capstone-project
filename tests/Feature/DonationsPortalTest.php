@@ -547,6 +547,7 @@ class DonationsPortalTest extends TestCase
             'payment_method' => 'check',
             ...$this->cashDocuments(12500),
             'check_number' => 'CHK-1001',
+            'instrument_type' => 'regular_cheque',
             'bank_name' => 'LANDBANK',
             'check_date' => now()->toDateString(),
             'check_photo' => UploadedFile::fake()->createWithContent(

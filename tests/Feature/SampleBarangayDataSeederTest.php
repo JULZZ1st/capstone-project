@@ -33,16 +33,19 @@ class SampleBarangayDataSeederTest extends TestCase
 
         $approvedEnd = now()->subDays(5);
         $approvedStart = $approvedEnd->copy()->startOfMonth();
+        $bankAccount = config('bank_reconciliation.bank_accounts.0');
 
         BankLedgerEntry::query()->create([
+            'bank_account' => $bankAccount,
             'statement_id' => 'sample-regression-deposit',
             'description' => 'Sample deposit',
             'amount' => 12000,
-            'transaction_date' => $approvedStart->copy()->addDay()->toDateString(),
+            'transaction_date' => $approvedEnd->toDateString(),
             'transaction_type' => 'deposit',
             'status' => 'reconciled',
         ]);
         BankLedgerEntry::query()->create([
+            'bank_account' => $bankAccount,
             'statement_id' => 'sample-regression-withdrawal',
             'description' => 'Sample withdrawal',
             'amount' => 2500,

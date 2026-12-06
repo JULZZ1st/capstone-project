@@ -72,11 +72,11 @@ Route::middleware([
     Route::get('/donations/{contribution}/photo', [DonationPortalController::class, 'photo'])->name('donations.photo');
     Route::get('/donations/{contribution}', [DonationPortalController::class, 'show'])->name('donations.show');
     Route::get('/donations/{contribution}/evidence/{evidence}', [DonationPortalController::class, 'downloadEvidence'])->name('donations.evidence');
-    Route::patch('/donations/{contribution}', [DonationPortalController::class, 'update'])->middleware('role:staff')->name('donations.update');
-    Route::patch('/donations/{contribution}/verify', [DonationPortalController::class, 'verify'])->middleware('role:staff')->name('donations.verify');
+    Route::patch('/donations/{contribution}', [DonationPortalController::class, 'update'])->name('donations.update');
+    Route::patch('/donations/{contribution}/verify', [DonationPortalController::class, 'verify'])->middleware('role:admin')->name('donations.verify');
     Route::patch('/donations/{contribution}/deed', [DonationPortalController::class, 'uploadDeed'])->middleware('role:staff')->name('donations.deed.upload');
-    Route::patch('/donations/{contribution}/request-documents', [DonationPortalController::class, 'requestDocuments'])->middleware('role:staff')->name('donations.request-documents');
-    Route::patch('/donations/{contribution}/certificate', [DonationPortalController::class, 'issueCertificate'])->middleware('role:staff')->name('donations.certificate.issue');
+    Route::patch('/donations/{contribution}/request-documents', [DonationPortalController::class, 'requestDocuments'])->middleware('role:admin')->name('donations.request-documents');
+    Route::patch('/donations/{contribution}/certificate', [DonationPortalController::class, 'issueCertificate'])->middleware('role:admin')->name('donations.certificate.issue');
 
     Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
     Route::get('/inventory/create', [InventoryController::class, 'create'])->middleware('role:staff')->name('inventory.create');
@@ -173,7 +173,7 @@ Route::middleware([
     Route::patch('/disbursements/{disbursement}/approve', [DisbursementController::class, 'approve'])->name('disbursements.approve');
     Route::patch('/disbursements/{disbursement}/reject', [DisbursementController::class, 'reject'])->name('disbursements.reject');
     Route::patch('/disbursements/{disbursement}/void', [DisbursementController::class, 'voidDisbursement'])->name('disbursements.void');
-    Route::patch('/contributions/{contribution}/void', [DisbursementController::class, 'voidContribution'])->middleware('role:staff')->name('contributions.void');
+    Route::patch('/contributions/{contribution}/void', [DisbursementController::class, 'voidContribution'])->middleware('role:admin')->name('contributions.void');
 
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/financial/csv', [ReportController::class, 'financialCsv'])->name('reports.financial.csv');

@@ -268,9 +268,14 @@ class DonationPortalController extends Controller
     {
         DB::transaction(function () use ($request, $contribution, $inventoryPoster): void {
             $contribution = Contribution::query()->lockForUpdate()->findOrFail($contribution->id);
-            Gate::authorize('update', $contribution);
             $data = $request->validated();
             $previousStatus = $contribution->status;
+
+            if ($data['status'] === 'rejected') {
+                Gate::authorize('reject', $contribution);
+            } else {
+                Gate::authorize('update', $contribution);
+            }
 
             if ($data['status'] !== $previousStatus && $contribution->ledgerEntry()->exists()) {
                 throw ValidationException::withMessages([

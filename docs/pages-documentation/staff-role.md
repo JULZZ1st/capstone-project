@@ -8,7 +8,7 @@ Implemented. The application now has two runtime roles: `admin` and `staff`. Sta
 
 | Module | Staff | Admin (Approver + Auditor) |
 |---|---|---|
-| Donations and inventory | Create, record, maintain stock, and stock out | Verify and approve donations; administrative inventory controls |
+| Donations and inventory | Create, record, maintain stock, and stock out; upload supporting documents for own submissions | Verify, reject, request missing documents, issue certificates, and administer donation review; administrative inventory controls |
 | Fund Requests | Create requests and record releases | Approve or reject requests |
 | Bank transactions and reconciliation | Record deposits/cheques, match transactions, reconcile, submit reports and discrepancies | Review and approve reconciliation reports; reopen/review under Admin workflow |
 | Cashbook | View verified/approved ledger activity and add bank adjustments | View, audit, and administer through existing Admin controls |
@@ -23,7 +23,7 @@ Staff sees the grouped sidebar in workflow order: Overview (Dashboard), Daily Op
 
 ## Donation, inventory, and Fund Request workflows
 
-Staff continues using the existing donation and inventory controllers, policies, reusable Blade components, and workspace-scoped models to record donations, maintain inventory, and stock out items. Donation verification and restricted approvals remain Admin-only. Staff can create Fund Requests and record eligible releases; Admin approval/rejection remains separated by policy and maker-checker rules.
+Staff continues using the existing donation and inventory controllers, policies, reusable Blade components, and workspace-scoped models to record donations, maintain inventory, stock out items, and upload evidence for their own pending submissions. Donation verification, rejection, missing-document requests, certificate issuance, and restricted approvals remain Admin-only. Staff can create Fund Requests and record eligible releases; Admin approval/rejection remains separated by policy and maker-checker rules.
 
 ## Cashbook and adjusting entries
 

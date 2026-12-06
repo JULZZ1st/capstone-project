@@ -2,7 +2,7 @@
 
 **Module:** In-Kind Inventory (Gina)
 **Related Requirement:** A6 (Configure Item Categories)
-**Access:** Admin-only for changes; Admin and Staff can view categories and units.
+**Access:** Staff-managed for changes; Admin and Staff can view categories and units. Admin inventory access is read-only.
 
 ## What this replaces
 
@@ -59,3 +59,11 @@ Enforced server-side by `InventoryCategoryPolicy` and `InventoryUnitPolicy` (sub
 - `inventory_categories`, `inventory_subcategories`, and `inventory_units`: `id`, `key` (unique within scope), `label`, `is_active`, timestamps. Subcategories additionally have `inventory_category_id` (cascades on category delete).
 - `ManageInventoryReferenceItem` service handles create/update/delete/deactivate/reactivate for categories and units generically (they share the same shape); `InventorySubcategoryController` has its own equivalent logic.
 - Deletion safety checks: a category blocks on any `inventory_items` row referencing its key (`inventoryItemColumn()`) **or** on having any subcategory at all; a unit blocks the same way on its key; a subcategory blocks on `inventory_items.inventory_subcategory_id` **or** on a matching `contribution_items` (donation) row.
+
+## Current merged-branch RBAC
+
+This section supersedes the older access wording above, which described the pre-merge Admin-managed workflow.
+
+The merged `gina` implementation makes Inventory reference-data mutations Staff-only. Admin can view the Categories & Units page, but cannot create, edit, deactivate, reactivate, or delete categories, subcategories, or units. The mutation routes enforce `role:staff` and the corresponding policies enforce the same role. Staff can manage these references and use them in operational inventory forms.
+
+Inventory item archive is not an available workflow. The policy ability is explicitly denied because there is no reviewed archive route, controller action, or audit workflow.

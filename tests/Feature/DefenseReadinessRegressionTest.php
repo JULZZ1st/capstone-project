@@ -186,7 +186,7 @@ class DefenseReadinessRegressionTest extends TestCase
 
     public function test_custom_categories_can_resolve_multiple_slug_collisions(): void
     {
-        $admin = $this->admin();
+        $admin = $this->staff();
         foreach (['Relief Kits', 'Relief-Kits', 'Relief_Kits'] as $label) {
             $this->actingAs($admin)->post(route('inventory.store'), [
                 ...$this->inventoryData(), 'category' => '__other__', 'custom_category' => $label,
@@ -199,7 +199,7 @@ class DefenseReadinessRegressionTest extends TestCase
 
     public function test_custom_subcategories_can_resolve_multiple_slug_collisions(): void
     {
-        $admin = $this->admin();
+        $admin = $this->staff();
         foreach (['Relief Kits', 'Relief-Kits', 'Relief_Kits'] as $label) {
             $this->actingAs($admin)->post(route('inventory.store'), [
                 ...$this->inventoryData(), 'subcategory_selection' => '__other__', 'custom_subcategory' => $label,
@@ -222,6 +222,13 @@ class DefenseReadinessRegressionTest extends TestCase
     private function admin(): User
     {
         $role = Role::query()->firstOrCreate(['name' => 'admin'], config('auth_defaults.roles.admin'));
+
+        return User::factory()->create(['role_id' => $role->id]);
+    }
+
+    private function staff(): User
+    {
+        $role = Role::query()->firstOrCreate(['name' => 'staff'], config('auth_defaults.roles.staff'));
 
         return User::factory()->create(['role_id' => $role->id]);
     }

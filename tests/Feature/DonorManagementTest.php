@@ -15,7 +15,7 @@ class DonorManagementTest extends TestCase
 
     public function test_donor_without_contribution_history_is_permanently_deleted(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
 
         $response = $this->actingAs($admin)->delete(route('donors.destroy', $donor));
@@ -27,7 +27,7 @@ class DonorManagementTest extends TestCase
 
     public function test_donor_with_contribution_history_is_deactivated_instead_of_deleted(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
         Contribution::query()->create([
             'donor_id' => $donor->id,
@@ -55,7 +55,7 @@ class DonorManagementTest extends TestCase
 
     public function test_donor_list_has_sticky_table_header_and_centered_remove_confirmation(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
 
         $response = $this->actingAs($admin)->get(route('donors.index'));
@@ -74,7 +74,7 @@ class DonorManagementTest extends TestCase
 
     public function test_create_and_edit_forms_render_three_wizard_steps(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
 
         $response = $this->actingAs($admin)->get(route('donors.index'));
@@ -92,7 +92,7 @@ class DonorManagementTest extends TestCase
 
     public function test_blocked_status_is_removed_and_legacy_blocked_donors_default_to_inactive(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
         $donor->forceFill(['status' => 'blocked'])->save();
 
@@ -105,7 +105,7 @@ class DonorManagementTest extends TestCase
 
     public function test_donor_can_be_created_with_cascading_address_selection(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $region = \Schoolees\Psgc\Models\Region::query()->create(['code' => '9900000000', 'name' => 'Test Region']);
         $province = \Schoolees\Psgc\Models\Province::query()->create(['code' => '9900100000', 'name' => 'Test Province', 'region_code' => $region->code]);
         $city = \Schoolees\Psgc\Models\City::query()->create(['code' => '9900100100', 'name' => 'Test City', 'region_code' => $region->code, 'province_code' => $province->code]);
@@ -141,7 +141,7 @@ class DonorManagementTest extends TestCase
 
     public function test_fresh_create_form_defaults_address_but_respects_explicit_clear(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         \Schoolees\Psgc\Models\Region::query()->create(['code' => '700000000', 'name' => 'Region VII (Central Visayas)']);
         \Schoolees\Psgc\Models\City::query()->create(['code' => '730600000', 'name' => 'City of Cebu', 'region_code' => '700000000']);
 
@@ -171,7 +171,7 @@ class DonorManagementTest extends TestCase
 
     public function test_editing_donor_with_non_matching_legacy_address_does_not_break(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
 
         $response = $this->actingAs($admin)->patch(route('donors.update', $donor), [
@@ -189,7 +189,7 @@ class DonorManagementTest extends TestCase
 
     public function test_donor_with_history_gets_a_centered_view_modal_and_safe_deactivation_confirmation(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
         Contribution::query()->create([
             'donor_id' => $donor->id,
@@ -211,7 +211,7 @@ class DonorManagementTest extends TestCase
 
     public function test_invalid_create_reopens_the_form_at_the_basic_and_contact_step(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
 
         $this->actingAs($admin)
             ->from(route('donors.index'))
@@ -234,7 +234,7 @@ class DonorManagementTest extends TestCase
 
     public function test_invalid_edit_reopens_the_form_at_the_address_step(): void
     {
-        $admin = $this->userWithRole('admin');
+        $admin = $this->userWithRole('staff');
         $donor = $this->donor();
 
         $this->actingAs($admin)

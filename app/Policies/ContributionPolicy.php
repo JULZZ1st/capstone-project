@@ -40,7 +40,17 @@ class ContributionPolicy
             && (($contribution->isCash() && $contribution->status === 'pending')
                 || ($contribution->isInKind() && $contribution->status === 'received'))
             && $this->sameWorkspace($user, $contribution)
-            && $user->hasRole('staff')
+            && $user->hasRole('admin')
+            && (int) $contribution->created_by !== (int) $user->id;
+    }
+
+    public function reject(User $user, Contribution $contribution): bool
+    {
+        return ! $contribution->isVoided()
+            && $contribution->isCash()
+            && $contribution->status === 'pending'
+            && $this->sameWorkspace($user, $contribution)
+            && $user->hasRole('admin')
             && (int) $contribution->created_by !== (int) $user->id;
     }
 
@@ -68,13 +78,12 @@ class ContributionPolicy
             && ! $contribution->isVoided()
             && $contribution->status === 'pending'
             && $this->sameWorkspace($user, $contribution)
-            && $user->hasRole('staff')
-            && (int) $contribution->created_by !== (int) $user->id;
+            && $user->hasRole('admin');
     }
 
     public function issueCertificate(User $user, Contribution $contribution): bool
     {
-        return $user->hasRole('staff')
+        return $user->hasRole('admin')
             && ! $contribution->isVoided()
             && $contribution->certificate_requested
             && $contribution->certificate_status === 'pending'
@@ -84,7 +93,7 @@ class ContributionPolicy
     public function void(User $user, Contribution $contribution): bool
     {
         return $this->sameWorkspace($user, $contribution)
-            && $user->hasRole('staff')
+            && $user->hasRole('admin')
             && $contribution->isCash()
             && $contribution->status === 'pending'
             && ! $contribution->isVoided()

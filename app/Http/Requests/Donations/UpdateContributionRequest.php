@@ -15,11 +15,16 @@ class UpdateContributionRequest extends FormRequest
         $user = $this->user();
         $contribution = $this->route('contribution');
 
-        if (! $user || ! $user->can('update', $contribution)) {
+        if (! $user || ! $contribution) {
             return false;
         }
 
-        return ! in_array($this->input('status'), ['verified', 'rejected'], true);
+        if ($this->input('status') === 'rejected') {
+            return $user->can('reject', $contribution);
+        }
+
+        return $user->can('update', $contribution)
+            && ! in_array($this->input('status'), ['verified', 'rejected'], true);
     }
 
     public function rules(): array

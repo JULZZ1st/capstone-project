@@ -34,8 +34,8 @@ class InventoryEstimatedValueTest extends TestCase
         $this->assertStringContainsString('per Pack', $live->json('html'));
 
         $document = $this->document($live->json('html'));
-        $this->assertSame(7, $document->query('//thead/tr/th')->length);
-        $this->assertSame(7, $document->query('//tbody/tr[1]/td')->length);
+        $this->assertSame(5, $document->query('//thead/tr/th')->length);
+        $this->assertSame(5, $document->query('//tbody/tr[1]/td')->length);
     }
 
     public function test_existing_item_value_can_be_edited_without_changing_stock_or_creating_movements(): void
@@ -203,7 +203,7 @@ class InventoryEstimatedValueTest extends TestCase
 
     public function test_failed_custom_classification_update_does_not_leave_an_unused_category(): void
     {
-        $role = Role::query()->where('name', 'admin')->firstOrFail();
+        $role = Role::query()->where('name', 'staff')->firstOrFail();
         $user = User::factory()->create(['role_id' => $role->id]);
         $item = $this->item();
         $response = $this->actingAs($user)->patchJson(route('inventory.update', $item), $this->payload([
@@ -238,16 +238,14 @@ class InventoryEstimatedValueTest extends TestCase
         $this->patch(route('inventory.update', $item), $this->payload(['status' => 'archived']))->assertSessionDoesntHaveErrors();
     }
 
-    public function test_admin_can_archive_and_restore_an_inventory_item(): void
+    public function test_admin_cannot_archive_an_inventory_item(): void
     {
         $role = Role::query()->where('name', 'admin')->firstOrFail();
         $item = $this->item();
-        $this->actingAs(User::factory()->create(['role_id' => $role->id]));
-
-        foreach (['archived', 'active'] as $status) {
-            $this->patch(route('inventory.update', $item), $this->payload(['status' => $status]))->assertSessionDoesntHaveErrors();
-            $this->assertSame($status, $item->fresh()->status);
-        }
+        $this->actingAs(User::factory()->create(['role_id' => $role->id]))
+            ->patch(route('inventory.update', $item), $this->payload(['status' => 'archived']))
+            ->assertForbidden();
+        $this->assertSame('active', $item->fresh()->status);
     }
 
     public function test_subcategory_keys_shared_by_different_categories_resolve_to_the_selected_category(): void

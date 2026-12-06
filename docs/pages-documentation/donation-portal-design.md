@@ -2,7 +2,7 @@
 
 ## Goal
 
-Let Staff and Admin record, verify, and track both cash and in-kind donations to the barangay, with donor selection (including Anonymous giving), supporting-document capture, receipt numbering, and — for in-kind items — automatic inventory stock-in. Cash donations go through a pending → verified/rejected review step; in-kind donations are considered received immediately and feed straight into inventory.
+Let Staff record and Admin review both cash and in-kind donations to the barangay, with donor selection (including Anonymous giving), supporting-document capture, receipt numbering, and inventory integration. Cash donations go through a pending → verified/rejected review step; review decisions are maker-checker protected and do not create a second financial record.
 
 ## Terminology Map
 
@@ -83,14 +83,14 @@ All tables are workspace-scoped.
 ## Data Flow / Lifecycle
 
 **Cash donation**:
-1. Staff or Admin fills the Cash form — donor (or Anonymous), amount, received date, payment method, official receipt number + document, and any payment-method-specific reference/bank/check detail. `LogContribution::handle()` saves it with `status = pending` and mints the receipt number.
+1. Staff fills the Cash form — donor (or Anonymous), amount, received date, payment method, official receipt number + document, and any payment-method-specific reference/bank/check detail. `LogContribution::handle()` saves it with `status = pending` and mints the receipt number.
 2. Admin reviews it. **Verify** (`ContributionPolicy::verify()`): must be `pending`, not voided, same workspace, caller must have the `admin` role, and caller must **not** be the original recorder (maker-checker). Sets `status = verified`, `verified_by`, `verified_at`.
 3. **Reject**: done through the same generic `donations.update` route by setting `status = rejected` — gated by the same Admin + not-self rule inside `UpdateContributionRequest::authorize()`. No dedicated reason field is required (see SRS traceability above).
 4. **Void**: Admin-only, cash-only, requires `status = pending`, not already voided, and no linked bank-reconciliation entry. Sets `voided_at`/`voided_by`/`void_reason` and forces `status = cancelled`. Irreversible. Unlike verify, void has **no maker-checker** — an Admin can void a record they recorded themselves.
 5. Along the way, Admin can also request missing/corrected documents, or issue a certificate of donation, each with its own policy gate (see Permission Model).
 
 **In-kind donation**:
-1. Staff or Admin fills the In-Kind form — donor (or Anonymous) plus one or more items (name, category, quantity, unit, condition, and optional details). `LogContribution::handle()` saves the contribution with `status = received` and `amount = null`, creates the item rows, then — in the same database transaction — calls `PostContributionToInventory`, which matches or creates an `InventoryItem` per line and records a stock-in movement.
+1. Staff fills the In-Kind form — donor (or Anonymous) plus one or more items (name, category, quantity, unit, condition, and optional details). `LogContribution::handle()` saves the contribution with `status = received` and `amount = null`, creates the item rows, then uses the existing inventory integration path.
 2. There is **no verification step for in-kind donations** — `verify()` only applies to cash. There is also **no void mechanism for in-kind donations at all** — see Known Gaps.
 
 **Anonymous giving**: there is no boolean "anonymous" flag. The donor picker's blank option is literally labeled "Anonymous donation"; if no donor is chosen, `LogContribution` resolves the donation to a shared, system-created placeholder `Donor` row (`Donor::SYSTEM_PLACEHOLDER_NAME = 'Anonymous'`, created once via `firstOrCreate`). That placeholder is excluded from the normal donor picker and from the Donors module's view/edit/delete actions, so it can't accidentally be treated as a real donor profile.
@@ -100,7 +100,7 @@ All tables are workspace-scoped.
 | Action | Who | Extra conditions |
 |---|---|---|
 | View the list / a donation's details | Admin, Staff | same workspace |
-| Create a donation (cash or in-kind) | Admin, Staff | — |
+| Create a donation (cash or in-kind) | Staff | active workspace and valid donor/evidence data |
 | Edit notes / change status (not to verified/rejected) | Admin, or Staff if the record `isEditable()` (`pending`/`received`) and they created it | not voided |
 | Verify a cash donation | **Admin only** | not the original recorder, `pending`, not voided |
 | Reject a cash donation (via update) | **Admin only** | not the original recorder, `pending` |

@@ -81,19 +81,22 @@ class WorkflowIntegrityRegressionTest extends TestCase
         $this->assertSame('cancelled', $donation->fresh()->status);
     }
 
-    public function test_matched_donation_status_cannot_be_changed_but_notes_can_be_edited(): void
+    public function test_matched_verified_donation_is_read_only(): void
     {
-        $donation = $this->contribution(['status' => 'verified', 'notes' => 'Original note']);
+        $staffRole = Role::query()->firstOrCreate(['name' => Role::STAFF], config('auth_defaults.roles.staff'));
+        $creator = User::factory()->create(['role_id' => $staffRole->id]);
+        $donation = $this->contribution(['status' => 'verified', 'created_by' => $creator->id, 'notes' => 'Original note']);
         $this->entry(['matched_contribution_id' => $donation->id, 'status' => 'reconciled']);
         $this->actingAs($this->admin());
 
         $this->patch(route('donations.update', $donation), ['status' => 'rejected'])
-            ->assertSessionHasErrors('status');
+            ->assertForbidden();
         $this->assertSame('verified', $donation->fresh()->status);
 
-        $this->patch(route('donations.update', $donation), ['status' => 'verified', 'notes' => 'Reviewed bank record'])
-            ->assertRedirect();
-        $this->assertSame('Reviewed bank record', $donation->fresh()->notes);
+        $this->actingAs($creator)
+            ->patch(route('donations.update', $donation), ['status' => 'verified', 'notes' => 'Reviewed bank record'])
+            ->assertForbidden();
+        $this->assertSame('Original note', $donation->fresh()->notes);
     }
 
     public function test_status_only_donation_decisions_preserve_existing_notes(): void

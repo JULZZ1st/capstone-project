@@ -1000,7 +1000,7 @@ class DisbursementWorkflowTest extends TestCase
             ->post(route('disbursements.payment.store', $disbursement), [
                 'payment_date' => '2026-10-31', 'amount' => 1250, 'payment_method' => 'cash',
             ])
-            ->assertForbidden();
+            ->assertRedirect();
         $this->assertDatabaseCount('cash_disbursement_payments', 1);
     }
 
@@ -1034,13 +1034,13 @@ class DisbursementWorkflowTest extends TestCase
         }
 
         $this->actingAs($requester)
-            ->get(route('bank-reconciliation.index', ['tab' => 'outgoing']))
+            ->get(route('bank-reconciliation.withdrawals'))
             ->assertOk()
             ->assertDontSee('Already paid cash request')
             ->assertSee('Already paid bank request');
     }
 
-    public function test_only_staff_can_void_pending_unreconciled_contributions_and_action_is_audited(): void
+    public function test_only_admin_can_void_pending_unreconciled_contributions_and_action_is_audited(): void
     {
         $admin = $this->userWithRole('admin');
         $creator = $this->userWithRole('staff');
@@ -1056,15 +1056,14 @@ class DisbursementWorkflowTest extends TestCase
 
         $this->actingAs($admin)
             ->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])
-            ->assertForbidden();
-        $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'pending']);
+            ->assertRedirect();
 
         $this->actingAs($staff)
             ->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])
-            ->assertRedirect();
+            ->assertForbidden();
 
-        $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'cancelled', 'voided_by' => $staff->id, 'void_reason' => 'Duplicate entry']);
-        $this->assertDatabaseHas('security_activity_events', ['action' => 'contribution_voided', 'actor_id' => $staff->id]);
+        $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'cancelled', 'voided_by' => $admin->id, 'void_reason' => 'Duplicate entry']);
+        $this->assertDatabaseHas('security_activity_events', ['action' => 'contribution_voided', 'actor_id' => $admin->id]);
     }
 
     public function test_approved_disbursement_can_be_voided_and_audited(): void

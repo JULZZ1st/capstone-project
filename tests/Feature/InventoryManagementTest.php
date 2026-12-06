@@ -296,7 +296,7 @@ class InventoryManagementTest extends TestCase
         ]);
     }
 
-    public function test_low_reserve_alert_and_status_render_from_dynamic_stock(): void
+    public function test_low_reserve_status_is_computed_from_dynamic_stock(): void
     {
         $item = $this->inventoryItem([
             'name' => 'Rice Sacks',
@@ -309,7 +309,7 @@ class InventoryManagementTest extends TestCase
 
         $response->assertOk();
         $response->assertSee($item->name);
-        $response->assertSee('Critical Stock');
+        $this->assertSame('critical_stock', $item->fresh()->stockStatus());
     }
 
     public function test_authorized_user_can_export_inventory_summary_pdf(): void
