@@ -195,7 +195,7 @@ class ReportController extends Controller
 
         return $exporter->handle($rows, [
             'Donor', 'Email', 'Phone', 'Contributions', 'Cash (PHP)', 'In-Kind Estimated (PHP)',
-            'Combined (PHP)', 'First Gift', 'Last Gift',
+            'Combined Valuation (not cash)', 'First Gift', 'Last Gift',
         ], 'donor-giving-summary-'.$request->periodSuffix().'.csv');
     }
 
@@ -240,11 +240,11 @@ class ReportController extends Controller
             'period_type' => $request->periodType(), 'date' => $request->reportDate(),
         ]);
         $rows = $report['items']->map(fn ($item) => [
-            $item->name, $item->category, $item->unit, $item->current_quantity,
+            $item->sku, $item->name, $item->category, $item->base_unit ?? $item->unit, $item->current_quantity,
             $item->minimum_reserve_quantity, $item->stockStatus(), $item->expires_at?->toDateString(),
         ]);
 
-        return $exporter->handle($rows, ['Item', 'Category', 'Unit', 'Current Stock', 'Minimum Reserve', 'Status', 'Expires'], 'inventory-report-'.$request->periodSuffix().'.csv');
+        return $exporter->handle($rows, ['SKU', 'Item', 'Category', 'Base Unit', 'Current Stock', 'Minimum Reserve', 'Status', 'Expires'], 'inventory-report-'.$request->periodSuffix().'.csv');
     }
 
     public function inventoryPdf(

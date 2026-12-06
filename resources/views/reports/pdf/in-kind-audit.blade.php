@@ -28,6 +28,8 @@
             <td class="number">{{ number_format($report['summary']['stock_in_quantity'], 2) }}</td>
             <td><strong>Stock Out</strong></td>
             <td class="number">{{ number_format($report['summary']['stock_out_quantity'], 2) }}</td>
+            <td><strong>Returned</strong></td>
+            <td class="number">{{ number_format($report['summary']['return_quantity'], 2) }}</td>
         </tr>
     </table>
 
@@ -35,6 +37,7 @@
         <thead>
             <tr>
                 <th>Date</th>
+                <th>Transaction / SKU</th>
                 <th>Item / Category</th>
                 <th>Movement</th>
                 <th class="number">Quantity</th>
@@ -42,6 +45,7 @@
                 <th class="number">After</th>
                 <th>Reason / Reference</th>
                 <th>Recorded By</th>
+                <th>Loan / Return Tracking</th>
                 <th>Remarks</th>
             </tr>
         </thead>
@@ -49,17 +53,19 @@
             @forelse ($report['movements'] as $movement)
                 <tr>
                     <td>{{ $movement->created_at->format('Y-m-d H:i') }}</td>
+                    <td>{{ $movement->transaction_reference ?? $movement->reference_number }}<br>{{ $movement->inventoryItem?->sku }}</td>
                     <td>{{ $movement->inventoryItem?->name ?? 'Deleted inventory item' }}<br>{{ $movement->inventoryItem?->category }}{{ $movement->inventoryItem?->subcategory ? ' / '.$movement->inventoryItem->subcategory->label : '' }}</td>
                     <td>{{ str($movement->movement_type)->replace('_', ' ')->title() }}</td>
                     <td class="number">{{ number_format((float) $movement->quantity, 2) }} {{ $movement->inventoryItem?->unit }}</td>
-                    <td class="number">{{ number_format((float) $movement->quantity_before, 2) }}</td>
-                    <td class="number">{{ number_format((float) $movement->quantity_after, 2) }}</td>
+                    <td class="number">{{ number_format((float) $movement->quantity_before, 2) }} {{ $movement->inventoryItem?->base_unit ?? $movement->inventoryItem?->unit }}</td>
+                    <td class="number">{{ number_format((float) $movement->quantity_after, 2) }} {{ $movement->inventoryItem?->base_unit ?? $movement->inventoryItem?->unit }}</td>
                     <td>{{ str($movement->reason)->replace('_', ' ')->title() }}{{ $movement->reference_number ? ' / '.$movement->reference_number : '' }}</td>
                     <td>{{ $movement->creator?->name ?? 'Unknown user' }}</td>
+                    <td>{{ $movement->expected_return_at?->format('Y-m-d') }} @if($movement->expected_return_at)<br>Returned {{ number_format((float)$movement->returned_quantity,2) }} / Outstanding {{ number_format(max(0,(float)$movement->quantity-(float)$movement->returned_quantity),2) }}@endif</td>
                     <td>{{ $movement->remarks }}</td>
                 </tr>
             @empty
-                <tr><td colspan="9">No in-kind inventory movements were recorded for this period.</td></tr>
+                <tr><td colspan="11">No in-kind inventory movements were recorded for this period.</td></tr>
             @endforelse
         </tbody>
     </table>

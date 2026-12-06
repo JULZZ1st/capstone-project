@@ -31,6 +31,23 @@
         <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-800">Item Information</h3>
         <div class="mt-2.5 grid gap-x-4 gap-y-3 sm:grid-cols-2">
             <x-form.input name="name" label="Item Name" :value="$item?->name" required class="h-10 rounded-lg text-sm" />
+            <x-form.input name="brand_name" label="Brand Name (optional)" :value="$item?->brand_name" class="h-10 rounded-lg text-sm" />
+            <div>
+                <x-form.label for="classification">Item Classification</x-form.label>
+                @if($item && $item->stockMovements()->exists())<input type="hidden" name="classification" value="{{ $item->classification ?? 'non_returnable' }}">@endif
+                <select id="classification" name="classification" class="{{ $fieldClass }}" @if($item && $item->stockMovements()->exists()) disabled @endif>
+                    <option value="non_returnable" @selected(old('classification', $item?->classification ?? 'non_returnable') === 'non_returnable')>Non-Returnable</option>
+                    <option value="returnable" @selected(old('classification', $item?->classification) === 'returnable')>Returnable</option>
+                </select>
+                @if($item && $item->stockMovements()->exists())<p class="mt-1 text-xs text-slate-500">Classification is fixed once movement history exists.</p>@endif
+                <x-form.error name="classification" />
+            </div>
+            @if(! $item || ! $item->stockMovements()->exists())
+                <x-form.input name="base_unit" label="Base Unit" :value="old('base_unit', $item?->base_unit ?? $item?->unit ?? config('inventory.defaults.unit'))" required class="h-10 rounded-lg text-sm" />
+                <x-form.input name="base_unit_factor" label="Selected Unit = Base Units" type="number" step="0.0001" min="0.0001" :value="$item?->base_unit_factor ?? 1" required class="h-10 rounded-lg text-sm" />
+            @else
+                <input type="hidden" name="base_unit" value="{{ $item->base_unit ?? $item->unit }}"><input type="hidden" name="base_unit_factor" value="{{ $item->base_unit_factor ?? 1 }}">
+            @endif
 
             <div>
                 <x-form.label for="unit">Unit</x-form.label>
@@ -93,7 +110,7 @@
                 <x-form.input name="initial_quantity" label="Initial Quantity" type="number" step="0.01" min="0" required class="h-10 rounded-lg text-sm" />
             @endif
 
-            <x-form.input name="minimum_reserve_quantity" label="Minimum Reserve Quantity" type="number" step="0.01" min="0" :value="$item?->minimum_reserve_quantity" required class="h-10 rounded-lg text-sm" />
+            <x-form.input name="minimum_reserve_quantity" label="Minimum Reserve Quantity" type="number" step="0.01" min="0" :value="$item ? ((float) $item->minimum_reserve_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001)) : null" required class="h-10 rounded-lg text-sm" />
             <div>
                 <x-form.label for="estimated_unit_value">Estimated Value per Unit (PHP)</x-form.label>
                 <div class="relative mt-1">

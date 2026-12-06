@@ -34,7 +34,7 @@ class DonorGivingSummaryReportBuilder
         };
 
         $scopeToPeriod = function ($query) use ($year, $month, $periodType, $date) {
-            $query->where('status', '!=', 'cancelled')->whereNull('voided_at');
+            $query->where('status', 'verified')->whereNull('voided_at');
 
             if ($periodType === 'daily') {
                 $query->whereDate('received_at', $date);
@@ -63,8 +63,9 @@ class DonorGivingSummaryReportBuilder
             ->join('contributions', 'contributions.id', '=', 'contribution_items.contribution_id')
             ->where('contribution_items.workspace_id', $workspaceId)
             ->where('contributions.workspace_id', $workspaceId)
+            ->where('contributions.type', 'in_kind')
+            ->where('contributions.status', 'verified')
             ->whereIn('contributions.donor_id', $donors->pluck('id'))
-            ->where('contributions.status', '!=', 'cancelled')
             ->whereNull('contributions.voided_at')
             ->when($periodType === 'daily', fn ($q) => $q->whereDate('contributions.received_at', $date))
             ->when($periodType === 'yearly' && $year, fn ($q) => $q->whereYear('contributions.received_at', $year))

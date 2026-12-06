@@ -74,6 +74,7 @@ return [
         'pack' => 'Pack',
         'box' => 'Box',
         'sack' => 'Sack',
+        'half_sack' => 'Half Sack',
         'bottle' => 'Bottle',
         'can' => 'Can',
         'kilogram' => 'Kilogram',
@@ -85,6 +86,25 @@ return [
         'bundle' => 'Bundle',
         'carton' => 'Carton',
         'other' => 'Other',
+    ],
+
+    'unit_dimensions' => [
+        'kilogram' => 'mass',
+        'gram' => 'mass',
+        'liter' => 'volume',
+        'meter' => 'length',
+        'piece' => 'count',
+        'pair' => 'count',
+        'set' => 'count',
+        'sack' => 'package',
+        'half_sack' => 'package',
+        'box' => 'package',
+        'pack' => 'package',
+        'bottle' => 'package',
+        'can' => 'package',
+        'bundle' => 'package',
+        'carton' => 'package',
+        'other' => 'package',
     ],
 
     'item_statuses' => [
@@ -109,6 +129,11 @@ return [
 
     'adjustment_reasons' => [
         'new_donation' => 'New Donation',
+        'fire_victims_assistance' => 'Fire Victims Assistance',
+        'disaster_relief_operations' => 'Disaster Relief Operations',
+        'emergency_response' => 'Emergency Response',
+        'community_assistance' => 'Community Assistance',
+        'barangay_programs' => 'Barangay Programs',
         'distribution' => 'Distribution',
         'physical_count' => 'Physical Count',
         'damaged_goods' => 'Damaged Goods',
@@ -120,10 +145,10 @@ return [
     'contribution_category_map' => [
         'food' => 'food',
         'food_relief' => 'food',
-        'water' => 'water_beverages',
-        'water_beverages' => 'water_beverages',
         'medicine' => 'medical_supplies',
         'medical_health' => 'medical_supplies',
+        'water' => 'water_beverages',
+        'water_beverages' => 'water_beverages',
         'others' => 'other',
         'it_office_equipment' => 'electronics',
         'furniture_fixtures' => 'furniture',

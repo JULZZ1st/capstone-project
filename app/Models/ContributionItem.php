@@ -19,14 +19,19 @@ class ContributionItem extends Model
         'category',
         'category_description',
         'subcategory',
+        'product_description',
         'quantity',
         'unit',
+        'base_unit',
+        'conversion_factor',
+        'equivalent_quantity',
         'condition',
         'expiration_date',
         'brand',
         'model',
         'serial_number',
         'estimated_value',
+        'estimated_unit_value',
         'notes',
     ];
 
@@ -34,7 +39,10 @@ class ContributionItem extends Model
     {
         return [
             'quantity' => 'decimal:2',
+            'conversion_factor' => 'decimal:4',
+            'equivalent_quantity' => 'decimal:4',
             'estimated_value' => 'decimal:2',
+            'estimated_unit_value' => 'decimal:2',
             'expiration_date' => 'date',
         ];
     }

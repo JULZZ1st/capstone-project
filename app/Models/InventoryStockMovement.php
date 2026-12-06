@@ -23,14 +23,23 @@ class InventoryStockMovement extends Model
         'reason',
         'reference_number',
         'remarks',
+        'transaction_reference',
+        'batch_number',
+        'expected_return_at',
+        'responsible_party',
+        'processed_at',
+        'returned_quantity',
     ];
 
     protected function casts(): array
     {
         return [
-            'quantity' => 'decimal:2',
-            'quantity_before' => 'decimal:2',
-            'quantity_after' => 'decimal:2',
+            'quantity' => 'decimal:4',
+            'quantity_before' => 'decimal:4',
+            'quantity_after' => 'decimal:4',
+            'returned_quantity' => 'decimal:4',
+            'expected_return_at' => 'datetime',
+            'processed_at' => 'datetime',
         ];
     }
 

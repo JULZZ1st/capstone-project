@@ -62,6 +62,13 @@ class CashDisbursementPolicy
             && $disbursement->hasSignedVoucherForApproval();
     }
 
+    public function requestDocuments(User $user, CashDisbursement $disbursement): bool
+    {
+        return $this->canCheckRequest($user, $disbursement)
+            && $disbursement->latestVoucher !== null
+            && $disbursement->latestVoucher->review_status !== 'missing';
+    }
+
     public function approve(User $user, CashDisbursement $disbursement): bool
     {
         return $this->canDecide($user, $disbursement)

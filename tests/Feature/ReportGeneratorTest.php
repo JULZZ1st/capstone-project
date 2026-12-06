@@ -277,7 +277,7 @@ class ReportGeneratorTest extends TestCase
         Contribution::query()->create([
             'donor_id' => $donor->id,
             'type' => 'cash',
-            'status' => 'received',
+            'status' => 'verified',
             'amount' => 5000,
             'payment_method' => 'cash',
             'reference_number' => 'REF-'.random_int(100000, 999999),
@@ -386,7 +386,7 @@ class ReportGeneratorTest extends TestCase
 
     public function test_authorized_user_can_download_philanthropy_roster_pdf(): void
     {
-        $this->cashContribution(['amount' => 5000, 'received_at' => now(), 'donor_name' => 'Philanthropy PDF Donor']);
+        $this->cashContribution(['amount' => 5000, 'status' => 'verified', 'received_at' => now(), 'donor_name' => 'Philanthropy PDF Donor']);
 
         $response = $this->actingAs(User::factory()->create())
             ->get(route('reports.philanthropy-roster.pdf', ['year' => now()->year, 'month' => now()->month]));
@@ -398,7 +398,7 @@ class ReportGeneratorTest extends TestCase
 
     public function test_authorized_user_can_download_philanthropy_roster_csv(): void
     {
-        $this->cashContribution(['amount' => 5000, 'received_at' => now(), 'donor_name' => 'Philanthropy CSV Donor']);
+        $this->cashContribution(['amount' => 5000, 'status' => 'verified', 'received_at' => now(), 'donor_name' => 'Philanthropy CSV Donor']);
 
         $response = $this->actingAs(User::factory()->create())
             ->get(route('reports.philanthropy-roster.csv', ['year' => now()->year, 'month' => now()->month]));

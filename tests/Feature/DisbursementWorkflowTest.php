@@ -49,9 +49,15 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('Medical assistance payout')
             ->assertDontSee('Relief food pack procurement');
 
-        $this->get(route('disbursements.index', ['search' => '2450.75']))
+        $this->get(route('disbursements.index', ['search' => 'Maria Santos']))
             ->assertOk()
-            ->assertSee('Juan Dela Cruz');
+            ->assertSee('Relief food pack procurement')
+            ->assertDontSee('Medical assistance payout');
+
+        $this->get(route('disbursements.index', ['search' => 'Medical assistance payout']))
+            ->assertOk()
+            ->assertDontSee('Juan Dela Cruz')
+            ->assertSee('No fund requests found');
 
         $this->get(route('disbursements.index', ['status' => 'approved']))
             ->assertOk()
@@ -59,7 +65,63 @@ class DisbursementWorkflowTest extends TestCase
             ->assertDontSee('Medical assistance payout');
     }
 
-    public function test_admin_cannot_create_or_see_create_fund_request_action(): void
+    public function test_fund_requests_can_be_segregated_into_emergency_and_non_emergency_types(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)->post(route('disbursements.store'), [
+            'amount' => 1500,
+            'purpose' => 'Purchase of emergency food packs',
+            'request_type' => 'emergency',
+            'emergency_category' => 'Flood',
+            'recipient' => 'Relief Supplier',
+            'payee_address' => 'Barangay Poblacion',
+            'requested_date' => '2026-12-05',
+        ])->assertRedirect(route('disbursements.index'));
+
+        $this->actingAs($requester)->post(route('disbursements.store'), [
+            'amount' => 3000,
+            'purpose' => 'Purchase of office filing cabinets',
+            'request_type' => 'non_emergency',
+            'recipient' => 'Office Supplier',
+            'payee_address' => 'Barangay Poblacion',
+            'requested_date' => '2026-12-05',
+        ])->assertRedirect(route('disbursements.index'));
+
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'emergency',
+            'emergency_category' => 'Flood',
+        ]);
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'non_emergency',
+            'emergency_category' => null,
+        ]);
+
+        $this->get(route('disbursements.index', ['request_type' => 'non_emergency']))
+            ->assertOk()
+            ->assertSee('Purchase of office filing cabinets')
+            ->assertDontSee('Purchase of emergency food packs');
+    }
+
+    public function test_emergency_requests_require_an_emergency_category(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)
+            ->post(route('disbursements.store'), [
+                'amount' => 1500,
+                'purpose' => 'Emergency supplies',
+                'request_type' => 'emergency',
+                'recipient' => 'Relief Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
+            ])
+            ->assertSessionHasErrors('emergency_category');
+
+        $this->assertDatabaseCount('cash_disbursements', 0);
+    }
+
+    public function test_only_authorized_staff_can_create_fund_requests(): void
     {
         $admin = $this->userWithRole('admin');
 
@@ -74,17 +136,73 @@ class DisbursementWorkflowTest extends TestCase
 
         $this->actingAs($admin)
             ->post(route('disbursements.store'), [
-                'amount' => 1000,
-                'purpose' => 'Admin direct submission attempt',
-                'emergency_category' => 'Other Emergency',
-                'recipient' => 'Test Recipient',
-                'payee_address' => 'Test Address',
-                'requested_date' => '2026-12-03',
+                'amount' => 1500,
+                'purpose' => 'Office supplies',
+                'request_type' => 'non_emergency',
+                'expense_category' => 'office_supplies',
+                'recipient' => 'Office Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
             ])
             ->assertForbidden();
 
-        $this->assertDatabaseMissing('cash_disbursements', [
-            'purpose' => 'Admin direct submission attempt',
+        $this->assertDatabaseCount('cash_disbursements', 0);
+    }
+
+    public function test_missing_documents_can_be_requested_with_a_reason(): void
+    {
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $disbursement->update(['dv_number' => '2026-12-0001']);
+        $voucher = $this->signedVoucher($requester, $disbursement);
+
+        $this->actingAs($admin)
+            ->patch(route('disbursements.documents.request', $disbursement), [
+                'reason' => 'Upload a clearer signed DV showing the Treasurer certification.',
+            ])
+            ->assertRedirect(route('disbursements.show', $disbursement));
+
+        $this->assertDatabaseHas('disbursement_vouchers', [
+            'id' => $voucher->id,
+            'review_status' => 'missing',
+            'review_reason' => 'Upload a clearer signed DV showing the Treasurer certification.',
+        ]);
+        $this->assertDatabaseHas('cash_disbursements', [
+            'id' => $disbursement->id,
+            'signed_voucher_status' => 'missing',
+            'signed_voucher_request_reason' => 'Upload a clearer signed DV showing the Treasurer certification.',
+            'signed_voucher_requested_by' => $admin->id,
+        ]);
+        $this->assertDatabaseHas('security_activity_events', [
+            'action' => 'disbursement_documents_requested',
+            'actor_id' => $admin->id,
+        ]);
+
+        $this->actingAs($requester)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertSee('Additional documents are required before approval.')
+            ->assertSee('Upload a clearer signed DV showing the Treasurer certification.');
+    }
+
+    public function test_new_requests_default_to_non_emergency_and_other_category(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)
+            ->post(route('disbursements.store'), [
+                'amount' => 1500,
+                'purpose' => 'Office filing cabinets',
+                'recipient' => 'Office Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
+            ])
+            ->assertRedirect(route('disbursements.index'));
+
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'non_emergency',
+            'expense_category' => 'other',
+            'emergency_category' => null,
         ]);
     }
 

@@ -1,7 +1,9 @@
 @props(['contribution'])
 
 @can('uploadDeed', $contribution)
-    @if (($contribution->document_review_status === 'missing_deed_admin_review' || (float) $contribution->amount >= 5000)
+    @if ($contribution->donor
+        && $contribution->donor->full_name !== \App\Models\Donor::SYSTEM_PLACEHOLDER_NAME
+        && ($contribution->document_review_status === 'missing_deed_admin_review' || (float) $contribution->amount >= 5000)
         && ! $contribution->evidence->contains('document_type', 'deed_of_donation'))
         <section class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
             <h3 class="text-sm font-semibold text-slate-900">Upload Missing Deed of Donation</h3>

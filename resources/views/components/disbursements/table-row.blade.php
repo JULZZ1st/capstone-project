@@ -14,6 +14,7 @@
         <span class="data-table__secondary max-w-40">By {{ $disbursement->requester?->name ?? 'System' }}</span>
     </td>
     <td><span class="data-table__primary">{{ $disbursement->recipient ?? 'Not provided' }}</span></td>
+    <td class="data-table__number font-semibold text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></td>
     <td>
         <span class="data-table__primary">{{ $disbursement->purpose }}</span>
         @if ($disbursement->notes)
@@ -23,7 +24,7 @@
             <span class="data-table__secondary max-w-64 !text-red-700">Cancellation Reason: {{ $disbursement->void_reason }}</span>
         @endif
     </td>
-    <td class="data-table__number font-semibold text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></td>
+    <td><span class="inline-flex rounded-lg px-2.5 py-1 text-xs font-semibold {{ $disbursement->request_type === 'emergency' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $disbursement->request_type === 'emergency' ? 'Emergency' : 'Non-Emergency' }}</span></td>
     <td>
         <span class="inline-flex max-w-40 rounded-lg px-2.5 py-1 text-xs font-semibold leading-5 {{ $disbursement->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $statusLabel }}</span>
         <span class="sr-only">{{ $disbursement->status }}</span>

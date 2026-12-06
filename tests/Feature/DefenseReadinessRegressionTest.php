@@ -181,7 +181,7 @@ class DefenseReadinessRegressionTest extends TestCase
         $this->post(route('inventory.adjustments.store', $active), [
             'movement_type' => 'stock_out', 'quantity' => 2, 'reason' => 'distribution',
         ])->assertRedirect()->assertSessionDoesntHaveErrors();
-        $this->assertSame('3.00', $active->fresh()->current_quantity);
+        $this->assertSame('3.0000', $active->fresh()->current_quantity);
     }
 
     public function test_custom_categories_can_resolve_multiple_slug_collisions(): void
