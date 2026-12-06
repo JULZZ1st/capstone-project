@@ -37,6 +37,8 @@ class LogContribution
                     'purpose_type' => $type === 'cash' ? 'general' : null,
                     'purpose_name' => null,
                     'payment_method' => $type === 'cash' ? $data['payment_method'] : null,
+                    'instrument_type' => $type === 'cash' && ($data['payment_method'] ?? null) === 'check' ? ($data['instrument_type'] ?? null) : null,
+                    'maturity_date' => $type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ($data['instrument_type'] ?? null) === 'pdc' ? ($data['maturity_date'] ?? null) : null,
                     'payment_method_name' => $type === 'cash' && ($data['payment_method'] ?? null) === 'other'
                         ? ($data['payment_method_name'] ?? null)
                         : null,

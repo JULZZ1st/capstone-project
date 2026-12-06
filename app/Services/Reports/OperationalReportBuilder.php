@@ -68,15 +68,12 @@ class OperationalReportBuilder
         $ledger = BankLedgerEntry::query()
             ->with(['cashbookBankDeposit.sourceContribution', 'matchedContribution', 'matchedDisbursements'])
             ->whereBetween('transaction_date', [$start->toDateString(), $end->toDateString()])
-            ->where(function ($query) {
-                $query->where('transaction_type', 'deposit')->orWhereNull('transaction_type');
-            })
             ->get();
 
         $rows = $ledger->map(function (BankLedgerEntry $entry): array {
             $contribution = $entry->matchedContribution ?: $entry->cashbookBankDeposit?->sourceContribution;
             $disbursement = $entry->matchedDisbursements->first();
-            $isWithdrawal = false;
+            $isWithdrawal = $entry->isWithdrawal();
 
             return [
                 'date' => $entry->transaction_date,
@@ -91,13 +88,13 @@ class OperationalReportBuilder
                     : ($contribution ? route('donations.show', $contribution) : null),
                 'type' => $isWithdrawal ? 'withdrawal' : 'deposit',
                 'amount' => (float) $entry->amount,
-                'status' => $isWithdrawal ? 'Released' : ($entry->cashbook_bank_deposit_id ? 'Deposited' : ($contribution?->status === 'verified' ? 'Verified' : 'Posted')),
+                'status' => $isWithdrawal ? ($entry->status === 'reconciled' ? 'Reconciled' : 'For review') : ($contribution?->payment_method === 'check' && $contribution?->cheque_status === 'Cleared' ? 'Cleared' : ($entry->cashbook_bank_deposit_id ? 'Deposited' : ($contribution?->status === 'verified' ? 'Verified' : 'Posted'))),
                 'reconciliation_status' => str_replace('_', ' ', (string) ($entry->status ?: 'unmatched')),
             ];
         });
 
         $directDonations = Contribution::query()
-            ->where('type', 'cash')->whereIn('payment_method', config('donations.electronic_payment_methods'))
+            ->where('type', 'cash')->whereIn('payment_method', array_values(array_diff(config('donations.electronic_payment_methods'), ['check'])) )
             ->where('status', 'verified')->whereNull('voided_at')->whereDoesntHave('ledgerEntry')
             ->where(function ($query) use ($start, $end) {
                 $query->whereBetween('bank_deposit_date', [$start->toDateString(), $end->toDateString()])
@@ -149,10 +146,10 @@ class OperationalReportBuilder
     {
         $incoming = Contribution::query()->with('donor:id,full_name')->where('type', 'cash')->whereIn('payment_method', ['check', 'cheque', 'pdc'])
             ->whereBetween('received_at', [$start, $end])->when($status && $status !== 'all', fn ($q) => $q->where('cheque_status', $status))->get()
-            ->map(fn (Contribution $row) => ['date' => $row->check_date ?: $row->received_at, 'reference' => $row->check_number ?: $row->reference_number, 'description' => 'Incoming cheque / PDC — '.($row->donor?->full_name ?: 'Unknown donor'), 'type' => 'incoming', 'amount' => (float) $row->amount, 'status' => $row->cheque_status ?: 'uncleared']);
+            ->map(fn (Contribution $row) => ['date' => $row->check_date ?: $row->received_at, 'reference' => $row->check_number ?: $row->reference_number, 'description' => 'Incoming cheque / PDC — '.($row->donor?->full_name ?: 'Unknown donor'), 'type' => 'incoming', 'instrument' => $row->instrument_type, 'instrument_label' => $row->instrumentTypeLabel(), 'maturity_date' => $row->maturity_date, 'amount' => (float) $row->amount, 'status' => $row->cheque_status ?: 'uncleared']);
         $outgoing = CashDisbursementPayment::query()->with('disbursement:id,recipient,purpose')->whereIn('payment_method', ['check', 'cheque', 'pdc'])
             ->whereBetween('payment_date', [$start->toDateString(), $end->toDateString()])->when($status && $status !== 'all', fn ($q) => $q->where('cheque_status', $status))->get()
-            ->map(fn (CashDisbursementPayment $row) => ['date' => $row->payment_date, 'reference' => $row->reference_number, 'description' => 'Outgoing cheque / PDC — '.($row->disbursement?->recipient ?: $row->disbursement?->purpose), 'type' => 'outgoing', 'amount' => (float) $row->amount, 'status' => $row->cheque_status ?: 'issued']);
+            ->map(fn (CashDisbursementPayment $row) => ['date' => $row->payment_date, 'reference' => $row->reference_number, 'description' => 'Outgoing cheque / PDC — '.($row->disbursement?->recipient ?: $row->disbursement?->purpose), 'type' => 'outgoing', 'instrument' => $row->instrument_type, 'instrument_label' => $row->instrumentTypeLabel(), 'maturity_date' => $row->maturity_date, 'amount' => (float) $row->amount, 'status' => $row->cheque_status ?: 'issued']);
         return $incoming->concat($outgoing)->sortByDesc('date')->values();
     }
 
@@ -162,19 +159,19 @@ class OperationalReportBuilder
             ->where('type', 'cash')->whereIn('payment_method', ['check', 'cheque', 'pdc'])->whereNull('voided_at')->get()
             ->map(function (Contribution $row): array {
                 $status = $this->chequeStatus->currentStatusFor($row, 'incoming');
-                return ['date' => $row->check_date ?: $row->received_at, 'cheque_date' => $row->check_date, 'clearing_date' => $status === 'Cleared' ? $row->cheque_status_date : null,
+                return ['date' => $row->check_date ?: $row->received_at, 'cheque_date' => $row->check_date, 'maturity_date' => $row->maturity_date, 'clearing_date' => $status === 'Cleared' ? $row->cheque_status_date : null,
                     'reference' => $row->check_number ?: $row->reference_number, 'description' => $row->donor?->full_name ?: 'Unknown donor', 'linked_record' => $row->reference_number ?: 'Donation #'.$row->id,
-                    'linked_url' => route('donations.show', $row), 'direction' => 'incoming', 'type' => 'Incoming', 'instrument' => $row->payment_method === 'pdc' ? 'pdc' : 'regular_cheque',
-                    'instrument_label' => $row->payment_method === 'pdc' ? 'Post-Dated Cheque (PDC)' : 'Regular Cheque', 'amount' => (float) $row->amount, 'status' => $status];
+                    'linked_url' => route('donations.show', $row), 'direction' => 'incoming', 'type' => 'Incoming', 'instrument' => $row->instrument_type,
+                    'instrument_label' => $row->instrumentTypeLabel(), 'amount' => (float) $row->amount, 'status' => $status];
             });
         $outgoing = CashDisbursementPayment::query()->with(['disbursement.withdrawalMatch'])
             ->whereIn('payment_method', ['check', 'cheque', 'pdc'])->get()
             ->map(function (CashDisbursementPayment $row): array {
                 $status = $this->chequeStatus->currentStatusFor($row, 'outgoing');
-                return ['date' => $row->payment_date, 'cheque_date' => $row->payment_date, 'clearing_date' => $status === 'Cleared' ? $row->cheque_status_date : null,
+                return ['date' => $row->payment_date, 'cheque_date' => $row->payment_date, 'maturity_date' => $row->maturity_date, 'clearing_date' => $status === 'Cleared' ? $row->cheque_status_date : null,
                     'reference' => $row->reference_number, 'description' => $row->disbursement?->recipient ?: ($row->disbursement?->purpose ?: 'Unknown payee'), 'linked_record' => $row->disbursement?->dv_number ?: 'Fund Request #'.$row->cash_disbursement_id,
-                    'linked_url' => $row->disbursement ? route('disbursements.show', $row->disbursement) : null, 'direction' => 'outgoing', 'type' => 'Outgoing', 'instrument' => $row->payment_method === 'pdc' ? 'pdc' : 'regular_cheque',
-                    'instrument_label' => $row->payment_method === 'pdc' ? 'Post-Dated Cheque (PDC)' : 'Regular Cheque', 'amount' => (float) $row->amount, 'status' => $status];
+                    'linked_url' => $row->disbursement ? route('disbursements.show', $row->disbursement) : null, 'direction' => 'outgoing', 'type' => 'Outgoing', 'instrument' => $row->instrument_type,
+                    'instrument_label' => $row->instrumentTypeLabel(), 'amount' => (float) $row->amount, 'status' => $status];
             });
         return $incoming->concat($outgoing)
             ->filter(fn (array $row) => $row['date'] && $row['date']->betweenIncluded($start, $end))

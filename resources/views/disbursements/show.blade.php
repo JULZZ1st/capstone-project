@@ -238,7 +238,7 @@
                             <p class="text-sm font-semibold text-slate-900"><x-format.currency :value="$disbursement->remainingBalance()" prefix="PHP " /> of <x-format.currency :value="$disbursement->amount" prefix="PHP " /></p>
                         </div>
                         @can('recordPayment', $disbursement)
-                            <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-4" data-testid="record-payment-form">
+                            <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-4" data-testid="record-payment-form" data-cheque-payment-form>
                                 @csrf
                                 <p class="text-xs text-slate-500">The current workflow records one full payment only. Partial payments are not supported.</p>
                                 <div class="grid gap-4 sm:grid-cols-3">
@@ -254,12 +254,27 @@
                                     </div>
                                     <div>
                                         <label for="payment_method" class="block text-sm font-medium text-slate-700">Payment Method</label>
-                                        <select id="payment_method" name="payment_method" required class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
+                                        <select id="payment_method" name="payment_method" data-payment-method required class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
                                             <option value="cash" @selected(old('payment_method') === 'cash')>Cash</option>
                                             <option value="check" @selected(old('payment_method') === 'check')>Check</option>
                                             <option value="bank_transfer" @selected(old('payment_method') === 'bank_transfer')>Bank Transfer</option>
                                         </select>
                                         <x-form.error name="payment_method" />
+                                    </div>
+                                    <div data-cheque-instrument-field hidden>
+                                        <label for="payment_instrument_type" class="block text-sm font-medium text-slate-700">Instrument Type</label>
+                                        <select id="payment_instrument_type" name="instrument_type" data-cheque-instrument class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" disabled>
+                                            <option value="">Select instrument type</option>
+                                            <option value="regular_cheque" @selected(old('instrument_type') === 'regular_cheque')>Regular Cheque</option>
+                                            <option value="pdc" @selected(old('instrument_type') === 'pdc')>Post-Dated Cheque (PDC)</option>
+                                        </select>
+                                        <x-form.error name="instrument_type" />
+                                    </div>
+                                    <div data-cheque-maturity-field hidden>
+                                        <label for="payment_maturity_date" class="block text-sm font-medium text-slate-700">Maturity Date</label>
+                                        <input id="payment_maturity_date" name="maturity_date" data-cheque-maturity type="date" value="{{ old('maturity_date') }}" class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" disabled>
+                                        <p class="mt-1 text-xs text-slate-500">A PDC cannot be deposited or cleared before its maturity date.</p>
+                                        <x-form.error name="maturity_date" />
                                     </div>
                                 </div>
                                 <div>

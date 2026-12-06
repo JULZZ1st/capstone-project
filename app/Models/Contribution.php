@@ -24,6 +24,8 @@ class Contribution extends Model
         'purpose_type',
         'purpose_name',
         'payment_method',
+        'instrument_type',
+        'maturity_date',
         'payment_method_name',
         'reference_number',
         'check_number',
@@ -63,6 +65,7 @@ class Contribution extends Model
             'amount' => 'decimal:2',
             'received_at' => 'datetime',
             'check_date' => 'date',
+            'maturity_date' => 'date',
             'bank_deposit_date' => 'date',
             'verified_at' => 'datetime',
             'voided_at' => 'datetime',
@@ -319,6 +322,15 @@ class Contribution extends Model
         return config("donations.payment_methods.{$this->payment_method}")
             ?? config("donations.legacy_payment_methods.{$this->payment_method}")
             ?? ucfirst($this->payment_method);
+    }
+
+    public function instrumentTypeLabel(): string
+    {
+        return match ($this->instrument_type) {
+            'regular_cheque' => 'Regular Cheque',
+            'pdc' => 'Post-Dated Cheque (PDC)',
+            default => 'Not classified',
+        };
     }
 
     public function isVoided(): bool

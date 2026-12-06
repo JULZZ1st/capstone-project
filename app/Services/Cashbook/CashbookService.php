@@ -134,16 +134,25 @@ class CashbookService
     {
         $rows = collect();
 
-        Contribution::query()->with('donor:id,full_name')->where('type', 'cash')->where('status', 'verified')->whereNull('voided_at')
+        Contribution::query()->with(['donor:id,full_name', 'ledgerEntry'])->where('type', 'cash')->where('status', 'verified')->whereNull('voided_at')
             ->whereDate('received_at', '<=', $through->toDateString())->get()->each(function (Contribution $entry) use ($rows, $bankAccount): void {
                 $account = $this->donationAccount($entry);
                 if ($account === null) return;
+                $date = $entry->received_at;
+                $source = 'Verified donation';
+                if (in_array($entry->payment_method, ['check', 'cheque', 'pdc'], true)) {
+                    if ($entry->cheque_status !== 'Cleared' && $entry->ledgerEntry?->status !== 'reconciled') return;
+                    $date = $entry->cheque_status_date ?: $entry->ledgerEntry?->transaction_date ?: $entry->check_date ?: $entry->received_at;
+                    $source = 'Cleared incoming cheque';
+                } elseif ($entry->payment_method === 'bank_transfer') {
+                    $date = $entry->bank_deposit_date ?: $entry->received_at;
+                }
                 $isBank = $account === 'bank';
                 if ($isBank && $bankAccount !== null && (($entry->reconciliation_bank_account ?: $entry->registered_bank_account ?: config('bank_reconciliation.bank_accounts.0')) !== $bankAccount)) return;
                 $amount = (float) $entry->amount;
-                $rows->push($this->row($entry->received_at ?? now(), $entry->reference_number ?: 'CONTRIBUTION-'.$entry->id,
-                    'Verified cash donation - '.($entry->donor?->full_name ?? 'Unknown donor'), $isBank ? 0 : $amount, 0, 0,
-                    $isBank ? $amount : 0, 0, 'Verified donation', $entry->id, $account, $amount, 0));
+                $rows->push($this->row($date ?? now(), $entry->reference_number ?: 'CONTRIBUTION-'.$entry->id,
+                    ($source === 'Cleared incoming cheque' ? 'Cleared cheque - ' : 'Verified cash donation - ').($entry->donor?->full_name ?? 'Unknown donor'), $isBank ? 0 : $amount, 0, 0,
+                    $isBank ? $amount : 0, 0, $source, $entry->id, $account, $amount, 0));
             });
 
         CashDisbursementPayment::query()->with('disbursement:id,purpose,status,voided_at')->whereDate('payment_date', '<=', $through->toDateString())->when($bankAccount !== null, fn ($query) => $query->forBankAccount($bankAccount))
@@ -171,7 +180,7 @@ class CashbookService
     private function donationAccount(Contribution $entry): ?string
     {
         if ($entry->payment_method === 'cash') return 'local';
-        if (in_array($entry->payment_method, ['bank_transfer', 'check'], true)) return 'bank';
+        if (in_array($entry->payment_method, ['bank_transfer', 'check', 'cheque', 'pdc'], true)) return 'bank';
         return filled($entry->reconciliation_bank_account) || filled($entry->registered_bank_account) ? 'bank' : null;
     }
 

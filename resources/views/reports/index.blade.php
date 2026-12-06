@@ -238,11 +238,11 @@
                         @endforeach
                     </div>
                     <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-bold text-slate-900">Cheque Details</h3><span class="text-xs text-slate-500">{{ $operationalReport['count'] }} records</span></div>
-                    <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-[68rem] w-full text-left text-xs"><caption class="sr-only">Cheque and PDC details</caption><thead class="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th class="w-[18%] px-3 py-2.5">Date / Reference</th><th class="w-[20%] px-3 py-2.5">Payee / Donor</th><th class="w-[16%] px-3 py-2.5">Instrument</th><th class="w-[12%] px-3 py-2.5">Direction</th><th class="w-[12%] px-3 py-2.5 text-right">Amount</th><th class="w-[12%] px-3 py-2.5">Status</th><th class="w-[10%] px-3 py-2.5">Clearing Date</th></tr></thead><tbody>
+                    <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-[78rem] w-full text-left text-xs"><caption class="sr-only">Cheque and PDC details</caption><thead class="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th class="w-[16%] px-3 py-2.5">Date / Reference</th><th class="w-[18%] px-3 py-2.5">Payee / Donor</th><th class="w-[14%] px-3 py-2.5">Instrument</th><th class="w-[12%] px-3 py-2.5">Maturity Date</th><th class="w-[10%] px-3 py-2.5">Direction</th><th class="w-[10%] px-3 py-2.5 text-right">Amount</th><th class="w-[10%] px-3 py-2.5">Status</th><th class="w-[10%] px-3 py-2.5">Clearing Date</th></tr></thead><tbody>
                         @forelse($chequePageRows as $row)
-                            <tr class="border-t border-slate-100 align-top hover:bg-slate-50/70"><td class="px-3 py-2.5"><p class="font-semibold text-slate-900">{{ $row['reference'] ?: '—' }}</p><p class="mt-0.5 text-[11px] text-slate-500">{{ optional($row['cheque_date'])->format('M d, Y') }}</p></td><td class="px-3 py-2.5 text-slate-600">@if($row['linked_url'])<a href="{{ $row['linked_url'] }}" class="font-semibold text-blue-700 hover:underline">{{ $row['description'] }}</a>@else{{ $row['description'] }}@endif<p class="mt-0.5 text-[11px] text-slate-500">{{ $row['linked_record'] ?: '—' }}</p></td><td class="px-3 py-2.5 text-slate-600">{{ $row['instrument_label'] }}</td><td class="px-3 py-2.5 {{ $row['direction'] === 'incoming' ? 'text-emerald-700' : 'text-rose-700' }}">{{ $row['type'] }}</td><td class="px-3 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap">₱{{ number_format($row['amount'], 2) }}</td><td class="px-3 py-2.5"><span class="rounded-full px-2 py-1 text-[10px] font-semibold {{ $chequeStatusClass($row['status']) }}">{{ $row['status'] }}</span></td><td class="px-3 py-2.5 text-slate-600">{{ optional($row['clearing_date'])->format('M d, Y') ?: '—' }}</td></tr>
+                            <tr class="border-t border-slate-100 align-top hover:bg-slate-50/70"><td class="px-3 py-2.5"><p class="font-semibold text-slate-900">{{ $row['reference'] ?: '—' }}</p><p class="mt-0.5 text-[11px] text-slate-500">{{ optional($row['cheque_date'])->format('M d, Y') }}</p></td><td class="px-3 py-2.5 text-slate-600">@if($row['linked_url'])<a href="{{ $row['linked_url'] }}" class="font-semibold text-blue-700 hover:underline">{{ $row['description'] }}</a>@else{{ $row['description'] }}@endif<p class="mt-0.5 text-[11px] text-slate-500">{{ $row['linked_record'] ?: '—' }}</p></td><td class="px-3 py-2.5 text-slate-600">{{ $row['instrument_label'] }}</td><td class="px-3 py-2.5 text-slate-600">{{ optional($row['maturity_date'])->format('M d, Y') ?: '—' }}</td><td class="px-3 py-2.5 {{ $row['direction'] === 'incoming' ? 'text-emerald-700' : 'text-rose-700' }}">{{ $row['type'] }}</td><td class="px-3 py-2.5 text-right font-semibold tabular-nums whitespace-nowrap">₱{{ number_format($row['amount'], 2) }}</td><td class="px-3 py-2.5"><span class="rounded-full px-2 py-1 text-[10px] font-semibold {{ $chequeStatusClass($row['status']) }}">{{ $row['status'] }}</span></td><td class="px-3 py-2.5 text-slate-600">{{ optional($row['clearing_date'])->format('M d, Y') ?: '—' }}</td></tr>
                         @empty
-                            <tr><td colspan="7" class="px-3 py-10 text-center text-slate-500">No cheques or PDCs found for the selected filters.</td></tr>
+                            <tr><td colspan="8" class="px-3 py-10 text-center text-slate-500">No cheques or PDCs found for the selected filters.</td></tr>
                         @endforelse
                     </tbody></table></div>
                     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>Showing {{ $chequeRows->count() ? (($chequePage - 1) * 5) + 1 : 0 }}–{{ min($chequePage * 5, $chequeRows->count()) }} of {{ $chequeRows->count() }} records</span><nav class="flex items-center gap-1" aria-label="Cheque pages">@if($chequePage > 1)<a class="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50" href="{{ request()->fullUrlWithQuery(['page' => $chequePage - 1]) }}">Previous</a>@endif @for($page = 1; $page <= $chequePageCount; $page++)<a @class(['rounded border px-2 py-1', 'border-blue-600 bg-blue-600 text-white' => $page === $chequePage, 'border-slate-300 hover:bg-slate-50' => $page !== $chequePage]) href="{{ request()->fullUrlWithQuery(['page' => $page]) }}">{{ $page }}</a>@endfor @if($chequePage < $chequePageCount)<a class="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50" href="{{ request()->fullUrlWithQuery(['page' => $chequePage + 1]) }}">Next</a>@endif</nav></div>
@@ -494,9 +494,15 @@
         (() => {
             const exportMenu = document.querySelector('[data-report-export-menu]');
             if (!exportMenu) return;
-            const closeExport = () => exportMenu.removeAttribute('open');
-            document.addEventListener('click', (event) => {
+            const closeExport = () => {
+                exportMenu.removeAttribute('open');
+                exportMenu.open = false;
+            };
+            const closeWhenOutside = (event) => {
                 if (!exportMenu.contains(event.target)) closeExport();
+            };
+            ['pointerdown', 'mousedown', 'focusin', 'change', 'click'].forEach((eventName) => {
+                document.addEventListener(eventName, closeWhenOutside, true);
             });
             document.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape') {
@@ -505,7 +511,10 @@
                 }
             });
             exportMenu.querySelectorAll('a, button').forEach((option) => {
-                if (!option.matches('[data-report-export-trigger]')) option.addEventListener('click', closeExport);
+                if (!option.matches('[data-report-export-trigger]')) {
+                    option.addEventListener('click', closeExport, true);
+                    option.addEventListener('click', () => window.setTimeout(closeExport, 0));
+                }
             });
         })();
     </script>

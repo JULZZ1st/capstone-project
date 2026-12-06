@@ -22,6 +22,8 @@ class RecordDisbursementPaymentRequest extends FormRequest
             'payment_date' => ['required', 'date'],
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999.99'],
             'payment_method' => ['required', Rule::in(['cash', 'check', 'bank_transfer'])],
+            'instrument_type' => [Rule::excludeIf(fn () => $this->input('payment_method') !== 'check'), Rule::requiredIf(fn () => $this->input('payment_method') === 'check'), Rule::in(['regular_cheque', 'pdc'])],
+            'maturity_date' => [Rule::excludeIf(fn () => $this->input('payment_method') !== 'check' || $this->input('instrument_type') !== 'pdc'), Rule::requiredIf(fn () => $this->input('payment_method') === 'check' && $this->input('instrument_type') === 'pdc'), 'nullable', 'date_format:Y-m-d', 'after_or_equal:payment_date'],
             'bank_account' => ['nullable', 'string', Rule::in(config('bank_reconciliation.bank_accounts', []))],
             'reference_number' => [
                 Rule::requiredIf(fn (): bool => in_array($this->input('payment_method'), ['check', 'bank_transfer'], true)),
@@ -37,6 +39,8 @@ class RecordDisbursementPaymentRequest extends FormRequest
     {
         $this->merge([
             'reference_number' => trim((string) $this->scalarInput('reference_number')) ?: null,
+            'instrument_type' => trim((string) $this->scalarInput('instrument_type')) ?: null,
+            'maturity_date' => trim((string) $this->scalarInput('maturity_date')) ?: null,
         ]);
     }
 }

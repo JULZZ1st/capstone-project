@@ -35,6 +35,14 @@ class BankLedgerEntry extends Model
         'notes',
         'discrepancy_amount',
         'discrepancy_reason',
+        'supporting_document_path',
+        'supporting_document_original_name',
+        'supporting_document_mime_type',
+        'supporting_document_size',
+        'supporting_document_path',
+        'supporting_document_original_name',
+        'supporting_document_mime_type',
+        'supporting_document_size',
     ];
 
     protected function casts(): array

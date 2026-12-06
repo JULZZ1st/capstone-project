@@ -19,7 +19,7 @@
             'label' => 'ACCOUNTING & AUDIT',
             'items' => [
                 ['label' => 'Cashbook', 'icon' => 'document', 'route' => 'cashbook.index', 'active' => 'cashbook.*', 'visible' => $user?->hasRole(['admin', 'staff'])],
-                ['label' => 'Bank Transactions', 'icon' => 'scale', 'route' => 'bank-reconciliation.index', 'active' => 'bank-reconciliation.*', 'visible' => $user?->can('viewAny', \App\Models\BankLedgerEntry::class)],
+                ['label' => 'Bank Transactions', 'icon' => 'scale', 'route' => 'bank-reconciliation.deposits', 'active' => 'bank-reconciliation.*', 'visible' => $user?->can('viewAny', \App\Models\BankLedgerEntry::class)],
             ],
         ],
         [
@@ -85,7 +85,7 @@
                             <a
                                 href="{{ route($item['route']) }}"
                                 title="{{ $item['label'] }}"
-                                @if ($item['route'] === 'bank-reconciliation.index') aria-label="Bank Reconciliation (Bank Transactions)" @endif
+                                @if (in_array($item['route'], ['bank-reconciliation.index', 'bank-reconciliation.deposits'], true)) aria-label="Bank Reconciliation (Bank Transactions)" @endif
                                 class="nav-item group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 {{ $isActive ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-[0_10px_25px_rgba(59,130,246,0.28)] ring-1 ring-inset ring-blue-300/40' : 'text-slate-300 hover:bg-white/6 hover:text-white' }}"
                                 @if ($isActive) aria-current="page" @endif
                             >

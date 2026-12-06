@@ -39,6 +39,7 @@ class MatchWithdrawalDisbursements
                     || $payment->payment_date?->gt($withdrawal->transaction_date)
                     || ($payment->bank_account ?? config('bank_reconciliation.bank_accounts.0')) !== ($withdrawal->bank_account ?? config('bank_reconciliation.bank_accounts.0'))
                     || ($payment->payment_method === 'check' && ! $this->referencesMatch($payment->reference_number, $withdrawal->reference_number))
+                    || ($payment->instrument_type === 'pdc' && $payment->maturity_date !== null && $withdrawal->transaction_date->lt($payment->maturity_date))
                     || ($match && (int) $match->bank_ledger_entry_id !== (int) $withdrawal->id)) {
                     $eligible = false;
                     break;

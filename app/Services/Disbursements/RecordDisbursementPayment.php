@@ -41,6 +41,8 @@ class RecordDisbursementPayment
                 'payment_date' => $data['payment_date'],
                 'amount' => $data['amount'],
                 'payment_method' => $data['payment_method'],
+                'instrument_type' => $data['payment_method'] === 'check' ? ($data['instrument_type'] ?? null) : null,
+                'maturity_date' => $data['payment_method'] === 'check' && ($data['instrument_type'] ?? null) === 'pdc' ? ($data['maturity_date'] ?? null) : null,
                 'reference_number' => $data['reference_number'] ?? null,
                 'released_by' => $releaser->id,
                 'released_at' => now(),

@@ -6,7 +6,7 @@
 
 @section('content')
     <div class="mx-auto max-w-4xl space-y-4">
-        <a href="{{ route('bank-reconciliation.index').'#cheques' }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
+        <a href="{{ route('bank-reconciliation.cheques') }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
 
         <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <header class="border-b border-slate-100 px-5 py-4 sm:px-6">
@@ -19,8 +19,14 @@
                 <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cheque Number</p><p class="mt-1 text-sm font-semibold text-slate-950">{{ $chequeNumber }}</p></div>
                 <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</p><p class="mt-1 text-sm font-semibold text-slate-950">₱{{ number_format($amount, 2) }}</p></div>
                 <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</p><p class="mt-1 text-sm font-semibold text-slate-950">{{ $date ?: '—' }}</p></div>
+                <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Instrument Type</p><p class="mt-1 text-sm font-semibold text-slate-950">{{ $instrumentLabel }}</p></div>
+                <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Maturity Date</p><p class="mt-1 text-sm font-semibold text-slate-950">{{ $maturityDate ?: 'Not recorded' }}</p></div>
                 <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Current Status</p><p class="mt-1 inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">{{ $status }}</p></div>
                 <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Linked Record</p><a href="{{ $linkedUrl }}" class="mt-1 inline-block text-sm font-semibold text-blue-700 hover:text-blue-900">{{ $linkedLabel }}</a></div>
+                @if ($direction === 'Incoming')
+                    <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cashbook Posting</p><p class="mt-1 text-sm font-semibold {{ $cashbookPostingStatus === 'Posted to Cashbook' ? 'text-emerald-700' : 'text-amber-700' }}">{{ $cashbookPostingStatus }}</p></div>
+                    <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Financial Reference</p><p class="mt-1 text-sm font-semibold text-slate-950">{{ $cashbookReference ?: 'Not posted' }}</p>@if($cashbookAccount)<p class="mt-0.5 text-xs text-slate-500">{{ $cashbookAccount }}</p>@endif</div>
+                @endif
             </div>
         </section>
 

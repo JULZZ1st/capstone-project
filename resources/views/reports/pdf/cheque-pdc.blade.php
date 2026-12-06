@@ -12,4 +12,12 @@
 <tr><td colspan="8">No records found for the selected filters.</td></tr>
 @endforelse
 </tbody></table>
+<h2>Instrument Maturity Schedule</h2>
+<table><thead><tr><th>Reference</th><th>Instrument</th><th>Maturity Date</th></tr></thead><tbody>
+@forelse($report['rows'] as $row)
+<tr><td>{{ $row['reference'] ?: 'â€”' }}</td><td>{{ $row['instrument_label'] }}</td><td>{{ optional($row['maturity_date'])->format('Y-m-d') ?: 'Not recorded' }}</td></tr>
+@empty
+<tr><td colspan="3">No records found for the selected filters.</td></tr>
+@endforelse
+</tbody></table>
 </body></html>

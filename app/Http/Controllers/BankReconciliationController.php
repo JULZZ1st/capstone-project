@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\DuplicateBankTransactionsException;
 use App\Http\Requests\BankReconciliation\ImportBankStatementRequest;
 use App\Http\Requests\BankReconciliation\CreateReconciliationPeriodRequest;
 use App\Http\Requests\BankReconciliation\UpdateReconciliationPeriodRequest;
@@ -37,14 +38,97 @@ use App\Services\BankReconciliation\ReconciliationApprovalService;
 use App\Services\BankReconciliation\UpdateChequeStatus;
 use App\Services\Reports\Annex11ExportPolicy;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\View\View;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 class BankReconciliationController extends Controller
 {
+    public function depositsPage(): View
+    {
+        return $this->bankTransactionsPage('deposits');
+    }
+
+    public function withdrawalsPage(): View
+    {
+        return $this->bankTransactionsPage('withdrawals');
+    }
+
+    public function chequesPage(): View
+    {
+        return $this->bankTransactionsPage('cheques');
+    }
+
+    public function reconciliationPage(): View
+    {
+        return $this->bankTransactionsPage('reconciliation');
+    }
+
+    private function bankTransactionsPage(string $activeTab): View
+    {
+        Gate::authorize('viewAny', BankLedgerEntry::class);
+        $data = $this->bankTransactionsData();
+        $allCheques = collect($data['chequeTransactions']);
+        $allRows = collect($data['bankTransactions']);
+        $type = $activeTab === 'withdrawals' ? 'Withdrawal' : 'Deposit';
+        $filtered = $allRows->where('type', $type);
+        $search = strtolower(trim((string) request('search', '')));
+        $status = (string) request('status', '');
+        $period = (string) request('period', '');
+        $dateFrom = request('date_from');
+        $dateTo = request('date_to');
+        $filtered = $filtered
+            ->when($search !== '', fn ($rows) => $rows->filter(fn (array $row): bool => str_contains($row['search'], $search)))
+            ->when($status !== '', fn ($rows) => $rows->filter(fn (array $row): bool => strcasecmp($row['status'], $status) === 0))
+            ->when($period !== '', fn ($rows) => $rows->filter(fn (array $row): bool => str_starts_with((string) $row['date'], $period)))
+            ->when($dateFrom, fn ($rows) => $rows->filter(fn (array $row): bool => (string) $row['date'] >= $dateFrom))
+            ->when($dateTo, fn ($rows) => $rows->filter(fn (array $row): bool => (string) $row['date'] <= $dateTo))
+            ->sortByDesc('date')
+            ->values();
+        $page = max(1, (int) request('page', 1));
+        $paginator = new LengthAwarePaginator($filtered->forPage($page, 5)->values(), $filtered->count(), 5, $page, [
+            'path' => request()->url(), 'query' => request()->query(),
+        ]);
+
+        $chequeFiltered = $allCheques
+            ->when(request('search'), fn ($rows, string $search) => $rows->filter(fn (array $row): bool => str_contains($row['search'], strtolower(trim($search)))))
+            ->when(request('status'), fn ($rows, string $selected) => $rows->filter(fn (array $row): bool => strcasecmp($row['status'], $selected) === 0))
+            ->when(request('period'), fn ($rows, string $selected) => $rows->filter(fn (array $row): bool => $selected === 'this-month'
+                ? str_starts_with((string) $row['date'], now()->format('Y-m'))
+                : ($selected === 'last-month' ? str_starts_with((string) $row['date'], now()->subMonth()->format('Y-m')) : (string) $row['period'] === $selected)))
+            ->when(request('direction'), fn ($rows, string $selected) => $rows->where('direction', $selected))
+            ->when(request('instrument_type'), fn ($rows, string $selected) => $rows->where('instrument_type', $selected))
+            ->when(request('date_from'), fn ($rows, string $date) => $rows->filter(fn (array $row): bool => (string) $row['date'] >= $date))
+            ->when(request('date_to'), fn ($rows, string $date) => $rows->filter(fn (array $row): bool => (string) $row['date'] <= $date))
+            ->sortByDesc('date')
+            ->values();
+        $chequePage = max(1, (int) request('page', 1));
+        $chequePaginator = new LengthAwarePaginator($chequeFiltered->forPage($chequePage, 5)->values(), $chequeFiltered->count(), 5, $chequePage, [
+            'path' => request()->url(), 'query' => request()->query(),
+        ]);
+        $chequeKpis = [
+            'pending' => $chequeFiltered->whereIn('status', ['Received', 'Deposited', 'Pending Clearance', 'Issued'])->count(),
+            'cleared' => $chequeFiltered->where('status', 'Cleared')->count(),
+            'unsuccessful' => $chequeFiltered->whereIn('status', ['Bounced', 'Cancelled'])->count(),
+        ];
+
+        $periodOptions = collect($data['bankPeriodOptions'])->map(fn (string $label, string $value): array => ['value' => $value, 'label' => $label])->values();
+        $statusOptions = $allRows->where('type', $type)->pluck('status')->unique()->sort()->values();
+        $reconciliationPeriods = BankReconciliation::query()->orderByDesc('period_end')->get();
+
+        return view('bank-reconciliation.transactions', [
+            'activeTab' => $activeTab, 'rows' => $paginator, 'filteredTotal' => (float) $filtered->sum('amount'),
+            'filteredCount' => $filtered->count(), 'periodOptions' => $periodOptions, 'statusOptions' => $statusOptions,
+            'reconciliationPeriods' => $reconciliationPeriods, 'bankTransactionTotals' => $data['bankTransactionTotals'],
+            'chequeTransactions' => $activeTab === 'cheques' ? $chequePaginator : $allCheques,
+            'chequeKpis' => $chequeKpis,
+        ]);
+    }
+
     public function createPeriodPage(): View
     {
         Gate::authorize('prepare', BankReconciliation::class);
@@ -74,9 +158,21 @@ class BankReconciliationController extends Controller
         ]);
     }
 
-    public function index(LedgerMatchFinder $matchFinder, WithdrawalMatchSuggestionFinder $withdrawalMatchFinder, Annex11ExportPolicy $annex11Policy): View
+    public function index(LedgerMatchFinder $matchFinder, WithdrawalMatchSuggestionFinder $withdrawalMatchFinder, Annex11ExportPolicy $annex11Policy): View|RedirectResponse
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
+
+        if (! request()->has('period_id') && request()->has('tab')) {
+            $legacyTab = (string) request('tab');
+            $dedicatedRoute = match ($legacyTab) {
+                'outgoing', 'withdrawals' => 'bank-reconciliation.withdrawals',
+                'cheques' => 'bank-reconciliation.cheques',
+                'reconciliation' => 'bank-reconciliation.reconciliation',
+                default => 'bank-reconciliation.deposits',
+            };
+
+            return redirect()->route($dedicatedRoute, request()->except('tab'));
+        }
 
         if (! request()->hasAny(['period_id', 'tab'])) {
             $reconciliationPeriods = BankReconciliation::query()
@@ -352,9 +448,10 @@ class BankReconciliationController extends Controller
                         ? route('donations.show', $entry->matchedContribution ?: $entry->cashbookBankDeposit->sourceContribution)
                         : null,
                     'amount' => (float) $entry->amount,
-                    'status' => $entry->cashbook_bank_deposit_id
-                        ? 'Deposited'
-                        : ($entry->matchedContribution?->status === 'verified' ? 'Verified' : 'Deposited'),
+                    'status' => $entry->matchedContribution?->payment_method === 'check' && $entry->matchedContribution?->cheque_status === 'Cleared'
+                        ? 'Cleared'
+                        : ($entry->cashbook_bank_deposit_id ? 'Deposited' : ($entry->matchedContribution?->status === 'verified' ? 'Verified' : 'Deposited')),
+                    'supportingDocument' => $entry->cashbookBankDeposit?->supporting_document_path ? basename($entry->cashbookBankDeposit->supporting_document_path) : null,
                     'search' => strtolower(implode(' ', array_filter([$entry->reference_number, $entry->description, $source]))),
                 ];
             });
@@ -380,16 +477,35 @@ class BankReconciliationController extends Controller
                 'linkedUrl' => route('donations.show', $contribution),
                 'amount' => (float) $contribution->amount,
                 'status' => 'Verified',
+                'supportingDocument' => null,
                 'search' => strtolower(implode(' ', array_filter([$contribution->reconciliationReference(), $contribution->purpose_name, $contribution->donor?->full_name]))),
             ]);
 
         $deposits = $deposits->concat($directDonations);
 
+        $ledgerWithdrawals = $ledgerEntries->filter(fn (BankLedgerEntry $entry): bool => $entry->transaction_type === 'withdrawal')
+            ->map(function (BankLedgerEntry $entry): array {
+                $request = $entry->matchedDisbursements->first();
+                return [
+                    'date' => $entry->transaction_date?->format('Y-m-d'), 'type' => 'Withdrawal',
+                    'reference' => $entry->reference_number ?: $entry->statement_id,
+                    'purpose' => $entry->description ?: ($request?->purpose ?: 'Bank withdrawal'),
+                    'linked' => $request?->obr_number ?: ($request?->dv_number ?: ($request ? 'Fund Request #'.$request->id : null)),
+                    'linkedUrl' => $request ? route('disbursements.show', $request) : null,
+                    'detailsUrl' => route('bank-reconciliation.withdrawals.show', $entry),
+                    'amount' => (float) $entry->amount,
+                    'status' => $entry->status === 'reconciled' ? 'Reconciled' : 'For review',
+                    'supportingDocument' => $entry->supporting_document_original_name,
+                    'search' => strtolower(implode(' ', array_filter([$entry->reference_number, $entry->description, $request?->purpose, $request?->recipient]))),
+                ];
+            });
+        $matchedDisbursementIds = $ledgerEntries->flatMap(fn (BankLedgerEntry $entry) => $entry->matchedDisbursements->pluck('id'))->unique();
         $withdrawals = CashDisbursementPayment::query()
             ->with('disbursement')
             ->whereIn('payment_method', ['bank_transfer', 'check'])
             ->orderByDesc('payment_date')
             ->get()
+            ->reject(fn (CashDisbursementPayment $payment): bool => $matchedDisbursementIds->contains($payment->cash_disbursement_id))
             ->map(function (CashDisbursementPayment $payment): array {
                 $request = $payment->disbursement;
                 return [
@@ -400,6 +516,7 @@ class BankReconciliationController extends Controller
                     'linked' => $request?->obr_number ?: ($request?->dv_number ?: 'Fund Request #'.$request?->id),
                     'amount' => (float) $payment->amount,
                     'status' => 'Released',
+                    'supportingDocument' => $payment->supporting_document_original_name,
                     'search' => strtolower(implode(' ', array_filter([$payment->reference_number, $request?->purpose, $request?->recipient]))),
                 ];
             });
@@ -416,9 +533,11 @@ class BankReconciliationController extends Controller
                 'linkedUrl' => null,
                 'amount' => (float) $entry->amount,
                 'status' => 'Posted',
+                'supportingDocument' => null,
                 'search' => strtolower(implode(' ', array_filter([$entry->reference_number, $entry->description, $entry->explanation]))),
             ]);
 
+        $withdrawals = $ledgerWithdrawals->concat($withdrawals);
         $transactions = $deposits->concat($withdrawals)->concat($adjustments)->sortByDesc('date')->values();
         $reportingPeriods = $transactions->pluck('date')
             ->filter()
@@ -463,23 +582,25 @@ class BankReconciliationController extends Controller
         }
         $checks = collect();
 
-        Contribution::query()->with(['donor', 'ledgerEntry'])->where('type', 'cash')->where('payment_method', 'check')->whereNull('voided_at')->orderByDesc('check_date')->get()->each(function (Contribution $contribution) use ($checks): void {
-            $status = $contribution->cheque_status ?: ($contribution->ledgerEntry?->status === 'reconciled' ? 'Cleared' : ($contribution->bank_deposit_date ? 'Deposited' : 'Received'));
+        Contribution::query()->with(['donor', 'ledgerEntry'])->where('type', 'cash')->whereIn('payment_method', ['check', 'cheque', 'pdc'])->whereNull('voided_at')->orderByDesc('check_date')->get()->each(function (Contribution $contribution) use ($checks): void {
+            $status = app(UpdateChequeStatus::class)->currentStatusFor($contribution, 'incoming');
             $checks->push([
                 'id' => $contribution->id, 'record_type' => 'incoming',
                 'direction' => 'Incoming', 'date' => ($contribution->check_date ?: $contribution->received_at)?->format('Y-m-d'),
                 'number' => $contribution->check_number ?: '—', 'amount' => (float) $contribution->amount,
+                'instrument_type' => $contribution->instrument_type, 'instrument_label' => $contribution->instrumentTypeLabel(), 'maturity_date' => $contribution->maturity_date?->format('Y-m-d'),
                 'linked' => $contribution->reference_number ?: 'Donation #'.$contribution->id, 'status' => $status,
-                'search' => strtolower(implode(' ', array_filter([$contribution->check_number, $contribution->donor?->full_name, $contribution->reference_number]))), 'period' => ($contribution->check_date ?: $contribution->received_at)?->format('Y-m'),
+                'search' => strtolower(implode(' ', array_filter([$contribution->check_number, $contribution->donor?->full_name, $contribution->reference_number, $contribution->instrumentTypeLabel(), $contribution->maturity_date?->format('Y-m-d')]))), 'period' => ($contribution->check_date ?: $contribution->received_at)?->format('Y-m'),
             ]);
         });
 
-        CashDisbursementPayment::query()->with('disbursement')->where('payment_method', 'check')->orderByDesc('payment_date')->get()->each(function (CashDisbursementPayment $payment) use ($checks): void {
+        CashDisbursementPayment::query()->with('disbursement')->whereIn('payment_method', ['check', 'cheque', 'pdc'])->orderByDesc('payment_date')->get()->each(function (CashDisbursementPayment $payment) use ($checks): void {
             $checks->push([
                 'direction' => 'Outgoing', 'date' => $payment->payment_date?->format('Y-m-d'), 'number' => $payment->reference_number ?: '—',
                 'amount' => (float) $payment->amount, 'linked' => $payment->disbursement?->dv_number ?: 'Fund Request #'.$payment->cash_disbursement_id,
-                'status' => $payment->cheque_status ?: ($payment->disbursement?->withdrawalMatch ? 'Cleared' : 'Issued'),
-                'search' => strtolower(implode(' ', array_filter([$payment->reference_number, $payment->disbursement?->purpose, $payment->disbursement?->recipient]))), 'period' => $payment->payment_date?->format('Y-m'), 'id' => $payment->id, 'record_type' => 'outgoing',
+                'instrument_type' => $payment->instrument_type, 'instrument_label' => $payment->instrumentTypeLabel(), 'maturity_date' => $payment->maturity_date?->format('Y-m-d'),
+                'status' => app(UpdateChequeStatus::class)->currentStatusFor($payment, 'outgoing'),
+                'search' => strtolower(implode(' ', array_filter([$payment->reference_number, $payment->disbursement?->purpose, $payment->disbursement?->recipient, $payment->instrumentTypeLabel(), $payment->maturity_date?->format('Y-m-d')]))), 'period' => $payment->payment_date?->format('Y-m'), 'id' => $payment->id, 'record_type' => 'outgoing',
             ]);
         });
 
@@ -497,29 +618,32 @@ class BankReconciliationController extends Controller
 
     public function updateIncomingChequeStatus(UpdateChequeStatusRequest $request, Contribution $contribution, ReconciliationPeriodGuard $periodGuard, UpdateChequeStatus $updater): RedirectResponse
     {
-        abort_unless($contribution->type === 'cash' && $contribution->payment_method === 'check' && $contribution->voided_at === null, 404);
+        abort_unless($contribution->type === 'cash' && in_array($contribution->payment_method, ['check', 'cheque', 'pdc'], true) && $contribution->voided_at === null, 404);
         $periodGuard->assertMutableDate($request->validated('status_date'));
         $updater->incoming($contribution, $request->validated(), $request->user());
-        return redirect()->to(route('bank-reconciliation.index').'#cheques')->with('success', 'Incoming cheque status updated and audited.');
+        return redirect()->route('bank-reconciliation.cheques')->with('success', 'Incoming cheque status updated and audited.');
     }
 
     public function updateOutgoingChequeStatus(UpdateChequeStatusRequest $request, CashDisbursementPayment $payment, ReconciliationPeriodGuard $periodGuard, UpdateChequeStatus $updater): RedirectResponse
     {
-        abort_unless($payment->payment_method === 'check', 404);
+        abort_unless(in_array($payment->payment_method, ['check', 'cheque', 'pdc'], true), 404);
         $periodGuard->assertMutableDate($request->validated('status_date'));
         $updater->outgoing($payment, $request->validated(), $request->user());
-        return redirect()->to(route('bank-reconciliation.index').'#cheques')->with('success', 'Outgoing cheque status updated and audited.');
+        return redirect()->route('bank-reconciliation.cheques')->with('success', 'Outgoing cheque status updated and audited.');
     }
 
     public function incomingChequeStatusPage(Contribution $contribution, UpdateChequeStatus $updater): View
     {
         Gate::authorize('import', BankLedgerEntry::class);
-        abort_unless($contribution->type === 'cash' && $contribution->payment_method === 'check' && $contribution->voided_at === null, 404);
+        abort_unless($contribution->type === 'cash' && in_array($contribution->payment_method, ['check', 'cheque', 'pdc'], true) && $contribution->voided_at === null, 404);
 
         return view('bank-reconciliation.update-cheque-status', [
             'direction' => 'Incoming',
             'recordType' => 'incoming',
             'record' => $contribution,
+            'instrumentLabel' => $contribution->instrumentTypeLabel(),
+            'maturityDate' => $contribution->maturity_date?->toDateString(),
+            'amount' => (float) $contribution->amount,
             'currentStatus' => $updater->currentStatusFor($contribution, 'incoming'),
             'availableStatuses' => $updater->availableStatusesFor($contribution, 'incoming'),
             'chequeNumber' => $contribution->check_number ?: '—',
@@ -531,12 +655,15 @@ class BankReconciliationController extends Controller
     public function outgoingChequeStatusPage(CashDisbursementPayment $payment, UpdateChequeStatus $updater): View
     {
         Gate::authorize('import', BankLedgerEntry::class);
-        abort_unless($payment->payment_method === 'check', 404);
+        abort_unless(in_array($payment->payment_method, ['check', 'cheque', 'pdc'], true), 404);
 
         return view('bank-reconciliation.update-cheque-status', [
             'direction' => 'Outgoing',
             'recordType' => 'outgoing',
             'record' => $payment,
+            'instrumentLabel' => $payment->instrumentTypeLabel(),
+            'maturityDate' => $payment->maturity_date?->toDateString(),
+            'amount' => (float) $payment->amount,
             'currentStatus' => $updater->currentStatusFor($payment, 'outgoing'),
             'availableStatuses' => $updater->availableStatusesFor($payment, 'outgoing'),
             'chequeNumber' => $payment->reference_number ?: '—',
@@ -548,7 +675,7 @@ class BankReconciliationController extends Controller
     public function incomingChequeDetails(Contribution $contribution): View
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
-        abort_unless($contribution->type === 'cash' && $contribution->payment_method === 'check' && $contribution->voided_at === null, 404);
+        abort_unless($contribution->type === 'cash' && in_array($contribution->payment_method, ['check', 'cheque', 'pdc'], true) && $contribution->voided_at === null, 404);
 
         return $this->chequeDetailsView($contribution, 'Incoming');
     }
@@ -556,7 +683,7 @@ class BankReconciliationController extends Controller
     public function outgoingChequeDetails(CashDisbursementPayment $payment): View
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
-        abort_unless($payment->payment_method === 'check', 404);
+        abort_unless(in_array($payment->payment_method, ['check', 'cheque', 'pdc'], true), 404);
 
         return $this->chequeDetailsView($payment, 'Outgoing');
     }
@@ -564,7 +691,7 @@ class BankReconciliationController extends Controller
     public function incomingChequeStatusDocument(Contribution $contribution)
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
-        abort_unless($contribution->type === 'cash' && $contribution->payment_method === 'check' && $contribution->voided_at === null, 404);
+        abort_unless($contribution->type === 'cash' && in_array($contribution->payment_method, ['check', 'cheque', 'pdc'], true) && $contribution->voided_at === null, 404);
 
         return $this->chequeDocumentResponse($contribution);
     }
@@ -583,6 +710,7 @@ class BankReconciliationController extends Controller
         $status = $record->cheque_status ?: ($isIncoming
             ? ($record->ledgerEntry?->status === 'reconciled' ? 'Cleared' : ($record->bank_deposit_date ? 'Deposited' : 'Received'))
             : ($record->disbursement?->withdrawalMatch()->exists() ? 'Cleared' : 'Issued'));
+        $cashbookLedger = $isIncoming ? $record->ledgerEntry : null;
         $events = SecurityActivityEvent::query()
             ->with('actor')
             ->where('action', 'cheque_status_updated')
@@ -596,7 +724,12 @@ class BankReconciliationController extends Controller
             'chequeNumber' => $isIncoming ? ($record->check_number ?: '—') : ($record->reference_number ?: '—'),
             'date' => ($isIncoming ? $record->check_date : $record->payment_date)?->format('Y-m-d'),
             'amount' => (float) $record->amount,
+            'instrumentLabel' => $record->instrumentTypeLabel(),
+            'maturityDate' => $record->maturity_date?->format('Y-m-d'),
             'status' => $status,
+            'cashbookPostingStatus' => $cashbookLedger ? 'Posted to Cashbook' : ($status === 'Cleared' ? 'Posting unavailable' : 'Not posted until cleared'),
+            'cashbookReference' => $cashbookLedger?->reference_number ?: $cashbookLedger?->statement_id,
+            'cashbookAccount' => $cashbookLedger?->bank_account,
             'linkedUrl' => $isIncoming ? route('donations.show', $record) : route('disbursements.show', $record->cash_disbursement_id),
             'linkedLabel' => $isIncoming ? ($record->reference_number ?: 'Donation #'.$record->id) : ($record->disbursement?->dv_number ?: 'Fund Request #'.$record->cash_disbursement_id),
             'events' => $events,
@@ -684,7 +817,19 @@ class BankReconciliationController extends Controller
             $period->forceFill(['statement_source' => 'scanned', 'statement_document_path' => $path, 'statement_document_original_name' => $statement->getClientOriginalName(), 'statement_document_mime_type' => $statement->getMimeType(), 'statement_document_size' => $statement->getSize(), 'statement_document_uploaded_by' => $request->user()->id, 'statement_document_uploaded_at' => now()])->save();
             \App\Models\SecurityActivityEvent::query()->create(['actor_id' => $request->user()->id, 'action' => 'bank_statement_document_uploaded', 'summary' => "{$request->user()->name} uploaded a scanned bank statement for reconciliation period #{$period->id}.", 'metadata' => ['period_id' => $period->id, 'source' => 'scanned', 'original_name' => $statement->getClientOriginalName()], 'occurred_at' => now()]);
         } elseif ($statement !== null) {
-            $importer->handle($statement, $request->user(), $period);
+            try {
+                $importer->handle($statement, $request->user(), $period);
+            } catch (DuplicateBankTransactionsException $exception) {
+                $this->recordDuplicateImportAudit($request->user(), $period, $exception);
+                return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id])
+                    ->withErrors($exception->errors())
+                    ->with('bank_import_results', [
+                        'rows_submitted' => $exception->rowsSubmitted,
+                        'duplicates_detected' => count($exception->duplicates),
+                        'records_imported' => 0,
+                        'duplicates' => $exception->duplicates,
+                    ]);
+            }
             $path = $statement->store('bank-reconciliations/'.$period->id.'/statements', 'local');
             $period->forceFill(['statement_source' => 'digital', 'statement_document_path' => $path, 'statement_document_original_name' => $statement->getClientOriginalName(), 'statement_document_mime_type' => $statement->getMimeType(), 'statement_document_size' => $statement->getSize(), 'statement_document_uploaded_by' => $request->user()->id, 'statement_document_uploaded_at' => now()])->save();
         }
@@ -717,11 +862,41 @@ class BankReconciliationController extends Controller
         $periodGuard->assertMutableDate($data['transaction_date']);
         abort_unless(\Carbon\Carbon::parse($data['transaction_date'])->betweenIncluded($period->period_start, $period->period_end), 422);
 
-        BankLedgerEntry::query()->create([
-            ...$data,
-            'bank_account' => $period->bank_account,
-            'status' => $data['transaction_type'] === 'withdrawal' ? 'unreconciled' : 'unmatched',
-        ]);
+        DB::transaction(function () use ($data, $request, $period): void {
+            $entry = BankLedgerEntry::query()->create([
+                'statement_id' => $data['statement_id'],
+                'transaction_date' => $data['transaction_date'],
+                'transaction_type' => $data['transaction_type'],
+                'description' => $data['description'],
+                'reference_number' => $data['reference_number'] ?? null,
+                'amount' => $data['amount'],
+                'bank_account' => $period->bank_account,
+                'status' => $data['transaction_type'] === 'withdrawal' ? 'unreconciled' : 'unmatched',
+            ]);
+
+            if ($data['transaction_type'] === 'withdrawal' && $request->hasFile('supporting_document')) {
+                $document = $request->file('supporting_document');
+                $entry->forceFill([
+                    'supporting_document_path' => $document->store('bank-reconciliation/withdrawals/'.$entry->id, 'local'),
+                    'supporting_document_original_name' => $document->getClientOriginalName(),
+                    'supporting_document_mime_type' => $document->getMimeType(),
+                    'supporting_document_size' => $document->getSize(),
+                ])->save();
+            }
+
+            SecurityActivityEvent::query()->create([
+                'actor_id' => $request->user()->id,
+                'action' => 'bank_manual_transaction_recorded',
+                'summary' => "{$request->user()->name} recorded a manual bank {$entry->transaction_type} for reconciliation.",
+                'metadata' => [
+                    'bank_ledger_entry_id' => $entry->id,
+                    'period_id' => $period->id,
+                    'transaction_type' => $entry->transaction_type,
+                    'supporting_document' => $entry->supporting_document_original_name,
+                ],
+                'occurred_at' => now(),
+            ]);
+        });
 
         return back()->with('success', 'Manual bank statement transaction recorded for matching review.');
     }
@@ -850,7 +1025,8 @@ class BankReconciliationController extends Controller
     {
         Gate::authorize('viewAny', BankLedgerEntry::class);
 
-        abort_unless($withdrawal->isWithdrawal() && $withdrawal->isReconciled(), 404);
+        abort_unless($withdrawal->isWithdrawal(), 404);
+        abort_unless((int) $withdrawal->workspace_id === (int) app(WorkspaceContext::class)->requireId(), 404);
 
         $withdrawal->load([
             'matchedDisbursements',
@@ -861,6 +1037,25 @@ class BankReconciliationController extends Controller
             'withdrawal' => $withdrawal,
             'matchedTotal' => $withdrawal->matchedDisbursements->sum(fn ($disbursement) => (float) $disbursement->amount),
         ]);
+    }
+
+    public function withdrawalDocument(BankLedgerEntry $withdrawal)
+    {
+        Gate::authorize('viewAny', BankLedgerEntry::class);
+        abort_unless($withdrawal->isWithdrawal(), 404);
+        abort_unless((int) $withdrawal->workspace_id === (int) app(WorkspaceContext::class)->requireId(), 404);
+        abort_unless(filled($withdrawal->supporting_document_path), 404);
+
+        $storage = Storage::disk('local');
+        abort_unless($storage->exists($withdrawal->supporting_document_path), 404);
+        $filename = addslashes($withdrawal->supporting_document_original_name ?: 'withdrawal-supporting-document');
+        $download = request()->boolean('download');
+
+        return $storage->response(
+            $withdrawal->supporting_document_path,
+            $filename,
+            ['Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename="'.$filename.'"'],
+        );
     }
 
     public function import(ImportBankStatementRequest $request, ImportBankStatement $importer): RedirectResponse
@@ -877,13 +1072,32 @@ class BankReconciliationController extends Controller
                 ]);
             }
         }
-        $count = $importer->handle($request->file('statement'), $request->user(), $period);
+        try {
+            $count = $importer->handle($request->file('statement'), $request->user(), $period);
+        } catch (DuplicateBankTransactionsException $exception) {
+            $this->recordDuplicateImportAudit($request->user(), $period, $exception);
+            $returningToWithdrawals = $request->input('return_tab') === 'outgoing';
+            $routeParameters = $returningToWithdrawals && $period !== null ? ['tab' => 'outgoing'] : [];
+            if ($period !== null) {
+                $routeParameters['period_id'] = $period->id;
+            }
+
+            return redirect()->route($period !== null ? 'bank-reconciliation.index' : ($returningToWithdrawals ? 'bank-reconciliation.withdrawals' : 'bank-reconciliation.reconciliation'), $routeParameters)
+                ->withErrors($exception->errors())
+                ->with('bank_import_results', [
+                    'rows_submitted' => $exception->rowsSubmitted,
+                    'duplicates_detected' => count($exception->duplicates),
+                    'records_imported' => 0,
+                    'duplicates' => $exception->duplicates,
+                ]);
+        }
         if ($period !== null) {
             $statement = $request->file('statement');
             $path = $statement->store('bank-reconciliations/'.$period->id.'/statements', 'local');
             $period->forceFill(['statement_source' => 'digital', 'statement_document_path' => $path, 'statement_document_original_name' => $statement->getClientOriginalName(), 'statement_document_mime_type' => $statement->getMimeType(), 'statement_document_size' => $statement->getSize(), 'statement_document_uploaded_by' => $request->user()->id, 'statement_document_uploaded_at' => now()])->save();
         }
-        $routeParameters = $request->input('return_tab') === 'outgoing'
+        $returningToWithdrawals = $request->input('return_tab') === 'outgoing';
+        $routeParameters = $returningToWithdrawals && $period !== null
             ? ['tab' => 'outgoing']
             : [];
         if ($period !== null) {
@@ -891,7 +1105,7 @@ class BankReconciliationController extends Controller
         }
 
         return redirect()
-            ->route('bank-reconciliation.index', $routeParameters)
+            ->route($period !== null ? 'bank-reconciliation.index' : ($returningToWithdrawals ? 'bank-reconciliation.withdrawals' : 'bank-reconciliation.reconciliation'), $routeParameters)
             ->with('success', "{$count} bank transaction(s) imported successfully.");
     }
 
@@ -915,21 +1129,63 @@ class BankReconciliationController extends Controller
             ->exists();
     }
 
+    private function recordDuplicateImportAudit($user, ?BankReconciliation $period, DuplicateBankTransactionsException $exception): void
+    {
+        SecurityActivityEvent::query()->create([
+            'actor_id' => $user->id,
+            'action' => 'bank_statement_import_rejected_duplicates',
+            'summary' => "{$user->name} rejected a bank statement import because duplicate transactions were detected.",
+            'metadata' => [
+                'rows_submitted' => $exception->rowsSubmitted,
+                'duplicates_detected' => count($exception->duplicates),
+                'period_id' => $period?->id,
+                'duplicates' => $exception->duplicates,
+            ],
+            'occurred_at' => now(),
+        ]);
+    }
+
     public function storeWithdrawal(StoreBankWithdrawalRequest $request, ReconciliationPeriodGuard $periodGuard): RedirectResponse
     {
         $data = $request->validated();
         $periodGuard->assertMutableDate($data['transaction_date']);
 
-        BankLedgerEntry::query()->create([
-            'bank_account' => $data['bank_account'] ?? config('bank_reconciliation.bank_accounts.0'),
-            'statement_id' => $this->withdrawalStatementId($data),
-            'description' => $data['description'],
-            'reference_number' => $data['reference_number'],
-            'amount' => $data['amount'],
-            'transaction_date' => $data['transaction_date'],
-            'transaction_type' => 'withdrawal',
-            'status' => 'unreconciled',
-        ]);
+        DB::transaction(function () use ($data, $request): void {
+            $entry = BankLedgerEntry::query()->create([
+                'bank_account' => $data['bank_account'] ?? config('bank_reconciliation.bank_accounts.0'),
+                'statement_id' => $this->withdrawalStatementId($data),
+                'description' => $data['description'],
+                'reference_number' => $data['reference_number'],
+                'amount' => $data['amount'],
+                'transaction_date' => $data['transaction_date'],
+                'transaction_type' => 'withdrawal',
+                'status' => 'unreconciled',
+            ]);
+
+            if ($request->hasFile('supporting_document')) {
+                $document = $request->file('supporting_document');
+                $entry->forceFill([
+                    'supporting_document_path' => $document->store('bank-reconciliation/withdrawals/'.$entry->id, 'local'),
+                    'supporting_document_original_name' => $document->getClientOriginalName(),
+                    'supporting_document_mime_type' => $document->getMimeType(),
+                    'supporting_document_size' => $document->getSize(),
+                ])->save();
+            }
+
+            SecurityActivityEvent::query()->create([
+                'actor_id' => $request->user()->id,
+                'action' => 'bank_withdrawal_recorded',
+                'summary' => "{$request->user()->name} recorded a bank withdrawal for review.",
+                'metadata' => [
+                    'bank_ledger_entry_id' => $entry->id,
+                    'reference_number' => $entry->reference_number,
+                    'amount' => $entry->amount,
+                    'transaction_date' => $entry->transaction_date?->toDateString(),
+                    'supporting_document' => $entry->supporting_document_original_name,
+                ],
+                'occurred_at' => now(),
+            ]);
+        });
 
         return redirect()
             ->route('bank-reconciliation.index', ['tab' => 'outgoing'])
@@ -942,7 +1198,7 @@ class BankReconciliationController extends Controller
         $matcher->handle($withdrawal, $request->disbursementIds(), $request->user(), $request->validated('discrepancy_reason'));
 
         return redirect()
-            ->route('bank-reconciliation.index', ['tab' => 'outgoing'])
+            ->route('bank-reconciliation.withdrawals')
             ->with('success', 'Withdrawal match selection updated.');
     }
 
@@ -986,7 +1242,7 @@ class BankReconciliationController extends Controller
         );
 
         return redirect()
-            ->route('bank-reconciliation.index')
+            ->route('bank-reconciliation.reconciliation')
             ->with('success', 'Match confirmed successfully. The bank transaction and system record were updated.');
     }
 

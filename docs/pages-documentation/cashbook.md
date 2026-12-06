@@ -58,6 +58,8 @@ For each row:
 - Total Cash Out includes actual released payments and negative bank adjustments.
 
 Cheque statuses in Bank Transactions do not create a second Cashbook posting. Incoming uncleared checks remain outside available cash; outgoing checks use the existing released payment as the single book deduction, including after clearance. Bounced or cancelled checks require the existing audited correction workflow if a Cashbook reversal is necessary.
+
+When an incoming verified cheque or PDC is confirmed Cleared with a status reference and explanation, `ClearIncomingCheque` creates or reuses exactly one reconciled `BankLedgerEntry` linked to the source contribution. The posting uses the configured bank account and clearance date. `CashbookService` recognizes that linked cleared source as bank inflow; it does not create a new donation or Local Treasury transfer. Repeated clearance is idempotent, exact existing unmatched bank rows are reused, and verified Cashbook or reconciliation periods reject the operation before the source status can be committed.
 - Internal Local Treasury-to-LandBank deposits affect the two account balances but do not change combined cash or KPI totals.
 - Beginning balances are carried from all prior supported transactions for the selected workspace/account.
 

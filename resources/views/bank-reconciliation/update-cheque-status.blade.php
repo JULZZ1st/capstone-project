@@ -6,7 +6,7 @@
 
 @section('content')
     <div class="mx-auto max-w-3xl space-y-4">
-        <a href="{{ route('bank-reconciliation.index').'#cheques' }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
+        <a href="{{ route('bank-reconciliation.cheques') }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
 
         @if($errors->any())<x-alert type="error"><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></x-alert>@endif
 
@@ -18,6 +18,14 @@
             </header>
             <form method="POST" enctype="multipart/form-data" action="{{ $formAction }}" class="p-5 sm:p-6" data-cheque-status-form data-cheque-direction="{{ $direction }}">
                 @csrf
+                <div class="mb-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-3">
+                    <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Instrument Type</p><p class="mt-1 font-semibold text-slate-900">{{ $instrumentLabel }}</p></div>
+                    <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</p><p class="mt-1 font-semibold tabular-nums text-slate-900">₱{{ number_format($amount, 2) }}</p></div>
+                    <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Maturity Date</p><p class="mt-1 font-semibold text-slate-900">{{ $maturityDate ? \Carbon\Carbon::parse($maturityDate)->format('M d, Y') : 'Not recorded' }}</p></div>
+                </div>
+                @if ($maturityDate)
+                    <p class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Post-dated cheques cannot be deposited or cleared before their recorded maturity date.</p>
+                @endif
                 <div class="space-y-4">
                     <div>
                         <label for="cheque_status" class="block text-sm font-semibold text-slate-700">New Status</label>
@@ -52,7 +60,7 @@
                     </div>
                 </div>
                 <div class="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
-                    <a href="{{ route('bank-reconciliation.index').'#cheques' }}" class="ui-button ui-button--secondary">Cancel</a>
+                    <a href="{{ route('bank-reconciliation.cheques') }}" class="ui-button ui-button--secondary">Cancel</a>
                     <button class="ui-button ui-button--primary"><x-icon name="check-circle" class="h-4 w-4" />Save Status</button>
                 </div>
             </form>

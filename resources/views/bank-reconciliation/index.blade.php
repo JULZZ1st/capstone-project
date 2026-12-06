@@ -4,6 +4,7 @@
 @section('page-subtitle', 'Manage bank deposits, withdrawals, cheques, and statement reconciliation.')
 @section('content')
 <div class="space-y-5" data-bank-transactions-page>
+    @include('bank-reconciliation.partials.import-results')
     <nav class="flex overflow-x-auto border-b border-slate-200" aria-label="Bank transaction sections">
         @foreach ([['deposits', 'Deposits & Withdrawals'], ['cheques', 'Cheque & PDC Tracker'], ['reconciliation', 'Bank Statement Reconciliation']] as [$key, $label])
             <button type="button" data-bank-tab="{{ $key }}" class="min-w-max border-b-2 border-transparent px-4 py-3 text-sm font-semibold text-slate-500 transition hover:text-blue-700" aria-selected="false">{{ $label }}</button>
@@ -28,6 +29,19 @@
 </div>
 @endsection
 @push('scripts')
+<script>
+(() => {
+    const legacyRoutes = {
+        deposits: @json(route('bank-reconciliation.deposits')),
+        outgoing: @json(route('bank-reconciliation.withdrawals')),
+        withdrawals: @json(route('bank-reconciliation.withdrawals')),
+        cheques: @json(route('bank-reconciliation.cheques')),
+        reconciliation: @json(route('bank-reconciliation.reconciliation')),
+    };
+    const route = legacyRoutes[window.location.hash.slice(1)];
+    if (route) window.location.replace(route);
+})();
+</script>
 <script>
 document.querySelector('[data-dialog-open="new-bank-period-modal"]')?.addEventListener('click', () => {
     window.location.href = @json(route('bank-reconciliation.periods.create'));

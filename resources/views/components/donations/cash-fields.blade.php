@@ -69,6 +69,21 @@
             <input id="check_date" name="check_date" type="date" value="{{ old('check_date') }}" disabled class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
             <x-form.error name="check_date" />
         </div>
+        <div data-payment-method-field="check" hidden class="md:col-span-2">
+            <x-form.label for="instrument_type">Instrument Type</x-form.label>
+            <select id="instrument_type" name="instrument_type" data-cheque-instrument class="mt-1 block h-10 w-full rounded-lg border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" disabled>
+                <option value="">Select instrument type</option>
+                <option value="regular_cheque" @selected(old('instrument_type') === 'regular_cheque')>Regular Cheque</option>
+                <option value="pdc" @selected(old('instrument_type') === 'pdc')>Post-Dated Cheque (PDC)</option>
+            </select>
+            <x-form.error name="instrument_type" />
+        </div>
+        <div data-cheque-maturity-field hidden class="md:col-span-2">
+            <x-form.label for="maturity_date">Maturity Date</x-form.label>
+            <input id="maturity_date" name="maturity_date" data-cheque-maturity type="date" value="{{ old('maturity_date') }}" disabled class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            <p class="mt-1 text-xs text-slate-500">A PDC cannot be deposited or cleared before its maturity date.</p>
+            <x-form.error name="maturity_date" />
+        </div>
         <div data-payment-method-field="check" hidden>
             <x-form.label for="check_photo">Upload Check Photo <span class="font-normal text-slate-400">(optional)</span></x-form.label>
             <input id="check_photo" name="check_photo" type="file" accept="image/jpeg,image/png,image/webp" disabled class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-blue-700">

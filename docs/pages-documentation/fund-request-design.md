@@ -158,3 +158,6 @@ These are confirmed by reading the code, not speculation — each is a real gap 
 - `resources/views/disbursements/{list,create,show}.blade.php`
 - `resources/views/disbursements/pdf/voucher.blade.php`
 - `resources/views/components/disbursements/{table,table-row}.blade.php`
+### Cheque instrument classification (Task 1)
+
+Released cheque payments persist Regular Cheque or Post-Dated Cheque (PDC) in `CashDisbursementPayment.instrument_type`. PDC requires `maturity_date` on or after the payment date. The existing release remains the single financial payment; this task does not add Cashbook posting logic.

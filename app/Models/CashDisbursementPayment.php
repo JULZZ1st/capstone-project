@@ -17,6 +17,8 @@ class CashDisbursementPayment extends Model
         'payment_date',
         'amount',
         'payment_method',
+        'instrument_type',
+        'maturity_date',
         'reference_number',
         'released_by',
         'released_at',
@@ -31,6 +33,7 @@ class CashDisbursementPayment extends Model
     {
         return [
             'payment_date' => 'date',
+            'maturity_date' => 'date',
             'amount' => 'decimal:2',
             'released_at' => 'datetime',
             'cheque_status_date' => 'date',
@@ -59,5 +62,14 @@ class CashDisbursementPayment extends Model
                 $query->orWhereNull('bank_account');
             }
         });
+    }
+
+    public function instrumentTypeLabel(): string
+    {
+        return match ($this->instrument_type) {
+            'regular_cheque' => 'Regular Cheque',
+            'pdc' => 'Post-Dated Cheque (PDC)',
+            default => 'Not classified',
+        };
     }
 }

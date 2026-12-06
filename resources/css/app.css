@@ -210,7 +210,7 @@
 		min-width: 11.5rem;
 		padding-right: 2.5rem;
 	}
-	.report-filter-form--cheque { gap: 0 !important; }
+	.report-filter-form--cheque { gap: 8px !important; flex-wrap: nowrap !important; }
 	.report-filter-form--cheque > div { flex-shrink: 0; }
 	.report-filter-select--cheque-control { flex: 0 0 auto; font-size: 0.75rem; padding-right: 2.25rem; }
 	.report-filter-select--cheque-period { min-width: 6.875rem; width: 6.875rem; }

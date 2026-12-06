@@ -8,6 +8,7 @@ use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Carbon;
 
 class UpdateChequeStatus
 {
@@ -17,6 +18,10 @@ class UpdateChequeStatus
         'Pending Clearance' => ['Cleared', 'Bounced', 'Cancelled'],
         'Issued' => ['Pending Clearance', 'Cleared', 'Bounced', 'Cancelled'],
     ];
+
+    public function __construct(private readonly ClearIncomingCheque $clearIncomingCheque)
+    {
+    }
 
     public function incoming(Contribution $contribution, array $data, User $user): Contribution
     {
@@ -53,6 +58,12 @@ class UpdateChequeStatus
         if ($directionMismatch) {
             throw ValidationException::withMessages(['status' => 'The selected status is not valid for this cheque direction.']);
         }
+        if ($record->instrument_type === 'pdc'
+            && in_array($next, ['Deposited', 'Pending Clearance', 'Cleared'], true)
+            && $record->maturity_date !== null
+            && Carbon::parse($data['status_date'])->lt($record->maturity_date)) {
+            throw ValidationException::withMessages(['status_date' => 'A Post-Dated Cheque cannot be deposited or cleared before its maturity date.']);
+        }
         if (! in_array($next, self::TRANSITIONS[$current] ?? [], true)) {
             throw ValidationException::withMessages(['status' => "The cheque cannot move from {$current} to {$next}. Final statuses require an audited correction workflow."]);
         }
@@ -81,6 +92,10 @@ class UpdateChequeStatus
                 'cheque_status_document_uploaded_by' => $user->id,
                 'cheque_status_document_uploaded_at' => now(),
             ])->save();
+        }
+
+        if ($direction === 'incoming' && $next === 'Cleared') {
+            $this->clearIncomingCheque->handle($record, $data, $user);
         }
 
         SecurityActivityEvent::query()->create([

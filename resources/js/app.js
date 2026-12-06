@@ -443,6 +443,12 @@ document.addEventListener('click', (event) => {
     const message = target.dataset.confirmMessage || match?.[1];
     if (!message) return;
 
+    const exportMenu = target.closest('[data-report-export-menu]');
+    if (exportMenu instanceof HTMLDetailsElement) {
+        exportMenu.removeAttribute('open');
+        exportMenu.open = false;
+    }
+
     event.preventDefault();
     event.stopImmediatePropagation();
     openAppConfirm(
@@ -1188,6 +1194,30 @@ const updateReferenceRequirement = (form) => {
     }
 };
 
+const updateChequeInstrumentFields = (form) => {
+    if (!form) return;
+    const method = form.querySelector('[data-payment-method]')?.value;
+    const instrument = form.querySelector('[data-cheque-instrument]');
+    const instrumentField = form.querySelector('[data-cheque-instrument-field]') || instrument?.closest('[data-payment-method-field]');
+    const maturity = form.querySelector('[data-cheque-maturity]');
+    const maturityField = form.querySelector('[data-cheque-maturity-field]');
+    const isCheck = method === 'check';
+    const isPdc = isCheck && instrument?.value === 'pdc';
+    if (instrumentField) instrumentField.hidden = !isCheck;
+    if (instrument) {
+        instrument.disabled = !isCheck;
+        instrument.required = isCheck;
+        if (!isCheck) instrument.value = '';
+    }
+    if (maturityField) maturityField.hidden = !isPdc;
+    if (maturity) {
+        maturity.disabled = !isPdc;
+        maturity.required = isPdc;
+        if (!isPdc) maturity.value = '';
+        maturity.min = form.querySelector('[name="check_date"], [name="payment_date"]')?.value || '';
+    }
+};
+
 const updateCashPurposeFields = (form) => {
     const isCash = form.querySelector('[data-contribution-type]')?.value === 'cash';
     const purpose = form.querySelector('[data-donation-purpose]')?.value;
@@ -1644,9 +1674,11 @@ document.querySelectorAll('[data-contribution-form]').forEach((form) => {
     updateContributionTabs(form);
     updateContributionSections(form);
     updateReferenceRequirement(form);
+    updateChequeInstrumentFields(form);
     updateCashPurposeFields(form);
     updateCashDocumentRequirements(form);
 });
+document.querySelectorAll('[data-cheque-payment-form]').forEach(updateChequeInstrumentFields);
 
 document.querySelectorAll('[data-evidence-uploader]').forEach(initializeEvidenceUploader);
 
@@ -1733,7 +1765,13 @@ document.addEventListener('change', (event) => {
     }
 
     if (event.target.matches('[data-payment-method]')) {
-        updateReferenceRequirement(event.target.closest('[data-contribution-form]'));
+        const form = event.target.closest('[data-contribution-form]') || event.target.closest('[data-cheque-payment-form]');
+        updateReferenceRequirement(form);
+        updateChequeInstrumentFields(form);
+    }
+
+    if (event.target.matches('[data-cheque-instrument], [name="check_date"], [name="payment_date"]')) {
+        updateChequeInstrumentFields(event.target.closest('[data-contribution-form]') || event.target.closest('[data-cheque-payment-form]'));
     }
 
     if (event.target.matches('[data-donation-purpose], [name="certificate_requested"]')) {

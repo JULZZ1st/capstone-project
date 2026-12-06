@@ -19,14 +19,14 @@
                 <h2 class="mt-1 text-xl font-bold text-slate-950">{{ $barangay_name }}</h2>
                 <p class="mt-1 text-sm text-slate-600">Reporting period: {{ $period_label }} <span class="mx-1 text-slate-300">·</span> Barangay Treasurer: {{ $treasurer_name }}</p>
             </div>
-            <details class="relative shrink-0">
-                <summary class="flex h-10 min-w-[7rem] cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-left text-sm text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1">
+            <details class="relative shrink-0" data-report-export-menu>
+                <summary class="flex h-10 min-w-[7rem] cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-left text-sm text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1" data-report-export-trigger>
                     <span>Export</span><x-icon name="chevron-down" class="h-4 w-4 shrink-0 text-slate-400 transition" />
                 </summary>
                 <div class="absolute right-0 z-30 mt-2 w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg ring-1 ring-slate-950/5">
-                    <a class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700" href="{{ route('cashbook.export.pdf', ['year' => $year, 'month' => $month]) }}"><x-icon name="document" class="h-4 w-4 text-slate-500" />PDF</a>
-                    <a class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700" href="{{ route('cashbook.export.csv', ['year' => $year, 'month' => $month]) }}"><x-icon name="clipboard-list" class="h-4 w-4 text-slate-500" />CSV</a>
-                    <button type="button" class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700" onclick="window.print()"><x-icon name="document" class="h-4 w-4 text-slate-500" />Print</button>
+                    <a class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700" href="{{ route('cashbook.export.pdf', ['year' => $year, 'month' => $month]) }}" data-report-export-option><x-icon name="document" class="h-4 w-4 text-slate-500" />PDF</a>
+                    <a class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700" href="{{ route('cashbook.export.csv', ['year' => $year, 'month' => $month]) }}" data-report-export-option><x-icon name="clipboard-list" class="h-4 w-4 text-slate-500" />CSV</a>
+                    <button type="button" class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700" onclick="window.print()" data-report-export-option><x-icon name="document" class="h-4 w-4 text-slate-500" />Print</button>
                 </div>
             </details>
         </header>
@@ -140,3 +140,34 @@
     </div>
 
 @endsection
+
+@push('scripts')
+<script>
+(() => {
+    const exportMenu = document.querySelector('[data-report-export-menu]');
+    if (!exportMenu) return;
+    const trigger = exportMenu.querySelector('[data-report-export-trigger]');
+    const closeExport = () => {
+        exportMenu.removeAttribute('open');
+        exportMenu.open = false;
+    };
+    const closeWhenOutside = (event) => {
+        if (!exportMenu.contains(event.target)) closeExport();
+    };
+
+    ['pointerdown', 'mousedown', 'focusin', 'change', 'click'].forEach((eventName) => {
+        document.addEventListener(eventName, closeWhenOutside, true);
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            closeExport();
+            trigger?.focus();
+        }
+    });
+    exportMenu.querySelectorAll('[data-report-export-option]').forEach((option) => {
+        option.addEventListener('click', closeExport, true);
+        option.addEventListener('click', () => window.setTimeout(closeExport, 0));
+    });
+})();
+</script>
+@endpush

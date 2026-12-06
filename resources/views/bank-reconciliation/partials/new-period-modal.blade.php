@@ -1,6 +1,6 @@
 @if($dedicatedPage ?? false)
 <div class="mx-auto max-w-3xl space-y-4">
-    <a href="{{ route('bank-reconciliation.index').'#reconciliation' }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
+    <a href="{{ route('bank-reconciliation.reconciliation') }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Bank Transactions</a>
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
     <form method="POST" action="{{ route('bank-reconciliation.periods.store') }}" enctype="multipart/form-data" data-new-period-form class="bg-white">
 @else

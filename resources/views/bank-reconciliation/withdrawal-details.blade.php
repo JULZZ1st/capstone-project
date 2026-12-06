@@ -2,13 +2,13 @@
 
 @section('title', 'Withdrawal Reconciliation Details | '.config('dashboard.barangay_name'))
 @section('page-title', 'Withdrawal Reconciliation Details')
-@section('page-subtitle', 'Read-only details for a finalized outgoing bank reconciliation.')
+@section('page-subtitle', 'Read-only details for an outgoing bank transaction and its reconciliation evidence.')
 
 @section('content')
     <div class="space-y-6">
         <div class="flex items-center justify-between gap-4">
-            <a href="{{ route('bank-reconciliation.index', ['tab' => 'outgoing']) }}" class="text-sm font-semibold text-blue-700 hover:text-blue-900">&larr; Back to Outgoing Funds</a>
-            <span class="inline-flex rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-semibold uppercase text-emerald-800">{{ $withdrawal->status }}</span>
+            <a href="{{ route('bank-reconciliation.withdrawals') }}" class="text-sm font-semibold text-blue-700 hover:text-blue-900">&larr; Back to Outgoing Funds</a>
+            <span class="inline-flex rounded-full {{ $withdrawal->isReconciled() ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }} px-3 py-1.5 text-xs font-semibold uppercase">{{ $withdrawal->status }}</span>
         </div>
 
         <section class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
@@ -20,6 +20,7 @@
                 <div class="sm:col-span-2"><p class="text-xs uppercase tracking-wide text-slate-500">Description</p><p class="mt-1 font-semibold text-slate-900">{{ $withdrawal->description }}</p></div>
                 <div><p class="text-xs uppercase tracking-wide text-slate-500">Reconciled By</p><p class="mt-1 font-semibold text-slate-900">{{ $withdrawal->reconciler?->name ?? trim(($withdrawal->reconciler?->first_name ?? '').' '.($withdrawal->reconciler?->last_name ?? '')) ?: '-' }}</p></div>
                 <div><p class="text-xs uppercase tracking-wide text-slate-500">Reconciled At</p><p class="mt-1 font-semibold text-slate-900">{{ $withdrawal->reconciled_at?->format('Y-m-d H:i') ?? '-' }}</p></div>
+                <div class="sm:col-span-2"><p class="text-xs uppercase tracking-wide text-slate-500">Supporting Document</p>@if($withdrawal->supporting_document_path)<div class="mt-1 flex flex-wrap gap-3"><a href="{{ route('bank-reconciliation.withdrawals.document', $withdrawal) }}" target="_blank" rel="noopener" class="font-semibold text-blue-700 hover:underline">View {{ $withdrawal->supporting_document_original_name }}</a><a href="{{ route('bank-reconciliation.withdrawals.document', [$withdrawal, 'download' => 1]) }}" class="font-semibold text-blue-700 hover:underline">Download</a></div>@else<p class="mt-1 font-semibold text-slate-900">-</p>@endif</div>
             </div>
         </section>
 

@@ -174,3 +174,6 @@ Confirmed by reading the code and tests, not speculation:
 - `config/donations.php`
 - `resources/views/donations/{index,create,show}.blade.php`
 - `resources/views/components/donations/*`
+### Cheque instrument classification (Task 1)
+
+Cash donation cheque entry persists `instrument_type` as Regular Cheque or Post-Dated Cheque (PDC). Selecting PDC reveals the required `maturity_date`; server validation requires it to be on or after `check_date`. Existing nullable source fields preserve historical records without inferred classifications or dates. This workflow records source metadata only and does not add Cashbook posting logic.

@@ -163,8 +163,9 @@
 </template>
 @endif
 <div data-reconciliation-details class="flex min-w-0 flex-col px-4 sm:px-6 lg:px-8">
+    @include('bank-reconciliation.partials.import-results')
     <header class="pb-4">
-        <a href="{{ route('bank-reconciliation.index').'#reconciliation' }}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:ring-offset-2">← Back to Bank Transactions</a>
+        <a href="{{ route('bank-reconciliation.reconciliation') }}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:ring-offset-2">← Back to Bank Transactions</a>
         <div class="mt-4 flex items-start justify-between gap-4">
             <div class="min-w-0">
                 <h2 class="text-xl font-bold tracking-tight text-slate-950">{{ $activePeriod?->period_start?->format('F Y') ?? 'Reconciliation workspace' }}</h2>
@@ -451,10 +452,10 @@
             @if($activePeriod)
                 @if($activePeriod->statement_source === 'scanned' && $activePeriod->isDraft())
                     @can('import', \App\Models\BankLedgerEntry::class)
-                        <form method="POST" action="{{ route('bank-reconciliation.periods.statement-transactions.store', $activePeriod) }}" class="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                        <form method="POST" enctype="multipart/form-data" action="{{ route('bank-reconciliation.periods.statement-transactions.store', $activePeriod) }}" class="rounded-xl border border-blue-200 bg-blue-50 p-4">
                             @csrf
                             <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-semibold text-blue-950">Manual statement encoding</h3><p class="text-xs text-blue-800">Scanned PDFs are not parsed. Encode each reviewed row here; it remains unmatched until confirmed.</p></div><a href="{{ route('bank-reconciliation.periods.statement-document', $activePeriod) }}" target="_blank" rel="noopener" class="rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-blue-800">Preview PDF</a></div>
-                            <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><input name="statement_id" required placeholder="Statement ID" class="rounded-lg border-slate-300 text-sm"><input name="transaction_date" type="date" required class="rounded-lg border-slate-300 text-sm"><select name="transaction_type" class="rounded-lg border-slate-300 text-sm"><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option></select><input name="description" required placeholder="Description" class="rounded-lg border-slate-300 text-sm"><input name="reference_number" placeholder="Reference (optional)" class="rounded-lg border-slate-300 text-sm"><input name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount" class="rounded-lg border-slate-300 text-sm"></div>
+                            <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><input name="statement_id" required placeholder="Statement ID" class="rounded-lg border-slate-300 text-sm"><input name="transaction_date" type="date" required class="rounded-lg border-slate-300 text-sm"><select name="transaction_type" class="rounded-lg border-slate-300 text-sm"><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option></select><input name="description" required placeholder="Description" class="rounded-lg border-slate-300 text-sm"><input name="reference_number" placeholder="Reference (optional)" class="rounded-lg border-slate-300 text-sm"><input name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount" class="rounded-lg border-slate-300 text-sm"><label class="text-xs font-semibold text-slate-600 lg:col-span-2">Withdrawal slip / receipt (optional)<input name="supporting_document" type="file" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"></label></div>
                             <button type="submit" class="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Record for Matching</button>
                         </form>
                     @endcan

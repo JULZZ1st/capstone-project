@@ -45,3 +45,6 @@ After approval, Staff can record the actual full payment when permitted. The pay
 ## Historical documents
 
 Signed documents and their secure backend routes are retained for legal and audit reference. The Staff upload form is active after DV generation and before Admin approval; it is supporting evidence, not a separate progress step.
+### Cheque and PDC fields
+
+When recording a cheque payment, the form displays Instrument Type. Selecting PDC reveals a required Maturity Date and the server rejects an invalid or premature date. Tracker, Cheque Details, Report Generator, PDF, and CSV use the persisted values.

@@ -389,14 +389,14 @@ class ReportController extends Controller
         if ($type === 'bank-transactions') {
             $rows = $report['rows']->map(fn (array $row) => [$row['date']?->format('Y-m-d'), $row['description'], $row['linked_record'], ucfirst($row['type']), number_format($row['amount'], 2, '.', ''), $row['status'], $row['reconciliation_status']]);
         } elseif ($type === 'cheque-pdc') {
-            $rows = $report['rows']->map(fn (array $row) => [$row['cheque_date']?->format('Y-m-d'), $row['clearing_date']?->format('Y-m-d'), $row['reference'], $row['linked_record'], $row['instrument_label'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
+            $rows = $report['rows']->map(fn (array $row) => [$row['cheque_date']?->format('Y-m-d'), $row['maturity_date']?->format('Y-m-d'), $row['clearing_date']?->format('Y-m-d'), $row['reference'], $row['linked_record'], $row['instrument_label'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
         } else {
             $rows = $report['rows']->map(fn (array $row) => [$row['date']?->format('Y-m-d'), $row['reference'], $row['description'], $row['type'], number_format($row['amount'], 2, '.', ''), $row['status']]);
         }
         $rows = $rows instanceof \Illuminate\Support\Collection ? $rows : collect($rows);
         $headers = match ($type) {
             'bank-transactions' => ['Date', 'Description', 'Linked Record', 'Type', 'Amount (PHP)', 'Operational Status', 'Reconciliation Status'],
-            'cheque-pdc' => ['Cheque Date', 'Clearing Date', 'Reference', 'Linked Record', 'Instrument', 'Direction', 'Amount (PHP)', 'Status'],
+            'cheque-pdc' => ['Cheque Date', 'Maturity Date', 'Clearing Date', 'Reference', 'Linked Record', 'Instrument', 'Direction', 'Amount (PHP)', 'Status'],
             default => ['Date', 'Reference', 'Description', 'Type', 'Amount (PHP)', 'Status'],
         };
         return $exporter->handle($rows, $headers, $type.'-'.$request->periodSuffix().'.csv');
