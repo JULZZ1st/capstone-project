@@ -1,12 +1,10 @@
 @props(['items'])
 
-<x-data-table caption="Inventory records" title="Inventory items" :description="'Showing '.$items->count().' of '.$items->total().' items. Check stock levels and record movements.'" min-width="65rem">
+<x-data-table caption="Inventory records" title="Inventory items" :description="'Showing '.$items->count().' of '.$items->total().' items. Check stock levels and record movements.'" min-width="52rem">
     <x-slot:head>
         <x-data-table.heading>Item</x-data-table.heading>
         <x-data-table.heading align="right">Current stock</x-data-table.heading>
         <x-data-table.heading align="right">Est. value / unit</x-data-table.heading>
-        <x-data-table.heading>Reserve level</x-data-table.heading>
-        <x-data-table.heading>Stock status</x-data-table.heading>
         @php($updatedSort = request('sort', 'updated_desc'))
         <x-data-table.heading aria-sort="{{ $updatedSort === 'updated_asc' ? 'ascending' : 'descending' }}">
             <a

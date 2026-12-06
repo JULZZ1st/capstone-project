@@ -78,6 +78,7 @@ class DonorController extends Controller
 
     public function store(StoreDonorRequest $request)
     {
+        Gate::authorize('create', Donor::class);
         $fromDirectory = $request->input('_modal') === 'directory-add-donor-modal';
         $returnRoute = $fromDirectory ? 'donations.index' : 'donors.index';
         $data = $request->donorData();
@@ -125,6 +126,7 @@ class DonorController extends Controller
 
     public function update(UpdateDonorRequest $request, Donor $donor)
     {
+        Gate::authorize('update', $donor);
         $donor->update($request->donorData());
 
         if ($request->expectsJson()) {

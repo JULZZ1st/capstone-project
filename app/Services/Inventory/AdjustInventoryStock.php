@@ -7,12 +7,45 @@ use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class AdjustInventoryStock
 {
+    /**
+     * Record a single release for each selected item in one atomic transaction.
+     *
+     * @param  array<int, array{inventory_item_id: int|string, quantity: int|float|string}>  $lines
+     * @return array<int, InventoryItem>
+     */
+    public function handleStockOutMany(array $lines, array $data, User $user): array
+    {
+        Gate::forUser($user)->authorize('stockOut', InventoryItem::class);
+
+        return DB::transaction(function () use ($lines, $data, $user): array {
+            $updatedItems = [];
+
+            foreach ($lines as $line) {
+                $item = InventoryItem::query()
+                    ->whereKey($line['inventory_item_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $updatedItems[] = $this->handle($item, [
+                    ...$data,
+                    'movement_type' => 'stock_out',
+                    'quantity' => $line['quantity'],
+                ], $user);
+            }
+
+            return $updatedItems;
+        });
+    }
+
     public function handle(InventoryItem $inventoryItem, array $data, User $user): InventoryItem
     {
+        Gate::forUser($user)->authorize('adjustStock', $inventoryItem);
+
         return DB::transaction(function () use ($inventoryItem, $data, $user) {
             $item = InventoryItem::query()
                 ->whereKey($inventoryItem->id)
@@ -24,6 +57,8 @@ class AdjustInventoryStock
                     'movement_type' => 'Stock can only be adjusted for active inventory items.',
                 ]);
             }
+
+            Gate::forUser($user)->authorize('adjustStock', $item);
 
             $quantity = (string) $data['quantity'];
             $baseQuantity = bcmul($quantity, (string) ($item->base_unit_factor ?: 1), 4);

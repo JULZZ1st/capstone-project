@@ -10,6 +10,7 @@ use App\Services\Inventory\PostContributionToInventory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 use Throwable;
 
@@ -21,6 +22,7 @@ class LogContribution
 
     public function handle(array $data, User $user): Contribution
     {
+        Gate::forUser($user)->authorize('create', Contribution::class);
         $storedPaths = [];
 
         try {

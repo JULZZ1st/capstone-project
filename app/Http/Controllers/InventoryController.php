@@ -24,21 +24,14 @@ use App\Models\InventoryStockMovement;
 
 class InventoryController extends Controller
 {
-    public function movements(Request $request): View
+    public function movements(): View
     {
         Gate::authorize('viewAny', InventoryItem::class);
         $query = InventoryStockMovement::query()->with(['inventoryItem:id,sku,name,category,unit,base_unit', 'creator:id,name,first_name,last_name'])
-            ->when($request->filled('type'), fn ($q) => $q->where('movement_type', $request->string('type')))
-            ->when($request->filled('item'), fn ($q) => $q->where('inventory_item_id', $request->integer('item')))
-            ->when($request->filled('category'), fn ($q) => $q->whereHas('inventoryItem', fn ($item) => $item->where('category', $request->string('category'))))
-            ->when($request->filled('date_from'), fn ($q) => $q->whereDate('created_at', '>=', $request->date('date_from')))
-            ->when($request->filled('date_to'), fn ($q) => $q->whereDate('created_at', '<=', $request->date('date_to')))
-            ->when($request->filled('search'), fn ($q) => $q->where(fn ($sub) => $sub->where('transaction_reference', 'like', '%'.$request->string('search').'%')->orWhere('reference_number', 'like', '%'.$request->string('search').'%')->orWhere('reason', 'like', '%'.$request->string('search').'%')->orWhere('responsible_party', 'like', '%'.$request->string('search').'%')->orWhereHas('inventoryItem', fn ($item) => $item->where('name', 'like', '%'.$request->string('search').'%')->orWhere('sku', 'like', '%'.$request->string('search').'%'))))
             ->latest('created_at')->latest('id');
+
         return view('inventory.movements', [
-            'movements' => $query->paginate(30)->withQueryString(),
-            'filters' => $request->only(['type','item','category','date_from','date_to','search']),
-            'categories' => InventoryCategory::query()->active()->orderBy('label')->get(['key','label']),
+            'movements' => $query->paginate(30),
         ]);
     }
 
@@ -79,7 +72,6 @@ class InventoryController extends Controller
             ->when(($filters['stock_status'] ?? null) === 'low_stock', fn ($q) => $q->lowStock())
             ->when(($filters['stock_status'] ?? null) === 'out_of_stock', fn ($q) => $q->outOfStock())
             ->when(isset($filters['classification']), fn ($q) => $q->where('classification', $filters['classification']))
-            ->when(isset($filters['storage_location']), fn ($q) => $q->where('storage_location', $filters['storage_location']))
             ->when(isset($filters['subcategory_id']), fn ($q) => $q->where('inventory_subcategory_id', $filters['subcategory_id']))
             ->orderByRaw(
                 'CASE
@@ -107,10 +99,6 @@ class InventoryController extends Controller
             'filters' => $filters,
             'filterCategories' => InventoryCategory::query()
                 ->active()
-                ->where(fn ($query) => $query
-                    ->whereIn('key', ['food', 'medical_supplies', 'water_beverages', 'other'])
-                    ->orWhereNotIn('key', array_keys(config('inventory.categories'))))
-                ->orderByRaw('CASE WHEN inventory_categories.key = "other" THEN 1 ELSE 0 END')
                 ->orderBy('label')
                 ->get(),
             ...$this->referenceData(),
@@ -120,10 +108,8 @@ class InventoryController extends Controller
                 'low' => InventoryItem::query()->lowStock()->count(),
                 'empty' => InventoryItem::query()->outOfStock()->count(),
                 'returnable' => InventoryItem::query()->where('classification', 'returnable')->count(),
-                'outstanding' => InventoryStockMovement::query()->where('movement_type', 'stock_out')->whereNotNull('expected_return_at')->selectRaw('COALESCE(SUM(quantity - returned_quantity), 0) as total')->value('total'),
             ],
             'filterSubcategories' => \App\Models\InventorySubcategory::query()->active()->orderBy('label')->get(['id','label']),
-            'filterLocations' => InventoryItem::query()->whereNotNull('storage_location')->distinct()->orderBy('storage_location')->pluck('storage_location'),
         ]);
     }
 

@@ -316,7 +316,12 @@ class DonationPortalController extends Controller
                 $inventoryPoster->handle($contribution, $request->user());
             }
 
-            $this->audit($request->user(), 'cash_donation_verified', $contribution, "{$request->user()->name} verified cash donation {$contribution->receipt_number}.");
+            $this->audit(
+                $request->user(),
+                $contribution->isCash() ? 'cash_donation_verified' : 'in_kind_donation_verified',
+                $contribution,
+                "{$request->user()->name} verified donation {$contribution->receipt_number}."
+            );
         });
 
         return redirect()

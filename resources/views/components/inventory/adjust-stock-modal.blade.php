@@ -21,10 +21,6 @@
                     <span class="text-slate-500">Current stock</span>
                     <span class="font-semibold text-slate-950">{{ number_format((float) $item->current_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001), 2) }} {{ config('inventory.units.'.$item->unit, $item->unit) }}</span>
                 </div>
-                <div class="mt-2 flex items-center justify-between gap-3">
-                    <span class="text-slate-500">Status</span>
-                    <x-inventory.status-badge :status="$item->stockStatus()" />
-                </div>
             </div>
 
             <div class="grid gap-4 md:grid-cols-2">
