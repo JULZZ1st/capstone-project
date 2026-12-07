@@ -117,11 +117,6 @@ class DonationPortalController extends Controller
             'contributions' => $contributions,
             'filters' => $filters,
             'availableDonationTypes' => config('donations.types'),
-            'filterDonors' => Donor::query()
-                ->active()
-                ->orderBy('full_name')
-                ->get(['id', 'full_name']),
-            'filterCategories' => config('donations.item_main_categories'),
             'donationSummary' => [
                 'monetary_total' => $monetaryTotal,
                 'cash_total' => $cashTotal,

@@ -80,6 +80,7 @@ class PostContributionToInventory
         }
 
         $quantityBefore = (float) $inventoryItem->current_quantity;
+        $totalBefore = (float) ($inventoryItem->total_quantity ?? $inventoryItem->current_quantity);
         $baseUnit = $item->base_unit ?: ($inventoryItem->base_unit ?: $inventoryItem->unit);
         $baseQuantity = (float) ($item->equivalent_quantity
             ?? round($quantity * (float) ($item->conversion_factor ?: 1), 4));
@@ -113,7 +114,8 @@ class PostContributionToInventory
         }
 
         $inventoryItem->forceFill([
-            'quantity' => (int) round($quantityAfter),
+            'quantity' => round($totalBefore + $baseQuantity, 4),
+            'total_quantity' => round($totalBefore + $baseQuantity, 4),
             'current_quantity' => $quantityAfter,
             'last_movement_at' => now(),
             'updated_by' => $user->id,
@@ -176,6 +178,7 @@ class PostContributionToInventory
             'base_unit' => $item->base_unit ?: $item->unit,
             'base_unit_factor' => 1,
             'quantity' => 0,
+            'total_quantity' => 0,
             'current_quantity' => 0,
             'minimum_reserve_quantity' => 0,
             'estimated_unit_value' => $unitValue,

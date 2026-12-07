@@ -25,7 +25,7 @@ class RepairMissingBusinessTables extends Command
 
     private const INVENTORY_COLUMNS = [
         'id', 'name', 'category', 'inventory_subcategory_id', 'unit', 'quantity',
-        'current_quantity', 'minimum_reserve_quantity', 'estimated_unit_value',
+        'total_quantity', 'current_quantity', 'minimum_reserve_quantity', 'estimated_unit_value',
         'expires_at', 'batch_number', 'storage_location', 'notes', 'description',
         'received_at', 'last_audited_at', 'last_movement_at', 'status', 'created_by',
         'updated_by', 'created_at', 'updated_at',
@@ -138,6 +138,7 @@ class RepairMissingBusinessTables extends Command
                 $table->unsignedBigInteger('inventory_subcategory_id')->nullable();
                 $table->string('unit')->default(config('inventory.defaults.unit'));
                 $table->integer('quantity')->default(0);
+                $table->decimal('total_quantity', 14, 4)->default(0);
                 $table->decimal('current_quantity', 12, 2)->default(0);
                 $table->decimal('minimum_reserve_quantity', 12, 2)->default(0);
                 $table->decimal('estimated_unit_value', 12, 2)->nullable();

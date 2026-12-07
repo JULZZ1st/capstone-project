@@ -34,6 +34,10 @@
         $date = request('date', now()->toDateString());
         $periodId = request('period_id', $reconciliationPeriods->first()?->id);
         $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date];
+        if ($reportType === 'inventory' && $periodType === 'custom_range') {
+            $exportParams['from'] = request('from');
+            $exportParams['to'] = request('to');
+        }
         if (filled($bankAccount)) $exportParams['bank_account'] = $bankAccount;
         if (filled($status)) $exportParams['status'] = $status;
         if (filled($transactionType)) $exportParams['transaction_type'] = $transactionType;
@@ -68,6 +72,9 @@
         };
     @endphp
     <div class="report-page flex h-full min-h-0 flex-col gap-4">
+        @if ($errors->any())
+            <x-alert type="error">{{ $errors->first() }}</x-alert>
+        @endif
         <p class="sr-only">Legacy report routes remain available: Financial Ledgers, Reconciliation Report, Philanthropy Roster
             @if(auth()->user()->hasRole('admin'))
                 , Financial Report, and Audit Trail Report
@@ -108,8 +115,16 @@
                     </div>
                 </div>
                 @if (in_array($tab, $monthTabs, true) || in_array($reportType, ['cashbook', 'bank-transactions', 'cheque-pdc', 'fund-requests', 'donations'], true))
-                    <div><label for="report-period-type" class="sr-only">Report period</label><select id="report-period-type" name="period_type" @class(['report-filter-select', 'report-filter-select--cheque-control', 'report-filter-select--cheque-period' => $reportType === 'cheque-pdc']) data-report-autosubmit><option value="monthly" @selected($periodType === 'monthly')>Monthly</option><option value="daily" @selected($periodType === 'daily')>Daily</option><option value="yearly" @selected($periodType === 'yearly')>Yearly</option></select></div>
-                    @if ($periodType === 'daily')
+                    <div><label for="report-period-type" class="sr-only">Report period</label><select id="report-period-type" name="period_type" @class(['report-filter-select', 'report-filter-select--cheque-control', 'report-filter-select--cheque-period' => $reportType === 'cheque-pdc']) @if($reportType === 'inventory') data-report-inventory-period @else data-report-autosubmit @endif><option value="monthly" @selected($periodType === 'monthly')>Monthly</option><option value="daily" @selected($periodType === 'daily')>Daily</option><option value="yearly" @selected($periodType === 'yearly')>Yearly</option>@if($reportType === 'inventory')<option value="custom_range" @selected($periodType === 'custom_range')>Custom Date Range</option>@endif</select></div>
+                    @if ($reportType === 'inventory')
+                        <div class="flex flex-wrap items-center gap-2 @if($periodType !== 'custom_range') hidden @endif" data-report-inventory-custom-fields>
+                            <div><label for="inventory-from" class="sr-only">Start date</label><input id="inventory-from" name="from" type="date" value="{{ request('from') }}" class="report-filter-input" data-report-inventory-date></div>
+                            <div><label for="inventory-to" class="sr-only">End date</label><input id="inventory-to" name="to" type="date" value="{{ request('to') }}" class="report-filter-input" data-report-inventory-date></div>
+                        </div>
+                    @endif
+                    @if ($periodType === 'custom_range' && $reportType === 'inventory')
+                        {{-- The custom date inputs above replace the month and year controls. --}}
+                    @elseif ($periodType === 'daily')
                         <div><label for="report-date" class="sr-only">Report date</label><input id="report-date" name="date" type="date" value="{{ $date }}" class="report-filter-input" data-report-autosubmit></div>
                     @else
                         @if ($periodType === 'monthly')
@@ -298,60 +313,103 @@
                 </div>
             </section>
         <?php elseif ($tab === 'inventory'): ?>
-            <section class="space-y-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-emerald-50 via-white to-white px-5 py-4">
-                    <div class="flex items-center gap-3">
-                        <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700" aria-hidden="true">
-                            <x-icon name="archive" class="h-5 w-5" />
-                        </span>
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">Inventory Report</p>
-                            <h2 class="mt-0.5 text-lg font-bold text-slate-950">{{ $inventoryReport['period_label'] }}</h2>
-                            <p class="mt-0.5 text-sm text-slate-500">Stock levels, movements, and item condition</p>
-                        </div>
+            <section class="space-y-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                <header class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">{{ config('dashboard.barangay_name') }}</p>
+                        <h2 class="mt-1 text-xl font-bold text-slate-950">Inventory Report</h2>
+                        <p class="mt-1 text-sm text-slate-600">{{ $inventoryReport['period_label'] }}</p>
+                        <p class="mt-1 text-xs text-slate-400">Generated {{ $inventoryReport['generated_at']->format('M j, Y H:i') }}</p>
                     </div>
-                    <span class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
-                        {{ $inventoryReport['items']->count() }} {{ \Illuminate\Support\Str::plural('item', $inventoryReport['items']->count()) }}
-                    </span>
-                </div>
-                <div class="grid gap-3 px-5 sm:grid-cols-2 lg:grid-cols-4">
-                    @foreach ([['In-kind Received', $inventoryReport['movement_totals']['in_kind_received']], ['Stock-in', $inventoryReport['movement_totals']['stock_in']], ['Stock-out', $inventoryReport['movement_totals']['stock_out']], ['Current Stock', $inventoryReport['movement_totals']['current_stock']], ['Low Items', $inventoryReport['movement_totals']['low_stock']], ['Critical Items', $inventoryReport['movement_totals']['critical_stock']], ['Expired Items', $inventoryReport['movement_totals']['expired']]] as [$label, $value])
-                        <div @class([
-                            'rounded-lg border p-3',
-                            'border-amber-200 bg-amber-50/70' => $label === 'Low Items',
-                            'border-rose-200 bg-rose-50/70' => in_array($label, ['Critical Items', 'Expired Items'], true),
-                            'border-slate-100 bg-slate-50' => !in_array($label, ['Low Items', 'Critical Items', 'Expired Items'], true),
-                        ])>
+                    <span class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">{{ $inventoryReport['items']->count() }} tracked items</span>
+                </header>
+
+                <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Inventory movement summary">
+                    @foreach ([['Total Items Received', $inventoryReport['movement_totals']['in_kind_received'], 'text-emerald-700'], ['Total Items Released', $inventoryReport['movement_totals']['stock_out'], 'text-amber-700'], ['Total Items Returned', $inventoryReport['movement_totals']['returned'], 'text-blue-700'], ['Current Available Stock', $inventoryReport['movement_totals']['current_available_stock'], 'text-violet-700']] as [$label, $value, $tone])
+                        <article class="rounded-lg border border-slate-200 bg-slate-50 p-3">
                             <p class="text-xs font-semibold text-slate-500">{{ $label }}</p>
-                            <p class="mt-2 text-xl font-bold text-slate-950">{{ is_float($value) ? number_format($value, 2) : number_format($value) }}</p>
-                        </div>
+                            <p class="mt-2 text-base font-bold {{ $tone }}">{{ $value }}</p>
+                            <p class="mt-1 text-[11px] text-slate-400">Amounts stay separated by unit.</p>
+                        </article>
                     @endforeach
                 </div>
-                <div class="min-w-0 px-5 pb-5">
-                    <x-data-table caption="Inventory report records" min-width="47rem" class="report-table" style="--report-table-offset: 27rem">
-<x-slot:head><x-data-table.heading>Item</x-data-table.heading>
-<x-data-table.heading>Category</x-data-table.heading>
-<x-data-table.heading align="right">Current Stock</x-data-table.heading>
-<x-data-table.heading align="right">Minimum Reserve</x-data-table.heading>
-<x-data-table.heading>Status</x-data-table.heading>
-<x-data-table.heading>Expires</x-data-table.heading>
-</x-slot:head>
 
-                            @forelse ($inventoryReport['items'] as $item)
-                                <tr class="border-t border-slate-100 hover:bg-slate-50/70">
-                                    <td class="p-3 font-medium text-slate-900">{{ $item->name }}</td>
-                                    <td class="p-3 text-slate-600">{{ config('inventory.categories.'.$item->category, $item->category) }}</td>
-                                    <td class="data-table__number font-semibold text-slate-900">{{ number_format((float) $item->current_quantity, 2) }} {{ $item->unit }}</td>
-                                    <td class="data-table__number">{{ number_format((float) $item->minimum_reserve_quantity, 2) }}</td>
-                                    <td class="p-3"><x-inventory.status-badge :status="$item->stockStatus()" /></td>
-                                    <td class="p-3 text-slate-600">{{ $item->expires_at?->format('M d, Y') ?? '—' }}</td>
-                                </tr>
-                            @empty
-                                <x-data-table.empty :columns="6" title="No inventory items found." />
-                            @endforelse
+                <section class="space-y-3">
+                    <div><h3 class="text-base font-bold text-slate-900">Category Summary Comparison</h3><p class="text-xs text-slate-500">Received, released, and returned quantities are grouped by category, subcategory, item, and unit.</p></div>
+                    @forelse ($inventoryReport['category_summary'] as $category)
+                        <div class="overflow-hidden rounded-lg border border-slate-200">
+                            <h4 class="bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-900">{{ $category['label'] }}</h4>
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full text-left text-xs">
+                                    <thead class="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th class="px-3 py-2">Subcategory / Item</th><th class="px-3 py-2">SKU</th><th class="px-3 py-2 text-right">Received</th><th class="px-3 py-2 text-right">Released</th><th class="px-3 py-2 text-right">Returned</th><th class="px-3 py-2">Unit</th></tr></thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach ($category['subcategories'] as $subcategory)
+                                            <tr class="bg-slate-50/70"><th colspan="6" class="px-3 py-2 text-left font-semibold text-slate-700">{{ $subcategory['label'] }}</th></tr>
+                                            @foreach ($subcategory['items'] as $summaryItem)
+                                                <tr><td class="px-3 py-2 pl-6">{{ $summaryItem['item'] }}</td><td class="px-3 py-2 text-slate-500">{{ $summaryItem['sku'] ?: '—' }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($summaryItem['received'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($summaryItem['released'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($summaryItem['returned'], 2) }}</td><td class="px-3 py-2">{{ $summaryItem['unit'] }}</td></tr>
+                                            @endforeach
+                                            @foreach ($subcategory['totals'] as $unit => $totals)
+                                                <tr class="bg-slate-50 font-semibold"><td colspan="2" class="px-3 py-2">Subtotal · {{ $subcategory['label'] }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($totals['received'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($totals['released'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($totals['returned'], 2) }}</td><td class="px-3 py-2">{{ $unit }}</td></tr>
+                                            @endforeach
+                                        @endforeach
+                                        @foreach ($category['totals'] as $unit => $totals)
+                                            <tr class="bg-emerald-50/60 font-bold text-emerald-950"><td colspan="2" class="px-3 py-2">Category Total · {{ $category['label'] }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($totals['received'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($totals['released'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($totals['returned'], 2) }}</td><td class="px-3 py-2">{{ $unit }}</td></tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-500">No category activity was recorded during this period.</p>
+                    @endforelse
+                </section>
 
-</x-data-table>
-                </div>
+                <section class="space-y-3">
+                    <div><h3 class="text-base font-bold text-slate-900">Opening and Closing Available Balances</h3><p class="text-xs text-slate-500">Closing is calculated at the end of the selected period; current stock above reflects the latest recorded balance.</p></div>
+                    <div class="overflow-x-auto rounded-lg border border-slate-200">
+                        <table class="min-w-full text-left text-xs"><thead class="bg-slate-50 uppercase text-[10px] tracking-wide text-slate-500"><tr><th class="px-3 py-2">Item / SKU</th><th class="px-3 py-2">Category / Subcategory</th><th class="px-3 py-2">Unit</th><th class="px-3 py-2 text-right">Opening</th><th class="px-3 py-2 text-right">Closing</th><th class="px-3 py-2 text-right">Current</th></tr></thead><tbody class="divide-y divide-slate-100">
+                            @forelse ($inventoryReport['balances'] as $balance)
+                                <tr><td class="px-3 py-2 font-medium">{{ $balance['item'] }} <span class="text-slate-400">{{ $balance['sku'] }}</span></td><td class="px-3 py-2">{{ $balance['category'] }} / {{ $balance['subcategory'] }}</td><td class="px-3 py-2">{{ $balance['unit'] }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($balance['opening'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($balance['closing'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($balance['current_available'], 2) }}</td></tr>
+                            @empty<tr><td colspan="6" class="px-3 py-4 text-center text-slate-500">No balances found.</td>@endforelse
+                        </tbody></table>
+                    </div>
+                </section>
+
+                <section class="space-y-3">
+                    <h3 class="text-base font-bold text-slate-900">Verified In-Kind Donations Received</h3>
+                    <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-full text-left text-xs"><thead class="bg-slate-50 uppercase text-[10px] tracking-wide text-slate-500"><tr><th class="px-3 py-2">Date / Reference</th><th class="px-3 py-2">Donor</th><th class="px-3 py-2">Item / SKU</th><th class="px-3 py-2">Category / Subcategory</th><th class="px-3 py-2 text-right">Quantity</th><th class="px-3 py-2">Unit</th><th class="px-3 py-2">Status / Recorded By</th></tr></thead><tbody class="divide-y divide-slate-100">
+                        @forelse ($inventoryReport['received_donations'] as $row)
+                            <tr><td class="px-3 py-2">{{ $row['date']?->format('M j, Y') }}<div class="text-slate-500">{{ $row['reference'] }}</div></td><td class="px-3 py-2">{{ $row['donor'] }}</td><td class="px-3 py-2">{{ $row['item'] }}<div class="text-slate-500">{{ $row['sku'] }}</div></td><td class="px-3 py-2">{{ $row['category'] }}<div class="text-slate-500">{{ $row['subcategory'] }}</div></td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['quantity'], 2) }}</td><td class="px-3 py-2">{{ $row['unit'] }}</td><td class="px-3 py-2">{{ $row['status'] }}<div class="text-slate-500">{{ $row['recorded_by'] }}</div></td></tr>
+                        @empty<tr><td colspan="7" class="px-3 py-4 text-center text-slate-500">No verified in-kind donations were received in this period.</td>@endforelse
+                    </tbody></table></div>
+                </section>
+
+                <section class="space-y-3">
+                    <h3 class="text-base font-bold text-slate-900">Stock-Out / Released Items</h3>
+                    <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-full text-left text-xs"><thead class="bg-slate-50 uppercase text-[10px] tracking-wide text-slate-500"><tr><th class="px-3 py-2">Date / Reference</th><th class="px-3 py-2">Item / SKU</th><th class="px-3 py-2">Category / Subcategory</th><th class="px-3 py-2 text-right">Quantity</th><th class="px-3 py-2">Unit</th><th class="px-3 py-2">Purpose</th><th class="px-3 py-2">Responsible Staff</th></tr></thead><tbody class="divide-y divide-slate-100">
+                        @forelse ($inventoryReport['released_items'] as $row)
+                            <tr><td class="px-3 py-2">{{ $row['date']->format('M j, Y') }}<div class="text-slate-500">{{ $row['reference'] }}</div></td><td class="px-3 py-2">{{ $row['item'] }}<div class="text-slate-500">{{ $row['sku'] }}</div></td><td class="px-3 py-2">{{ $row['category'] }}<div class="text-slate-500">{{ $row['subcategory'] }}</div></td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['quantity'], 2) }}</td><td class="px-3 py-2">{{ $row['unit'] }}</td><td class="px-3 py-2">{{ $row['purpose_source'] }}</td><td class="px-3 py-2">{{ $row['recorded_by'] }}</td></tr>
+                        @empty<tr><td colspan="7" class="px-3 py-4 text-center text-slate-500">No stock-out movements were recorded in this period.</td>@endforelse
+                    </tbody></table></div>
+                </section>
+
+                <section class="space-y-3">
+                    <h3 class="text-base font-bold text-slate-900">Returned Items</h3>
+                    <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-full text-left text-xs"><thead class="bg-slate-50 uppercase text-[10px] tracking-wide text-slate-500"><tr><th class="px-3 py-2">Return / Original Reference</th><th class="px-3 py-2">Date</th><th class="px-3 py-2">Item</th><th class="px-3 py-2">Category / Subcategory</th><th class="px-3 py-2 text-right">Issued</th><th class="px-3 py-2 text-right">Returned</th><th class="px-3 py-2 text-right">Outstanding</th><th class="px-3 py-2">Unit / Condition</th><th class="px-3 py-2">Recorded By / Remarks</th></tr></thead><tbody class="divide-y divide-slate-100">
+                        @forelse ($inventoryReport['returned_items'] as $row)
+                            <tr><td class="px-3 py-2">{{ $row['reference'] }}<div class="text-slate-500">Issue: {{ $row['original_reference'] }}</div></td><td class="px-3 py-2">{{ $row['date']->format('M j, Y') }}</td><td class="px-3 py-2">{{ $row['item'] }}<div class="text-slate-500">{{ $row['sku'] }}</div></td><td class="px-3 py-2">{{ $row['category'] }}<div class="text-slate-500">{{ $row['subcategory'] }}</div></td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['issued_quantity'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['quantity'], 2) }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['outstanding_quantity'], 2) }}</td><td class="px-3 py-2">{{ $row['unit'] }}<div class="font-semibold">{{ $row['condition'] }}</div></td><td class="px-3 py-2">{{ $row['recorded_by'] }}<div class="max-w-xs whitespace-normal text-slate-500">{{ $row['remarks'] }}</div></td></tr>
+                        @empty<tr><td colspan="9" class="px-3 py-4 text-center text-slate-500">No items were returned in this period.</td>@endforelse
+                    </tbody></table></div>
+                </section>
+
+                <section class="space-y-3">
+                    <h3 class="text-base font-bold text-slate-900">Detailed Inventory Movements</h3>
+                    <div class="overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-full text-left text-xs"><thead class="bg-slate-50 uppercase text-[10px] tracking-wide text-slate-500"><tr><th class="px-3 py-2">Date</th><th class="px-3 py-2">Reference</th><th class="px-3 py-2">Item / SKU</th><th class="px-3 py-2">Category / Subcategory</th><th class="px-3 py-2">Movement</th><th class="px-3 py-2 text-right">Quantity</th><th class="px-3 py-2">Unit</th><th class="px-3 py-2 text-right">Balance</th><th class="px-3 py-2">Purpose / Source</th><th class="px-3 py-2">Recorded By</th></tr></thead><tbody class="divide-y divide-slate-100">
+                        @forelse ($inventoryReport['movements'] as $row)
+                            <tr><td class="whitespace-nowrap px-3 py-2">{{ $row['date']->format('M j, Y') }}</td><td class="px-3 py-2">{{ $row['reference'] }}</td><td class="px-3 py-2">{{ $row['item'] }}<div class="text-slate-500">{{ $row['sku'] }}</div></td><td class="px-3 py-2">{{ $row['category'] }}<div class="text-slate-500">{{ $row['subcategory'] }}</div></td><td class="px-3 py-2">{{ $row['movement_type'] }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['quantity'], 2) }}</td><td class="px-3 py-2">{{ $row['unit'] }}</td><td class="px-3 py-2 text-right tabular-nums">{{ number_format($row['balance'], 2) }}</td><td class="px-3 py-2">{{ $row['purpose_source'] }}<div class="max-w-xs whitespace-normal text-slate-500">{{ $row['remarks'] }}</div></td><td class="px-3 py-2">{{ $row['recorded_by'] }}</td></tr>
+                        @empty<tr><td colspan="10" class="px-3 py-4 text-center text-slate-500">No inventory movements were recorded in this period.</td>@endforelse
+                    </tbody></table></div>
+                </section>
             </section>
         <?php elseif ($tab === 'audit'): ?>
             <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">

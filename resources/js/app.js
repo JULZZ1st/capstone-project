@@ -2344,6 +2344,25 @@ document.querySelectorAll('[data-account-actions]').forEach((menu) => {
     });
 });
 document.addEventListener('change', (event) => {
+    const inventoryPeriod = event.target.closest('[data-report-inventory-period]');
+    if (inventoryPeriod) {
+        const customFields = inventoryPeriod.form?.querySelector('[data-report-inventory-custom-fields]');
+        if (inventoryPeriod.value === 'custom_range') {
+            customFields?.classList.remove('hidden');
+            return;
+        }
+        inventoryPeriod.form?.requestSubmit();
+        return;
+    }
+
+    const inventoryDate = event.target.closest('[data-report-inventory-date]');
+    if (inventoryDate) {
+        const customFields = inventoryDate.closest('[data-report-inventory-custom-fields]');
+        const dates = [...(customFields?.querySelectorAll('[data-report-inventory-date]') ?? [])];
+        if (dates.length === 2 && dates.every((date) => date.value)) inventoryDate.form?.requestSubmit();
+        return;
+    }
+
     const control = event.target.closest('[data-report-autosubmit]');
     if (control) control.form?.requestSubmit();
 });

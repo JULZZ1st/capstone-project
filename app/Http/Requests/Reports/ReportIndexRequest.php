@@ -21,7 +21,7 @@ class ReportIndexRequest extends FormRequest
 
         $routeTab = [
             'reports.financial' => 'financial', 'reports.financial-ledgers' => 'financial-ledgers',
-            'reports.inventory' => 'inventory', 'reports.audit' => 'audit',
+            'reports.inventory' => 'inventory', 'reports.inventory.csv' => 'inventory', 'reports.inventory.pdf' => 'inventory', 'reports.audit' => 'audit',
             'reports.reconciliation' => 'reconciliation', 'reports.in-kind-audits' => 'in-kind-audits',
             'reports.philanthropy-roster' => 'philanthropy-roster',
         ][$this->route()?->getName()] ?? null;
@@ -41,7 +41,7 @@ class ReportIndexRequest extends FormRequest
             'tab' => ['nullable', Rule::in(['cashbook', 'bank-transactions', 'cheque-pdc', 'bank-reconciliation', 'fund-requests', 'donations', 'inventory', 'in-kind-audits', 'donor-report', 'financial', 'financial-ledgers', 'audit', 'philanthropy-roster', 'reconciliation'])],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
-            'period_type' => ['nullable', Rule::in(['daily', 'monthly', 'yearly'])],
+            'period_type' => ['nullable', Rule::in(['daily', 'monthly', 'yearly', 'custom_range'])],
             'date' => ['nullable', 'date'],
             'search' => ['nullable', 'string', 'max:255'],
             'sort' => ['nullable', Rule::in(['highest', 'lowest', 'most_contributions', 'latest'])],
@@ -54,6 +54,25 @@ class ReportIndexRequest extends FormRequest
             'to' => ['nullable', 'date', 'after_or_equal:from'],
             'period_id' => ['nullable', 'integer', WorkspaceValidationRules::exists('bank_reconciliations')],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator): void {
+            $isInventoryReport = $this->scalarInput('tab') === 'inventory'
+                || in_array($this->route()?->getName(), ['reports.inventory.csv', 'reports.inventory.pdf', 'reports.inventory'], true);
+            if ($this->input('period_type') === 'custom_range' && ! $isInventoryReport) {
+                $validator->errors()->add('period_type', 'Custom date ranges are available for the inventory report.');
+            }
+            if ($isInventoryReport && $this->input('period_type') === 'custom_range') {
+                if (! $this->filled('from')) {
+                    $validator->errors()->add('from', 'Select a start date for the inventory report.');
+                }
+                if (! $this->filled('to')) {
+                    $validator->errors()->add('to', 'Select an end date for the inventory report.');
+                }
+            }
+        });
     }
 
     public function tab(): string
@@ -99,6 +118,7 @@ class ReportIndexRequest extends FormRequest
         return match ($this->periodType()) {
             'daily' => Carbon::parse($this->reportDate())->format('F j, Y'),
             'yearly' => (string) $this->year(),
+            'custom_range' => Carbon::parse((string) $this->from())->format('F j, Y').' – '.Carbon::parse((string) $this->to())->format('F j, Y'),
             default => Carbon::create($this->year(), $this->month(), 1)->format('F Y'),
         };
     }
@@ -108,6 +128,7 @@ class ReportIndexRequest extends FormRequest
         return match ($this->periodType()) {
             'daily' => Carbon::parse($this->reportDate())->format('Y-m-d'),
             'yearly' => (string) $this->year(),
+            'custom_range' => Carbon::parse((string) $this->from())->format('Y-m-d').'-'.Carbon::parse((string) $this->to())->format('Y-m-d'),
             default => sprintf('%04d-%02d', $this->year(), $this->month()),
         };
     }

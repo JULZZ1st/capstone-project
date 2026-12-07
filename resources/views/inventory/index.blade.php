@@ -61,11 +61,15 @@
             </div>
         </form>
 
-        <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Inventory summary">
-            @foreach ([['Total Items', $inventorySummary['items'], []], ['Available Stock', number_format((float) $inventorySummary['available'], 2), []], ['Low Stock', $inventorySummary['low'], ['stock_status' => 'low_stock']], ['Out of Stock', $inventorySummary['empty'], ['stock_status' => 'out_of_stock']], ['Returnable Items', $inventorySummary['returnable'], ['classification' => 'returnable']]] as [$label, $value, $filter])
-                <a href="{{ route('inventory.index', $filter) }}" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-violet-300">
-                    <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $label }}</div>
-                    <div class="mt-2 text-2xl font-bold text-slate-900">{{ $value }}</div>
+        <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-7" aria-label="Inventory summary">
+            @foreach ([['Total Items', $inventorySummary['items'], [], 'archive', 'text-slate-500'], ['Total Stock', number_format((float) $inventorySummary['total_stock'], 2), [], 'archive', 'text-violet-600'], ['Available Stock', number_format((float) $inventorySummary['available'], 2), [], 'cube', 'text-blue-600'], ['Borrowed Stock', number_format((float) $inventorySummary['borrowed'], 2), ['type' => 'stock_out'], 'archive', 'text-amber-600'], ['Low Stock', $inventorySummary['low'], ['stock_status' => 'low_stock'], 'alert-triangle', 'text-amber-600'], ['Out of Stock', $inventorySummary['empty'], ['stock_status' => 'out_of_stock'], 'alert-circle', 'text-rose-600'], ['Returnable Items', $inventorySummary['returnable'], ['classification' => 'returnable'], 'check-circle', 'text-emerald-600']] as [$label, $value, $filter, $icon, $tone])
+                @php($cardRoute = $label === 'Borrowed Stock' ? route('inventory.movements', ['type' => 'stock_out']) : route('inventory.index', $filter))
+                <a href="{{ $cardRoute }}" class="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm transition hover:border-violet-300">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-sm font-medium text-slate-600">{{ $label }}</p>
+                        <x-icon :name="$icon" class="h-4 w-4 {{ $tone }}" />
+                    </div>
+                    <p class="mt-2 text-xl font-bold tracking-tight text-slate-950">{{ $value }}</p>
                 </a>
             @endforeach
         </section>
