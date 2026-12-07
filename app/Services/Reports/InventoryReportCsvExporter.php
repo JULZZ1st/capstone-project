@@ -41,9 +41,9 @@ class InventoryReportCsvExporter
             fputcsv($handle, []);
 
             fputcsv($handle, ['Opening and Closing Balances']);
-            fputcsv($handle, ['Item', 'SKU', 'Category', 'Subcategory', 'Unit', 'Opening Available', 'Closing Available', 'Current Available', 'Total Stock', 'Borrowed']);
+            fputcsv($handle, ['Item', 'SKU', 'Category', 'Subcategory', 'Unit', 'Opening Available', 'Closing Available', 'Current Available', 'Total Stock']);
             foreach ($report['balances'] as $balance) {
-                fputcsv($handle, [$balance['item'], $balance['sku'], $balance['category'], $balance['subcategory'], $balance['unit'], $balance['opening'], $balance['closing'], $balance['current_available'], $balance['total_stock'], $balance['borrowed']]);
+                fputcsv($handle, [$balance['item'], $balance['sku'], $balance['category'], $balance['subcategory'], $balance['unit'], $balance['opening'], $balance['closing'], $balance['current_available'], $balance['total_stock']]);
             }
             fputcsv($handle, []);
 

@@ -22,8 +22,8 @@
             </div>
         </form>
     </div>
-    <section class="grid gap-3 sm:grid-cols-3" aria-label="Inventory stock balances">
-        @foreach ([['Total Stock', $totalStock], ['Available Stock', $availableStock], ['Borrowed Stock', $borrowedStock]] as [$label, $value])
+    <section class="grid gap-3 sm:grid-cols-2" aria-label="Inventory stock balances">
+        @foreach ([['Total Stock', $totalStock], ['Available Stock', $availableStock]] as [$label, $value])
             <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $label }}</p>
                 <p class="mt-1 text-lg font-bold tabular-nums text-slate-950">{{ number_format((float) $value, 2) }}</p>
@@ -54,7 +54,7 @@
                         @if($movement->movement_type === 'stock_out' && $movement->expected_return_at)
                             <div>{{ $movement->responsible_party }}</div>
                         <div class="text-xs text-slate-500">Due {{ $movement->expected_return_at->format('M j, Y') }} · Returned {{ number_format((float)$movement->returned_quantity,2) }} {{ $movement->inventoryItem?->unit }}</div>
-                        <div class="mt-1 text-xs font-semibold text-amber-800">Outstanding borrowed: {{ number_format(max(0, (float)$movement->quantity - (float)$movement->returned_quantity), 2) }} {{ $movement->inventoryItem?->unit }}</div>
+                        <div class="mt-1 text-xs font-semibold text-amber-800">Outstanding: {{ number_format(max(0, (float)$movement->quantity - (float)$movement->returned_quantity), 2) }} {{ $movement->inventoryItem?->unit }}</div>
                             @if((float)$movement->quantity > (float)$movement->returned_quantity)
                                 <form method="POST" action="{{ route('inventory.returns.store', [$movement->inventoryItem, $movement]) }}" class="mt-2 grid min-w-64 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">@csrf
                                     <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">

@@ -44,7 +44,6 @@ class InventoryController extends Controller
             'movementType' => $filters['type'] ?? '',
             'totalStock' => app(InventoryStockBalance::class)->totalBaseQuantity(),
             'availableStock' => (float) InventoryItem::query()->sum('current_quantity'),
-            'borrowedStock' => app(InventoryStockBalance::class)->borrowedBaseQuantity(),
         ]);
     }
 
@@ -119,7 +118,6 @@ class InventoryController extends Controller
                 'items' => InventoryItem::query()->count(),
                 'total_stock' => app(InventoryStockBalance::class)->totalBaseQuantity(),
                 'available' => InventoryItem::query()->sum('current_quantity'),
-                'borrowed' => app(InventoryStockBalance::class)->borrowedBaseQuantity(),
                 'low' => InventoryItem::query()->lowStock()->count(),
                 'empty' => InventoryItem::query()->outOfStock()->count(),
                 'returnable' => InventoryItem::query()->where('classification', 'returnable')->count(),

@@ -41,7 +41,7 @@ class InventoryReturnController extends Controller
             }
             $open = (float) $loan->quantity - (float) $loan->returned_quantity;
             if ((float) $data['quantity'] > $open) {
-                throw ValidationException::withMessages(['quantity' => 'Returned quantity cannot exceed the outstanding borrowed quantity.']);
+                throw ValidationException::withMessages(['quantity' => 'Returned quantity cannot exceed the outstanding quantity.']);
             }
             $item = InventoryItem::query()->lockForUpdate()->findOrFail($inventoryItem->id);
             $availableBefore = (float) $item->current_quantity;

@@ -36,10 +36,7 @@ class InventoryReportBuilder
         $itemIds = $items->modelKeys();
         $categoryLabels = InventoryCategory::query()->pluck('label', 'key')->all();
         $subcategoryLabels = InventorySubcategory::query()->pluck('label', 'key')->all();
-        $borrowedByItem = app(InventoryStockBalance::class)->borrowedBaseQuantityByItem();
-
         foreach ($items as $item) {
-            $item->setAttribute('borrowed_quantity', round((float) ($borrowedByItem[$item->id] ?? 0), 4));
             $item->setAttribute('category_label', $categoryLabels[$item->category] ?? str($item->category)->replace('_', ' ')->title()->toString());
             $item->setAttribute('subcategory_label', $item->subcategory?->label ?? 'Unclassified');
         }
@@ -153,7 +150,6 @@ class InventoryReportBuilder
                 'closing' => 0.0,
                 'current_available' => (float) $item->current_quantity,
                 'total_stock' => (float) $item->total_quantity,
-                'borrowed' => (float) $item->borrowed_quantity,
             ];
         }
 
@@ -297,7 +293,6 @@ class InventoryReportBuilder
                 'current_available_stock' => $this->totalsLabel($currentAvailableByUnit),
                 'total_stock' => (float) $items->sum('total_quantity'),
                 'available_stock' => (float) collect($balanceByItem)->sum('closing'),
-                'borrowed_stock' => round((float) $items->sum('borrowed_quantity'), 4),
                 'low_stock' => (int) InventoryItem::query()->active()->lowStock()->count(),
                 'critical_stock' => (int) InventoryItem::query()->active()->criticalStock()->count(),
                 'expired' => (int) InventoryItem::query()->expired()->count(),
