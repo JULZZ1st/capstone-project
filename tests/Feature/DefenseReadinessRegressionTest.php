@@ -40,8 +40,8 @@ class DefenseReadinessRegressionTest extends TestCase
 
         $this->actingAs($staff)->post(route('password.change.store'), [
             'current_password' => 'password',
-            'password' => 'ReplacementPassword123!',
-            'password_confirmation' => 'ReplacementPassword123!',
+            'password' => 'Changed123!',
+            'password_confirmation' => 'Changed123!',
         ])->assertRedirect(route('login'));
 
         $this->assertGuest();

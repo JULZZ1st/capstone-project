@@ -53,6 +53,36 @@ class LoginTest extends TestCase
         $this->assertAuthenticatedAs($user->fresh());
     }
 
+    public function test_admin_and_staff_can_change_their_passwords_after_login(): void
+    {
+        foreach (['admin', 'staff'] as $role) {
+            $oldPassword = 'OldPass123!';
+            $newPassword = 'NewPass123!';
+            $user = $this->userWithRole($role, [
+                'email' => $role.'.password@example.com',
+                'password' => Hash::make($oldPassword),
+                'must_change_password' => false,
+            ]);
+
+            $this->post(route('login.store'), [
+                'email' => $user->email,
+                'password' => $oldPassword,
+            ])->assertRedirect(route('dashboard', absolute: false));
+
+            $this->post(route('password.change.store'), [
+                'current_password' => $oldPassword,
+                'password' => $newPassword,
+                'password_confirmation' => $newPassword,
+            ])->assertRedirect(route('dashboard', absolute: false));
+
+            $updated = $user->fresh();
+            $this->assertTrue(Hash::check($newPassword, $updated->password));
+            $this->assertFalse($updated->must_change_password);
+
+            $this->post(route('logout'));
+        }
+    }
+
     public function test_remember_me_uses_laravels_recaller_cookie_and_logout_clears_it(): void
     {
         $password = 'StrongPass123!';

@@ -32,6 +32,9 @@
                     <p class="truncate text-xs text-slate-500">{{ $user?->email }}</p>
                     <p class="mt-1.5 inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">{{ $roleName }}</p>
                 </div>
+                <a href="{{ route('password.change') }}" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900">
+                    <span>Change Password</span>
+                </a>
                 <form method="POST" action="{{ route('logout') }}" class="mt-1">
                     @csrf
                     <button type="submit" onclick="return confirm('Are you sure you want to log out?');" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50 hover:text-red-700">

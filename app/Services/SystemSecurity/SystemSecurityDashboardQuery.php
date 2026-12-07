@@ -27,7 +27,7 @@ class SystemSecurityDashboardQuery
     private function personnel(?string $search, ?string $role, ?string $status): Collection
     {
         return User::query()
-            ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at'])
+            ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at', 'temporary_password_encrypted'])
             ->with([
                 'role:id,name,display_name',
                 'workspaceMemberships' => fn ($query) => $query

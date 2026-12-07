@@ -16,11 +16,13 @@ class StaffAccountController extends Controller
 {
     public function store(CreateStaffAccountRequest $request, CreateStaffAccount $creator): RedirectResponse
     {
-        $user = $creator->handle($request->validated(), $request->user());
+        $result = $creator->handle($request->validated(), $request->user());
+        $user = $result['user'];
 
         return redirect()
             ->route('system-security.index')
-            ->with('success', sprintf('Staff account %s created.', $user->email));
+            ->with('success', sprintf('Staff account %s created.', $user->email))
+            ->with('created_staff_id', $user->id);
     }
 
     public function update(UpdateStaffAccountRequest $request, User $user, UpdateStaffAccount $updater): RedirectResponse

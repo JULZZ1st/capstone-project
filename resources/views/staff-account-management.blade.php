@@ -7,6 +7,23 @@
 @section('content')
     @php($createOpen = old('_modal') === 'create' && $errors->any())
     <div class="space-y-5">
+        @if (session('created_staff_id'))
+            @php($createdStaff = $personnel->firstWhere('id', session('created_staff_id')))
+            @if ($createdStaff?->hasTemporaryPassword())
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <span>Generated password for <strong>{{ $createdStaff->email }}</strong>:</span>
+                        <span class="flex items-center gap-2">
+                            <code id="created-staff-password" class="rounded bg-white px-2 py-1 font-mono text-sm">{{ $createdStaff->temporary_password }}</code>
+                            <button type="button" class="ui-button ui-button--secondary" data-copy-password="created-staff-password">Copy Password</button>
+                        </span>
+                    </div>
+                </div>
+            @elseif ($createdStaff?->temporary_password_encrypted)
+                <x-alert type="warning" class="mb-0">The generated password is unavailable because its encrypted display value could not be read. The account's login password remains protected.</x-alert>
+            @endif
+        @endif
+
         @if ($errors->any())<x-alert type="error">Please review the highlighted account fields and try again.</x-alert>@endif
 
         <section class="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -70,7 +87,7 @@
     <dialog id="create-staff-account-dialog" class="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-xl p-0 shadow-2xl backdrop:bg-slate-950/55" @if($createOpen) open @endif><form method="POST" action="{{ route('system-security.users.store') }}" class="bg-white">@csrf<header class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><h2 class="text-lg font-semibold text-slate-950">Create Staff Account</h2><p class="text-sm text-slate-500">New accounts receive fixed Staff role permissions.</p></div><button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100" data-dialog-close="create-staff-account-dialog" aria-label="Close">&times;</button></header><div class="p-5"><x-system-security.staff-account-fields /></div></form></dialog>
 
     @foreach ($personnel as $user)
-        <dialog id="view-staff-{{ $user->id }}" class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl p-0 shadow-2xl backdrop:bg-slate-950/55"><div class="bg-white"><header class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold text-slate-950">Account Details</h2><button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100" data-dialog-close="view-staff-{{ $user->id }}" aria-label="Close">&times;</button></header><dl class="grid gap-4 p-5 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold text-slate-500">Name</dt><dd class="mt-1 font-medium text-slate-950">{{ $user->name }}</dd></div><div><dt class="text-xs font-semibold text-slate-500">Email</dt><dd class="mt-1 break-all text-slate-950">{{ $user->email }}</dd></div><div><dt class="text-xs font-semibold text-slate-500">Role</dt><dd class="mt-1 text-slate-950">{{ $user->roleDisplayName() }}</dd></div><div><dt class="text-xs font-semibold text-slate-500">Status</dt><dd class="mt-1 text-slate-950">{{ $user->status === config('auth_defaults.user_status') ? 'Active' : 'Deactivated' }}</dd></div><div class="sm:col-span-2"><dt class="text-xs font-semibold text-slate-500">Last login</dt><dd class="mt-1 text-slate-950">{{ $user->last_login_at?->format('M d, Y g:i A') ?? 'No recorded login' }}</dd></div></dl><footer class="flex justify-end border-t border-slate-200 px-5 py-3"><button type="button" class="ui-button ui-button--secondary" data-dialog-close="view-staff-{{ $user->id }}">Close</button></footer></div></dialog>
+        <dialog id="view-staff-{{ $user->id }}" class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl p-0 shadow-2xl backdrop:bg-slate-950/55"><div class="bg-white"><header class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold text-slate-950">Account Details</h2><button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100" data-dialog-close="view-staff-{{ $user->id }}" aria-label="Close">&times;</button></header><dl class="grid gap-4 p-5 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold text-slate-500">Name</dt><dd class="mt-1 font-medium text-slate-950">{{ $user->name }}</dd></div><div><dt class="text-xs font-semibold text-slate-500">Email</dt><dd class="mt-1 break-all text-slate-950">{{ $user->email }}</dd></div><div><dt class="text-xs font-semibold text-slate-500">Role</dt><dd class="mt-1 text-slate-950">{{ $user->roleDisplayName() }}</dd></div><div><dt class="text-xs font-semibold text-slate-500">Status</dt><dd class="mt-1 text-slate-950">{{ $user->status === config('auth_defaults.user_status') ? 'Active' : 'Deactivated' }}</dd></div><div class="sm:col-span-2"><dt class="text-xs font-semibold text-slate-500">Last login</dt><dd class="mt-1 text-slate-950">{{ $user->last_login_at?->format('M d, Y g:i A') ?? 'No recorded login' }}</dd></div>@if ($user->hasTemporaryPassword())<div class="sm:col-span-2"><dt class="text-xs font-semibold text-slate-500">Generated password</dt><dd class="mt-1 flex items-center gap-2"><code id="staff-password-{{ $user->id }}" class="rounded bg-slate-100 px-2 py-1 font-mono text-sm">{{ $user->temporary_password }}</code><button type="button" class="ui-button ui-button--secondary" data-copy-password="staff-password-{{ $user->id }}">Copy Password</button></dd></div>@elseif ($user->temporary_password_encrypted)<div class="sm:col-span-2 text-xs text-amber-700">Generated password unavailable: the stored encrypted display value is invalid or was created with a different APP_KEY.</div>@endif</dl><footer class="flex justify-end border-t border-slate-200 px-5 py-3"><button type="button" class="ui-button ui-button--secondary" data-dialog-close="view-staff-{{ $user->id }}">Close</button></footer></div></dialog>
         @if ($manageable)
             <dialog id="edit-staff-{{ $user->id }}" class="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-xl p-0 shadow-2xl backdrop:bg-slate-950/55" @if(old('_modal') === 'edit-'.$user->id && $errors->any()) open @endif><form method="POST" action="{{ route('system-security.users.update', $user) }}" class="bg-white">@csrf @method('PATCH')<header class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold text-slate-950">Edit Staff Account</h2><button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100" data-dialog-close="edit-staff-{{ $user->id }}" aria-label="Close">&times;</button></header><div class="p-5"><x-system-security.staff-account-fields :user="$user" :form-key="'edit-'.$user->id" /></div></form></dialog>
             <dialog id="status-staff-{{ $user->id }}" class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl p-0 shadow-2xl backdrop:bg-slate-950/55"><form method="POST" action="{{ route('system-security.users.toggle-status', $user) }}" class="bg-white">@csrf @method('PATCH')<header class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold text-slate-950">{{ $active ? 'Deactivate' : 'Reactivate' }} Staff Account</h2></header><div class="p-5 text-sm leading-6 text-slate-600"><p>Are you sure you want to {{ $active ? 'deactivate' : 'reactivate' }} <strong class="text-slate-950">{{ $user->name }}</strong>?</p><p class="mt-2">{{ $active ? 'Access will be blocked. Historical financial records and audit history remain unchanged.' : 'This restores the account’s system access.' }}</p></div><footer class="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4"><button type="button" class="ui-button ui-button--secondary" data-dialog-close="status-staff-{{ $user->id }}">Cancel</button><button type="submit" class="ui-button {{ $active ? 'ui-button--danger' : 'ui-button--primary' }}">{{ $active ? 'Deactivate' : 'Reactivate' }}</button></footer></form></dialog>
@@ -80,6 +97,18 @@
 
 @push('scripts')
     <script>
+        document.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-copy-password]');
+            if (!button) return;
+            const target = document.getElementById(button.dataset.copyPassword);
+            if (!target) return;
+            navigator.clipboard.writeText(target.textContent.trim()).then(() => {
+                const original = button.textContent;
+                button.textContent = 'Copied';
+                setTimeout(() => { button.textContent = original; }, 1500);
+            });
+        });
+
         document.querySelectorAll("dialog[id^='status-staff-']").forEach((dialog) => {
             const submit = dialog.querySelector('button[type="submit"]');
             const heading = dialog.querySelector('h2');

@@ -23,8 +23,6 @@ class SystemSecurityStaffAccountTest extends TestCase
             'last_name' => 'Staff',
             'email' => 'new.staff@example.test',
             'role' => 'staff',
-            'password' => 'LongPassword123!',
-            'password_confirmation' => 'LongPassword123!',
         ]);
 
         $response->assertRedirect(route('system-security.index'));
@@ -43,8 +41,6 @@ class SystemSecurityStaffAccountTest extends TestCase
             'last_name' => 'Member',
             'email' => 'new.staff.member@example.test',
             'role' => 'staff',
-            'password' => 'LongPassword123!',
-            'password_confirmation' => 'LongPassword123!',
         ]);
 
         $response->assertRedirect(route('system-security.index'));
@@ -66,8 +62,6 @@ class SystemSecurityStaffAccountTest extends TestCase
             'last_name' => 'Administrator',
             'email' => 'second.admin@example.test',
             'role' => 'admin',
-            'password' => 'LongPassword123!',
-            'password_confirmation' => 'LongPassword123!',
         ]);
 
         $response->assertRedirect(route('system-security.index'))
@@ -90,13 +84,11 @@ class SystemSecurityStaffAccountTest extends TestCase
                 '_modal' => 'create',
                 'first_name' => 'New',
                 'last_name' => 'Admin',
-                'email' => 'invalid.admin@example.test',
+                'email' => 'invalid-email',
                 'role' => 'admin',
-                'password' => 'short',
-                'password_confirmation' => 'short',
             ])
             ->assertRedirect(route('system-security.index'))
-            ->assertSessionHasErrors('password')
+            ->assertSessionHasErrors('email')
             ->assertSessionHas('_old_input.first_name', 'New');
 
         $this->actingAs($admin)
@@ -104,15 +96,14 @@ class SystemSecurityStaffAccountTest extends TestCase
             ->assertOk()
             ->assertSee('id="create-staff-account-dialog"', false)
             ->assertSee('open', false)
-            ->assertSee('The password field must be at least 12 characters.', false)
+            ->assertSee('The email field must be a valid email address.', false)
             ->assertSee('value="New"', false);
     }
 
     public function test_created_staff_account_completes_the_temporary_password_flow(): void
     {
         $admin = $this->userWithRole('admin');
-        $temporaryPassword = 'TemporaryPassword123!';
-        $newPassword = 'PermanentPassword456!';
+        $newPassword = 'Changed123!';
 
         $email = 'new.staff@example.test';
 
@@ -121,8 +112,6 @@ class SystemSecurityStaffAccountTest extends TestCase
             'last_name' => 'Staff',
             'email' => $email,
             'role' => 'staff',
-            'password' => $temporaryPassword,
-            'password_confirmation' => $temporaryPassword,
         ]);
 
         $response->assertRedirect(route('system-security.index'));
@@ -132,6 +121,17 @@ class SystemSecurityStaffAccountTest extends TestCase
             'must_change_password' => true,
             'status' => config('auth_defaults.user_status'),
         ]);
+
+        $created = User::query()->where('email', $email)->firstOrFail();
+        $temporaryPassword = $created->temporary_password;
+        $this->assertNotSame($temporaryPassword, $created->password);
+        $this->assertTrue(password_verify($temporaryPassword, $created->password));
+        $response->assertSessionHas('created_staff_id', $created->id);
+        $this->actingAs($admin)
+            ->get(route('system-security.index'))
+            ->assertOk()
+            ->assertSee($temporaryPassword, false)
+            ->assertSee('Copy Password', false);
 
         $this->post(route('logout'));
         $this->post(route('login.store'), [
@@ -150,6 +150,18 @@ class SystemSecurityStaffAccountTest extends TestCase
             'email' => $email,
             'password' => $newPassword,
         ])->assertRedirect(route('dashboard', absolute: false));
+    }
+
+    public function test_corrupted_temporary_password_does_not_crash_staff_management(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff');
+        $staff->forceFill(['temporary_password_encrypted' => 'not-a-valid-laravel-ciphertext'])->save();
+
+        $this->actingAs($admin)
+            ->get(route('system-security.index'))
+            ->assertOk()
+            ->assertSee('Generated password unavailable', false);
     }
 
     public function test_staff_cannot_access_user_management(): void
