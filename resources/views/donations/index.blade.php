@@ -44,7 +44,7 @@
                     </dl>
                 </article>
                 <article class="rounded-xl border border-teal-200 bg-teal-50/70 p-4">
-                    <p class="text-xs font-semibold uppercase tracking-wide text-teal-800">Verified Non-Monetary Donations</p>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-teal-800">Non-Monetary Donations Received</p>
                     <p class="mt-1 text-2xl font-bold tabular-nums text-slate-950">{{ number_format($donationSummary['in_kind_donations']) }}</p>
                     <p class="mt-1 text-xs text-slate-600">Donations · {{ number_format($donationSummary['in_kind_items']) }} donated items</p>
                 </article>

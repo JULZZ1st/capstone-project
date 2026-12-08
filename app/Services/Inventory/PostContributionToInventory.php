@@ -24,7 +24,7 @@ class PostContributionToInventory
      */
     public function handle(Contribution $contribution, User $user): void
     {
-        if (! $contribution->isInKind() || $contribution->status !== 'verified') {
+        if (! $contribution->isInKind() || $contribution->status !== 'received') {
             return;
         }
 

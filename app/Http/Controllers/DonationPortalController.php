@@ -124,7 +124,7 @@ class DonationPortalController extends Controller
                 'bank_transfer_total' => $bankTransferTotal,
                 'other_monetary_total' => max(0, $monetaryTotal - $cashTotal - $checkTotal - $bankTransferTotal),
                 'in_kind_donations' => Contribution::query()
-                    ->where('type', 'in_kind')->where('status', 'verified')->whereNull('voided_at')->count(),
+                    ->where('type', 'in_kind')->whereIn('status', ['received', 'verified'])->whereNull('voided_at')->count(),
                 'in_kind_items' => (int) ($inKindItemTotals->item_count ?? 0),
                 'in_kind_estimated_value' => (float) ($inKindItemTotals->estimated_value ?? 0),
             ],

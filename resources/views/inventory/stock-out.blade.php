@@ -33,7 +33,7 @@
         <x-alert type="success" class="mb-4">{{ session('success') }}</x-alert>
     @endif
 
-    <form method="POST" action="{{ route('inventory.stock-out.bulk.store') }}" id="stock-out-form" class="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
+    <form method="POST" action="{{ route('inventory.stock-out.bulk.store') }}" id="stock-out-form" class="space-y-6 rounded-xl border border-slate-200 bg-white p-8">
         @csrf
 
         <section class="space-y-3" aria-labelledby="stock-out-items-title">
@@ -47,7 +47,7 @@
 
             <div id="stock-out-lines" data-next-index="{{ $nextStockOutLineIndex }}" class="space-y-3">
                 @foreach($stockOutLines as $index => $line)
-                    <div class="stock-out-line grid gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end">
+                    <div class="stock-out-line grid gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end">
                         <div>
                             <x-form.label for="inventory_item_id_{{ $index }}">Inventory Item</x-form.label>
                             <select id="inventory_item_id_{{ $index }}" name="items[{{ $index }}][inventory_item_id]" class="stock-out-item mt-1 block h-11 w-full rounded-lg border-slate-300" required>
@@ -72,7 +72,7 @@
         </section>
 
         <template id="stock-out-line-template">
-            <div class="stock-out-line grid gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end">
+            <div class="stock-out-line grid gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4 md:grid-cols-[minmax(0,1fr)_12rem_auto] md:items-end">
                 <div>
                     <label for="inventory_item_id___INDEX__" class="block text-sm font-medium text-slate-700">Inventory Item</label>
                     <select id="inventory_item_id___INDEX__" name="items[__INDEX__][inventory_item_id]" class="stock-out-item mt-1 block h-11 w-full rounded-lg border-slate-300" required>

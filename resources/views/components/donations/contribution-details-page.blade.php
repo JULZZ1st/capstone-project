@@ -73,7 +73,7 @@
 
             @if (! $contribution->isCash())
                 @php
-                    $inventoryPosted = $contribution->status === 'verified'
+                    $inventoryPosted = $contribution->status === 'received'
                         && $contribution->items->isNotEmpty()
                         && $contribution->items->every(fn ($item) => $item->inventory_item_id !== null);
                 @endphp
@@ -81,11 +81,9 @@
                     <h3 class="text-sm font-semibold text-teal-900">Inventory Update</h3>
                     <p class="mt-1 text-sm text-teal-800">
                         @if ($inventoryPosted)
-                            Verified items have been posted to inventory.
-                        @elseif ($contribution->status === 'verified')
-                            Inventory posting needs review.
+                            Received items have been posted to inventory.
                         @else
-                            Items will be added to inventory after donation verification.
+                            Inventory posting needs review.
                         @endif
                     </p>
                 </section>

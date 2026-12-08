@@ -13,7 +13,6 @@
         </a>
         <form method="GET" action="{{ route('inventory.movements') }}" class="flex justify-end">
             <div class="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
-                <label for="movement-type" class="text-sm font-medium text-slate-700">Movement Type</label>
                 <select id="movement-type" name="type" onchange="this.form.submit()" class="min-w-44 rounded-md border-slate-300 py-1.5 text-sm focus:border-violet-500 focus:ring-violet-500">
                     <option value="" @selected($movementType === '')>All movements</option>
                     <option value="stock_in" @selected($movementType === 'stock_in')>Stock in</option>
@@ -24,7 +23,7 @@
     </div>
     <section class="grid gap-3 sm:grid-cols-2" aria-label="Inventory stock balances">
         @foreach ([['Total Stock', $totalStock], ['Available Stock', $availableStock]] as [$label, $value])
-            <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div class="rounded-xl border border-slate-100 bg-white px-3 py-2 shadow-sm">
                 <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $label }}</p>
                 <p class="mt-1 text-lg font-bold tabular-nums text-slate-950">{{ number_format((float) $value, 2) }}</p>
             </div>

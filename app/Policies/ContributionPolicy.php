@@ -37,8 +37,8 @@ class ContributionPolicy
     public function verify(User $user, Contribution $contribution): bool
     {
         return ! $contribution->isVoided()
-            && (($contribution->isCash() && $contribution->status === 'pending')
-                || ($contribution->isInKind() && $contribution->status === 'received'))
+            && $contribution->isCash()
+            && $contribution->status === 'pending'
             && $this->sameWorkspace($user, $contribution)
             && $user->hasRole('staff')
             && (int) $contribution->created_by !== (int) $user->id;
@@ -47,7 +47,7 @@ class ContributionPolicy
     public function postInventory(User $user, Contribution $contribution): bool
     {
         return $contribution->isInKind()
-            && $contribution->status === 'verified'
+            && $contribution->status === 'received'
             && $this->sameWorkspace($user, $contribution)
             && $user->hasRole('staff');
     }

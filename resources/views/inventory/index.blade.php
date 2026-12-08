@@ -52,12 +52,6 @@
                 <select name="classification" aria-label="Item classification" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Item Types</option><option value="returnable" @selected(($filters['classification'] ?? '') === 'returnable')>Returnable</option><option value="non_returnable" @selected(($filters['classification'] ?? '') === 'non_returnable')>Non-Returnable</option>
                 </select>
-                @can('viewAny', App\Models\InventoryCategory::class)
-                    <a href="{{ route('inventory.categories.index') }}" class="ui-button ui-button--secondary w-auto">
-                        Categories &amp; Units
-                    </a>
-                @endcan
-
             </div>
         </form>
 
