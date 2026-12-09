@@ -2145,6 +2145,14 @@ const submitReportFilters = (form) => {
     form?.requestSubmit();
 };
 
+let reportFilterController = null;
+let reportFilterTimer = null;
+
+const scheduleReportFilters = (form, delay = 180) => {
+    window.clearTimeout(reportFilterTimer);
+    reportFilterTimer = window.setTimeout(() => submitReportFilters(form), delay);
+};
+
 document.addEventListener('submit', async (event) => {
     const form = event.target.closest('[data-report-filter-form]');
     if (!form || event.defaultPrevented) return;
@@ -2160,6 +2168,9 @@ document.addEventListener('submit', async (event) => {
     const previousScroll = main?.scrollTop || 0;
     const loading = shell?.querySelector('[data-report-loading]');
 
+    reportFilterController?.abort();
+    reportFilterController = new AbortController();
+
     submitControls.forEach((control) => { control.disabled = true; });
     loading?.classList.remove('sr-only');
     shell?.setAttribute('aria-busy', 'true');
@@ -2168,6 +2179,7 @@ document.addEventListener('submit', async (event) => {
         const response = await fetch(url, {
             headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
+            signal: reportFilterController.signal,
         });
         if (!response.ok) throw new Error(`Report request failed (${response.status})`);
 
@@ -2180,6 +2192,7 @@ document.addEventListener('submit', async (event) => {
         shell.replaceWith(nextShell);
         if (main) main.scrollTop = previousScroll;
     } catch (error) {
+        if (error.name === 'AbortError') return;
         // Keep the current report visible and use the normal browser navigation as a safe fallback.
         console.error(error);
         form.submit();
@@ -2187,15 +2200,35 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('change', (event) => {
-    const control = event.target.closest('[data-report-autosubmit]');
-    if (control) submitReportFilters(control.form);
+    const control = event.target.closest('[data-report-autosubmit], [data-report-type]');
+    if (!control) return;
+
+    const form = control.form;
+    if (control.matches('[data-report-type]')) {
+        const search = form?.querySelector('[name="search"]');
+        const sort = form?.querySelector('[name="sort"]');
+        const periodType = form?.querySelector('[name="period_type"]');
+        const month = form?.querySelector('[name="month"]');
+        const quarter = form?.querySelector('[name="quarter"]');
+        const year = form?.querySelector('[name="year"]');
+        const date = form?.querySelector('[name="date"]');
+        const from = form?.querySelector('[name="from"]');
+        const to = form?.querySelector('[name="to"]');
+
+        if (search) search.value = '';
+        if (sort) sort.value = '';
+        if (periodType) periodType.value = 'monthly';
+        if (month) month.value = control.dataset.defaultMonth;
+        if (quarter) quarter.value = control.dataset.defaultQuarter;
+        if (year) year.value = control.dataset.defaultYear;
+        if (date) date.value = control.dataset.defaultDate;
+        if (from) from.value = '';
+        if (to) to.value = '';
+    }
+    scheduleReportFilters(form);
 });
 
-let reportSearchTimer;
 document.addEventListener('input', (event) => {
     const search = event.target.closest('[data-report-search]');
-    if (! search) return;
-
-    window.clearTimeout(reportSearchTimer);
-    reportSearchTimer = window.setTimeout(() => submitReportFilters(search.form), 350);
+    if (search) scheduleReportFilters(search.form, 500);
 });

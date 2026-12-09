@@ -266,6 +266,21 @@
     .report-page .data-table__table thead th { @apply px-3 py-2.5; }
     .report-page .data-table__table tbody td { @apply px-3 py-2.5 align-middle; }
     .report-page .data-table__footer { @apply px-3 py-2.5; }
+    .report-page { min-height: calc(100dvh - 8rem); }
+    .report-page .report-toolbar { min-height: 5.5rem; align-content: flex-end; }
+    .report-page .report-toolbar > form { min-height: 4rem; align-content: flex-end; }
+    .report-page [data-report-loading] {
+        position: fixed;
+        right: 1rem;
+        top: 1rem;
+        z-index: 50;
+        border-radius: 0.5rem;
+        background: #0f1d46;
+        color: white;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.75rem;
+        box-shadow: var(--ui-shadow-lg);
+    }
 
     /* Report Generator tables use one scroll surface. Keeping the header and body in the same
        table prevents column drift on narrow screens and avoids nested horizontal scrollbars. */

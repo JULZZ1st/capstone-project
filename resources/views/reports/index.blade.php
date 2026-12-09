@@ -40,7 +40,7 @@
             <form method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2" data-report-filter-form>
                 <div class="min-w-48 flex-1 sm:max-w-64">
                     <label for="report-type" class="sr-only">Report Type</label>
-                    <select id="report-type" name="tab" class="report-filter-select w-full" data-report-autosubmit>
+                    <select id="report-type" name="tab" class="report-filter-select w-full" data-report-type data-default-year="{{ now()->year }}" data-default-month="{{ now()->month }}" data-default-quarter="{{ (int) ceil(now()->month / 3) }}" data-default-date="{{ now()->toDateString() }}">
                         @foreach ($tabs as $key => $label)<option value="{{ $key }}" @selected($tab === $key)>{{ $label }}</option>@endforeach
                     </select>
                 </div>
