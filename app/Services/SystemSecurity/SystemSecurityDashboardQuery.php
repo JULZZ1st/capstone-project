@@ -56,7 +56,7 @@ class SystemSecurityDashboardQuery
             ->get();
     }
 
-    private function activityEvents(array $filters): LengthAwarePaginator
+    public function activityEvents(array $filters): LengthAwarePaginator
     {
         return SecurityActivityEvent::query()
             ->select(['id', 'user_id', 'actor_id', 'action', 'summary', 'metadata', 'ip_address', 'occurred_at'])

@@ -16,14 +16,14 @@
             'philanthropy-roster' => 'Philanthropy Roster',
         ];
         $tabs = array_intersect_key($tabs, array_flip(($allowedTabs ?? collect())->all()));
-        $monthTabs = ['financial', 'inventory', 'financial-ledgers', 'in-kind-audits', 'philanthropy-roster'];
+        $periodTabs = ['financial', 'inventory', 'financial-ledgers', 'in-kind-audits', 'philanthropy-roster'];
         $periodType = request('period_type', 'monthly');
         $date = request('date', now()->toDateString());
         $periodId = request('period_id', $reconciliationPeriods->first()?->id);
-        $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date];
-        if ($tab === 'audit') $exportParams = ['from' => $from, 'to' => $to];
+        $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date, 'search' => $search, 'sort' => $sort];
+        if ($periodType === 'quarterly') $exportParams['quarter'] = $quarter;
+        if ($tab === 'audit') $exportParams = ['from' => $from, 'to' => $to, 'search' => $search, 'sort' => $sort];
         if ($tab === 'reconciliation') $exportParams = ['period_id' => $periodId];
-        if ($tab === 'philanthropy-roster') $exportParams += ['search' => $search, 'sort' => $sort];
         $exportRoutes = [
             'financial' => ['reports.financial.pdf', 'reports.financial.csv'],
             'inventory' => ['reports.inventory.pdf', 'reports.inventory.csv'],
@@ -34,8 +34,9 @@
             'philanthropy-roster' => ['reports.philanthropy-roster.pdf', 'reports.philanthropy-roster.csv'],
         ];
     @endphp
-    <div class="report-page flex h-full min-h-0 flex-col gap-4">
-        <div class="report-toolbar sticky top-0 z-10 flex shrink-0 flex-wrap items-end gap-2">
+    <div class="report-page flex min-h-0 flex-col gap-4" data-report-shell>
+        <div class="sr-only" data-report-loading role="status" aria-live="polite">Updating report…</div>
+        <div class="report-toolbar flex shrink-0 flex-wrap items-end gap-2">
             <form method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-end gap-2" data-report-filter-form>
                 <div class="min-w-48 flex-1 sm:max-w-64">
                     <label for="report-type" class="sr-only">Report Type</label>
@@ -43,13 +44,15 @@
                         @foreach ($tabs as $key => $label)<option value="{{ $key }}" @selected($tab === $key)>{{ $label }}</option>@endforeach
                     </select>
                 </div>
-                @if (in_array($tab, $monthTabs, true))
-                    <div><label for="report-period-type" class="sr-only">Report period</label><select id="report-period-type" name="period_type" class="report-filter-select" data-report-autosubmit><option value="monthly" @selected($periodType === 'monthly')>Monthly</option><option value="daily" @selected($periodType === 'daily')>Daily</option><option value="yearly" @selected($periodType === 'yearly')>Yearly</option></select></div>
+                @if (in_array($tab, $periodTabs, true))
+                    <div><label for="report-period-type" class="sr-only">Report period</label><select id="report-period-type" name="period_type" class="report-filter-select" data-report-autosubmit><option value="monthly" @selected($periodType === 'monthly')>Monthly</option><option value="quarterly" @selected($periodType === 'quarterly')>Quarterly</option><option value="daily" @selected($periodType === 'daily')>Daily</option><option value="yearly" @selected($periodType === 'yearly')>Yearly</option></select></div>
                     @if ($periodType === 'daily')
                         <div><label for="report-date" class="sr-only">Report date</label><input id="report-date" name="date" type="date" value="{{ $date }}" class="report-filter-input" data-report-autosubmit></div>
                     @else
                         @if ($periodType === 'monthly')
                             <div><label for="report-month" class="sr-only">Month</label><select id="report-month" name="month" class="report-filter-select" data-report-autosubmit>@foreach(range(1, 12) as $monthOption)<option value="{{ $monthOption }}" @selected($month === $monthOption)>{{ date('F', mktime(0, 0, 0, $monthOption, 1)) }}</option>@endforeach</select></div>
+                        @elseif ($periodType === 'quarterly')
+                            <div><label for="report-quarter" class="sr-only">Quarter</label><select id="report-quarter" name="quarter" class="report-filter-select" data-report-autosubmit>@foreach(range(1, 4) as $quarterOption)<option value="{{ $quarterOption }}" @selected($quarter === $quarterOption)>Q{{ $quarterOption }}</option>@endforeach</select></div>
                         @endif
                         <div><label for="report-year" class="sr-only">Year</label><select id="report-year" name="year" class="report-filter-select" data-report-autosubmit>@foreach(range(now()->year - 10, now()->year) as $yearOption)<option value="{{ $yearOption }}" @selected($year === $yearOption)>{{ $yearOption }}</option>@endforeach</select></div>
                     @endif
@@ -59,9 +62,17 @@
                 @elseif ($tab === 'reconciliation' && $reconciliationPeriods->isNotEmpty())
                     <div class="w-full shrink-0 sm:w-64"><label for="reconciliation-period" class="block text-xs font-semibold text-slate-600">Period</label><select id="reconciliation-period" name="period_id" class="report-filter-select mt-1 w-full px-4" data-report-autosubmit>@foreach($reconciliationPeriods as $periodOption)<option value="{{ $periodOption->id }}" @selected((int)$periodId === $periodOption->id)>{{ $periodOption->period_start?->format('Y-m-d') }} – {{ $periodOption->period_end?->format('Y-m-d') }}</option>@endforeach</select></div>
                 @endif
-                @if ($tab === 'philanthropy-roster')
-                    <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search Donor</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Name, email, or phone" data-report-search></div>
-                    <div><label for="report-sort" class="block text-xs font-semibold text-slate-600">Sort</label><select id="report-sort" name="sort" class="report-filter-select mt-1" data-report-autosubmit><option value="highest" @selected(!$sort || $sort === 'highest')>Highest Giving</option><option value="lowest" @selected($sort === 'lowest')>Lowest Giving</option><option value="most_contributions" @selected($sort === 'most_contributions')>Most Contributions</option><option value="latest" @selected($sort === 'latest')>Latest Donors</option></select></div>
+                @if ($tab !== 'reconciliation')
+                    <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Search this report" data-report-search></div>
+                    <div><label for="report-sort" class="block text-xs font-semibold text-slate-600">Sort</label><select id="report-sort" name="sort" class="report-filter-select mt-1" data-report-autosubmit>
+                        @if ($tab === 'philanthropy-roster')
+                            <option value="highest" @selected(!$sort || $sort === 'highest')>Highest Giving</option><option value="lowest" @selected($sort === 'lowest')>Lowest Giving</option><option value="most_contributions" @selected($sort === 'most_contributions')>Most Contributions</option><option value="latest" @selected($sort === 'latest')>Latest Donors</option>
+                        @elseif ($tab === 'inventory')
+                            <option value="name_asc" @selected(!$sort || $sort === 'name_asc')>Name A–Z</option><option value="name_desc" @selected($sort === 'name_desc')>Name Z–A</option><option value="highest" @selected($sort === 'highest')>Highest Stock</option><option value="lowest" @selected($sort === 'lowest')>Lowest Stock</option>
+                        @else
+                            <option value="latest" @selected(!$sort || $sort === 'latest')>Newest first</option><option value="oldest" @selected($sort === 'oldest')>Oldest first</option><option value="highest" @selected($sort === 'highest')>Highest amount</option><option value="lowest" @selected($sort === 'lowest')>Lowest amount</option>
+                        @endif
+                    </select></div>
                 @endif
             </form>
             @if ($tab !== 'reconciliation' || $reconciliationPeriods->isNotEmpty())
@@ -254,7 +265,7 @@
                     @if ($report['ledger']->isEmpty())
                         <x-dashboard.empty-state message="No cash receipts recorded for this period." />
                     @else
-                        <div class="report-scroll-area" style="--report-table-offset: 34rem">
+                        <div class="report-scroll-area">
                             @foreach ($report['ledger'] as $row)
                                 <x-reports.ledger-row :row="$row" />
                             @endforeach

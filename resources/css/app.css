@@ -267,24 +267,19 @@
     .report-page .data-table__table tbody td { @apply px-3 py-2.5 align-middle; }
     .report-page .data-table__footer { @apply px-3 py-2.5; }
 
-    /* Report Generator: filter toolbar stays fixed; only each report's table body (or ledger list)
-       scrolls, with the header kept outside the scroll owner so the scrollbar never runs behind it.
-       --report-table-offset lets a tab tune how much fixed chrome sits above its table while reusing
-       the same mechanism everywhere. */
-    body:has(.report-page) .app-shell__main { overflow-y: hidden; }
+    /* Report Generator tables use one scroll surface. Keeping the header and body in the same
+       table prevents column drift on narrow screens and avoids nested horizontal scrollbars. */
     .report-table { @apply flex min-h-0 flex-col overflow-hidden; }
-    .report-table .data-table__scroll { overflow-x: auto; overflow-y: hidden; }
-    .report-table .data-table__table { table-layout: fixed; }
-    .report-table .data-table__table thead,
-    .report-table .data-table__table tbody tr { display: table; width: 100%; table-layout: fixed; }
-    .report-table .data-table__table tbody {
-        display: block;
+    .report-table .data-table__scroll {
+        overflow: auto;
         max-height: max(14rem, calc(100dvh - var(--report-table-offset, 25rem)));
-        overflow-y: auto;
         overscroll-behavior: contain;
         scrollbar-gutter: stable;
     }
-    /* Header and body are separate tables while report rows scroll. Keep their columns aligned. */
+    .report-table .data-table__table { table-layout: auto; }
+    .report-table .data-table__table thead { display: table-header-group; }
+    .report-table .data-table__table tbody { display: table-row-group; }
+    .report-table .data-table__table tbody tr { display: table-row; }
     .report-table--donor-summary .data-table__table th:nth-child(1),
     .report-table--donor-summary .data-table__table td:nth-child(1) { width: 18%; }
     .report-table--donor-summary .data-table__table th:nth-child(2),
@@ -300,10 +295,7 @@
     .report-table--donor-summary .data-table__table th:nth-child(7),
     .report-table--donor-summary .data-table__table td:nth-child(7) { width: 15%; }
     .report-scroll-area {
-        max-height: max(12rem, calc(100dvh - var(--report-table-offset, 25rem)));
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        scrollbar-gutter: stable;
+        min-width: 0;
     }
 
     /* Donor Management: the generic slate-300 border is too faint on the search filters and profile form. */

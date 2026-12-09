@@ -1,6 +1,6 @@
 @props(['year', 'month', 'tab' => 'financial-ledgers'])
 
-<form method="GET" action="{{ route('reports.index') }}" class="ui-filter-bar sticky top-16 z-10">
+<form method="GET" action="{{ route('reports.index') }}" class="ui-filter-bar">
     <input type="hidden" name="tab" value="{{ $tab }}">
 
     <div>

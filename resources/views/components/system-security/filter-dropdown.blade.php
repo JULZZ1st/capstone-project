@@ -1,11 +1,15 @@
 @props(['actions', 'selected' => null])
 
-<select
+<x-form.custom-select
+    id="security-action-filter"
     name="action"
-    class="h-9 rounded-md border-slate-300 text-xs shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
+    :placeholder="$selected ? ($actions[$selected] ?? 'All Actions') : 'All Actions'"
+    label="Filter activity by action"
+    compact
+    data-security-action-filter
 >
-    <option value="">All Actions</option>
+    <option value="" @selected(blank($selected))>All Actions</option>
     @foreach ($actions as $value => $label)
         <option value="{{ $value }}" @selected($selected === $value)>{{ $label }}</option>
     @endforeach
-</select>
+</x-form.custom-select>

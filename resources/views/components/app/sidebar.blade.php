@@ -43,13 +43,13 @@
         </div>
 
         <div id="sidebar-menu" class="flex min-h-0 flex-1 flex-col">
-        <nav class="flex-1 space-y-1.5 overflow-y-auto px-3 py-4" aria-label="Sidebar navigation">
+        <nav class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-3 py-3 lg:flex-col lg:items-stretch lg:overflow-x-hidden lg:overflow-y-auto lg:py-4" aria-label="Sidebar navigation">
             @foreach ($items as $item)
                 @php($isActive = request()->routeIs($item['active']))
                 <a
                     href="{{ route($item['route']) }}"
                     title="{{ $item['label'] }}"
-                    class="nav-item group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 {{ $isActive ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-[0_10px_25px_rgba(59,130,246,0.28)] ring-1 ring-inset ring-blue-300/40' : 'text-slate-300 hover:bg-white/6 hover:text-white' }}"
+                    class="nav-item group flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f1d46] lg:w-full lg:shrink {{ $isActive ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-[0_10px_25px_rgba(59,130,246,0.28)] ring-1 ring-inset ring-blue-300/40' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}"
                     @if ($isActive) aria-current="page" @endif
                 >
                     <x-icon :name="$item['icon']" class="h-5 w-5 shrink-0 {{ $isActive ? 'text-white' : 'text-slate-400 group-hover:text-white' }}" />

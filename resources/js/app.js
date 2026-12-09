@@ -1,5 +1,10 @@
 import './bootstrap';
 import './inventory-live';
+import { initializeStaffAccountActions } from './staff-account-actions';
+import { initializeSecurityActivityFilters } from './security-activity-filters';
+
+initializeStaffAccountActions(document, window);
+initializeSecurityActivityFilters(document, window);
 
 const donorSearchTimers = new WeakMap();
 const donorSearchRequests = new WeakMap();
@@ -2122,29 +2127,68 @@ document.querySelectorAll('[data-inventory-reference-tabs]').forEach((tabs) => {
     });
 }
 
-document.querySelectorAll('[data-account-actions]').forEach((menu) => {
-    menu.addEventListener('toggle', () => {
-        const panel = menu.querySelector(':scope > div');
-        const trigger = menu.querySelector('summary');
-        if (! panel || ! trigger || ! menu.open) {
-            panel?.removeAttribute('style');
-            return;
-        }
 
-        const triggerRect = trigger.getBoundingClientRect();
-        const panelHeight = panel.offsetHeight;
-        const top = triggerRect.bottom + 4 + panelHeight > window.innerHeight
-            ? Math.max(8, triggerRect.top - panelHeight - 4)
-            : triggerRect.bottom + 4;
-        panel.style.position = 'fixed';
-        panel.style.top = `${top}px`;
-        panel.style.right = `${Math.max(8, window.innerWidth - triggerRect.right)}px`;
-        panel.style.marginTop = '0';
-    });
+
+const reportScrollKey = 'report-generator-scroll-top';
+const reportMain = document.querySelector('.app-shell__main:has(.report-page)');
+if (reportMain) {
+    const savedScroll = sessionStorage.getItem(reportScrollKey);
+    if (savedScroll !== null) {
+        reportMain.scrollTop = Number(savedScroll) || 0;
+        sessionStorage.removeItem(reportScrollKey);
+    }
+}
+
+const submitReportFilters = (form) => {
+    const main = form?.closest('.app-shell__main');
+    if (main) sessionStorage.setItem(reportScrollKey, String(main.scrollTop));
+    form?.requestSubmit();
+};
+
+document.addEventListener('submit', async (event) => {
+    const form = event.target.closest('[data-report-filter-form]');
+    if (!form || event.defaultPrevented) return;
+
+    event.preventDefault();
+
+    const shell = form.closest('[data-report-shell]');
+    const main = form.closest('.app-shell__main');
+    const submitControls = Array.from(form.querySelectorAll('select, input, button'));
+    const params = new URLSearchParams(new FormData(form));
+    const url = new URL(form.action, window.location.href);
+    url.search = params.toString();
+    const previousScroll = main?.scrollTop || 0;
+    const loading = shell?.querySelector('[data-report-loading]');
+
+    submitControls.forEach((control) => { control.disabled = true; });
+    loading?.classList.remove('sr-only');
+    shell?.setAttribute('aria-busy', 'true');
+
+    try {
+        const response = await fetch(url, {
+            headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        });
+        if (!response.ok) throw new Error(`Report request failed (${response.status})`);
+
+        const html = await response.text();
+        const nextDocument = new DOMParser().parseFromString(html, 'text/html');
+        const nextShell = nextDocument.querySelector('[data-report-shell]');
+        if (!nextShell || !shell) throw new Error('The report response was incomplete.');
+
+        window.history.replaceState({}, '', url);
+        shell.replaceWith(nextShell);
+        if (main) main.scrollTop = previousScroll;
+    } catch (error) {
+        // Keep the current report visible and use the normal browser navigation as a safe fallback.
+        console.error(error);
+        form.submit();
+    }
 });
+
 document.addEventListener('change', (event) => {
     const control = event.target.closest('[data-report-autosubmit]');
-    if (control) control.form?.requestSubmit();
+    if (control) submitReportFilters(control.form);
 });
 
 let reportSearchTimer;
@@ -2153,5 +2197,5 @@ document.addEventListener('input', (event) => {
     if (! search) return;
 
     window.clearTimeout(reportSearchTimer);
-    reportSearchTimer = window.setTimeout(() => search.form?.requestSubmit(), 350);
+    reportSearchTimer = window.setTimeout(() => submitReportFilters(search.form), 350);
 });

@@ -17,19 +17,25 @@ class InventoryReportBuilder
         $periodType = $filters['period_type'] ?? 'monthly';
         $year = (int) ($filters['year'] ?? now()->year);
         $month = (int) ($filters['month'] ?? now()->month);
+        if ($periodType === 'quarterly') {
+            $month = (int) (ceil($month / 3) * 3 - 2);
+        }
         $periodStart = match ($periodType) {
             'daily' => Carbon::parse($filters['date'] ?? now()->toDateString())->startOfDay(),
             'yearly' => Carbon::create($year, 1, 1)->startOfYear(),
+            'quarterly' => Carbon::create($year, $month, 1)->startOfQuarter(),
             default => Carbon::create($year, $month, 1)->startOfMonth(),
         };
         $periodEnd = match ($periodType) {
             'daily' => $periodStart->copy()->endOfDay(),
             'yearly' => $periodStart->copy()->endOfYear(),
+            'quarterly' => $periodStart->copy()->endOfQuarter(),
             default => $periodStart->copy()->endOfMonth(),
         };
         $periodLabel = match ($periodType) {
             'daily' => $periodStart->format('F j, Y'),
             'yearly' => $periodStart->format('Y'),
+            'quarterly' => sprintf('Q%d %d', (int) ceil($month / 3), $year),
             default => $periodStart->format('F Y'),
         };
 
@@ -38,9 +44,14 @@ class InventoryReportBuilder
             ->search($filters['search'] ?? null)
             ->category($filters['category'] ?? null)
             ->status($filters['status'] ?? null)
-            ->orderBy('category')
-            ->orderBy('name')
             ->get();
+
+        $items = match ($filters['sort'] ?? null) {
+            'highest' => $items->sortByDesc('current_quantity'),
+            'lowest' => $items->sortBy('current_quantity'),
+            'name_desc' => $items->sortByDesc('name', SORT_NATURAL | SORT_FLAG_CASE),
+            default => $items->sortBy([['category', 'asc'], ['name', 'asc']]),
+        };
 
         $summary = InventoryItem::query()
             ->active()

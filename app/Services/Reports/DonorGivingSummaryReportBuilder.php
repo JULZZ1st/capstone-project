@@ -25,9 +25,13 @@ class DonorGivingSummaryReportBuilder
         $date = $filters['date'] ?? now()->toDateString();
         $search = $filters['search'] ?? null;
         $sort = $filters['sort'] ?? null;
+        if ($periodType === 'quarterly' && $month) {
+            $month = (int) (ceil($month / 3) * 3 - 2);
+        }
         $periodLabel = match ($periodType) {
             'daily' => Carbon::parse($date)->format('F j, Y'),
             'yearly' => $year ? (string) $year : 'All time',
+            'quarterly' => $year && $month ? sprintf('Q%d %d', (int) ceil($month / 3), $year) : 'All time',
             default => $year && $month
                 ? Carbon::create((int) $year, (int) $month, 1)->format('F Y')
                 : ($year ? (string) $year : 'All time'),
@@ -40,6 +44,8 @@ class DonorGivingSummaryReportBuilder
                 $query->whereDate('received_at', $date);
             } elseif ($year && $periodType === 'yearly') {
                 $query->whereYear('received_at', $year);
+            } elseif ($year && $periodType === 'quarterly') {
+                $query->whereBetween('received_at', [Carbon::create($year, $month, 1)->startOfQuarter(), Carbon::create($year, $month, 1)->endOfQuarter()]);
             } elseif ($year) {
                 $query->whereYear('received_at', $year);
                 if ($month) {
@@ -68,6 +74,7 @@ class DonorGivingSummaryReportBuilder
             ->whereNull('contributions.voided_at')
             ->when($periodType === 'daily', fn ($q) => $q->whereDate('contributions.received_at', $date))
             ->when($periodType === 'yearly' && $year, fn ($q) => $q->whereYear('contributions.received_at', $year))
+            ->when($periodType === 'quarterly' && $year, fn ($q) => $q->whereBetween('contributions.received_at', [Carbon::create($year, $month, 1)->startOfQuarter(), Carbon::create($year, $month, 1)->endOfQuarter()]))
             ->when($periodType === 'monthly' && $year, fn ($q) => $q->whereYear('contributions.received_at', $year))
             ->when($periodType === 'monthly' && $month, fn ($q) => $q->whereMonth('contributions.received_at', $month))
             ->groupBy('contributions.donor_id')

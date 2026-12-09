@@ -29,22 +29,27 @@
         <section class="rounded-xl border border-slate-200 bg-white shadow-sm">
             <div class="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <form method="GET" action="{{ route('system-security.index') }}" class="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+                    @foreach (request()->only(['action', 'search']) as $name => $value)
+                        <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+                    @endforeach
                     <div class="relative w-full sm:max-w-xs">
                         <x-icon name="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                         <input name="staff_search" type="search" value="{{ request('staff_search') }}" placeholder="Search staff by name or email" aria-label="Search staff accounts" autocomplete="off" class="block h-10 w-full rounded-lg border-slate-300 py-2 pl-9 pr-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-staff-account-search>
                     </div>
-                    <label class="sr-only" for="staff-role-filter">Role</label>
-                    <select id="staff-role-filter" name="staff_role" class="h-10 rounded-lg border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-staff-account-filter>
-                        <option value="">All roles</option>
-                        <option value="admin" @selected(request('staff_role') === 'admin')>Admin</option>
-                        <option value="staff" @selected(request('staff_role') === 'staff')>Staff</option>
-                    </select>
-                    <label class="sr-only" for="staff-status-filter">Status</label>
-                    <select id="staff-status-filter" name="staff_status" class="h-10 rounded-lg border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500" data-staff-account-filter>
-                        <option value="">All statuses</option>
-                        <option value="active" @selected(request('staff_status') === 'active')>Active</option>
-                        <option value="deactivated" @selected(request('staff_status') === 'deactivated')>Deactivated</option>
-                    </select>
+                    <div class="w-full sm:w-36">
+                        <x-form.custom-select id="staff-role-filter" name="staff_role" :placeholder="request('staff_role') ? ucfirst(request('staff_role')) : 'All roles'" label="Filter staff by role" compact data-staff-account-filter>
+                            <option value="" @selected(blank(request('staff_role')))>All roles</option>
+                            <option value="admin" @selected(request('staff_role') === 'admin')>Admin</option>
+                            <option value="staff" @selected(request('staff_role') === 'staff')>Staff</option>
+                        </x-form.custom-select>
+                    </div>
+                    <div class="w-full sm:w-40">
+                        <x-form.custom-select id="staff-status-filter" name="staff_status" :placeholder="request('staff_status') ? ucfirst(request('staff_status')) : 'All statuses'" label="Filter staff by status" compact data-staff-account-filter>
+                            <option value="" @selected(blank(request('staff_status')))>All statuses</option>
+                            <option value="active" @selected(request('staff_status') === 'active')>Active</option>
+                            <option value="deactivated" @selected(request('staff_status') === 'deactivated')>Deactivated</option>
+                        </x-form.custom-select>
+                    </div>
                 </form>
                 <button type="button" class="ui-button ui-button--primary w-full shrink-0 sm:w-auto" data-dialog-open="create-staff-account-dialog"><x-icon name="plus" class="h-4 w-4" />Create Staff Account</button>
             </div>
@@ -79,8 +84,14 @@
 
         <section class="rounded-xl border border-slate-200 bg-white shadow-sm">
             <x-system-security.section-header title="Security Activity Trail"><x-slot:actions><x-system-security.search-bar :filters="$filters" :actions="$actionOptions" /></x-slot:actions></x-system-security.section-header>
-            <div>@forelse ($activityEvents as $event)<x-system-security.activity-log-row :event="$event" />@empty<x-dashboard.empty-state message="No security activity logs match the current filters." class="m-5" />@endforelse</div>
-            @if ($activityEvents->hasPages())<div class="border-t border-slate-100 px-5 py-4">{{ $activityEvents->links() }}</div>@endif
+            <div data-activity-loading hidden role="status" class="border-b border-blue-100 bg-blue-50 px-5 py-3 text-xs font-medium text-blue-800">
+                <span class="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-300 border-t-blue-700 align-[-2px]" aria-hidden="true"></span>
+                Loading activity records...
+            </div>
+            <p data-activity-error hidden role="alert" class="border-b border-rose-100 bg-rose-50 px-5 py-3 text-sm text-rose-800"></p>
+            <div id="security-activity-results" data-activity-results aria-live="polite" aria-busy="false">
+                @include('system-security.partials.activity-results', ['activityEvents' => $activityEvents])
+            </div>
         </section>
     </div>
 
