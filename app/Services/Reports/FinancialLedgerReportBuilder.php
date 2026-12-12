@@ -11,17 +11,28 @@ use Illuminate\Support\Collection;
 
 class FinancialLedgerReportBuilder
 {
-    public function build(int $year, int $month, string $periodType = 'monthly', ?string $date = null): array
+    public function build(int $year, int $month, string $periodType = 'monthly', ?string $date = null, ?string $search = null, ?string $sort = null): array
     {
+        if ($periodType === 'quarterly') {
+            $month = (int) (ceil($month / 3) * 3 - 2);
+        }
         $periodStart = match ($periodType) {
-            'daily' => Carbon::parse($date ?: now()->toDateString())->startOfDay(),
+            'daily' => Carbon::parse($date ?? now()->toDateString())->startOfDay(),
             'yearly' => Carbon::create($year, 1, 1)->startOfYear(),
+            'quarterly' => Carbon::create($year, $month, 1)->startOfQuarter(),
             default => Carbon::create($year, $month, 1)->startOfMonth(),
         };
         $periodEnd = match ($periodType) {
             'daily' => $periodStart->copy()->endOfDay(),
             'yearly' => $periodStart->copy()->endOfYear(),
             default => $periodStart->copy()->endOfMonth(),
+            'quarterly' => $periodStart->copy()->endOfQuarter(),
+        };
+        $periodLabel = match ($periodType) {
+            'daily' => $periodStart->format('F j, Y'),
+            'yearly' => $periodStart->format('Y'),
+            'quarterly' => sprintf('Q%d %d', (int) ceil($month / 3), $year),
+            default => $periodStart->format('F Y'),
         };
 
         $contributions = Contribution::query()
@@ -43,6 +54,10 @@ class FinancialLedgerReportBuilder
             ->orderByDesc('created_at')
             ->get();
 
+        $matches = static fn (string $value): bool => $search === null || str_contains(strtolower($value), strtolower(trim($search)));
+        $contributions = $contributions->filter(fn ($row) => $matches(($row->donor?->full_name ?? '').' '.$row->paymentMethodLabel()))->values();
+        $disbursements = $disbursements->filter(fn ($row) => $matches(($row->requester?->name ?? '').' '.$row->purpose))->values();
+
         $bankEntries = BankLedgerEntry::query()
             ->whereDate('transaction_date', '>=', $periodStart->toDateString())
             ->whereDate('transaction_date', '<=', $periodEnd->toDateString())
@@ -60,6 +75,7 @@ class FinancialLedgerReportBuilder
                 'yearly' => $periodStart->format('Y'),
                 default => $periodStart->format('F Y'),
             },
+            'period_end' => $periodEnd,
             'summary' => array_merge($this->summarize($contributions, $disbursements, $actualPaymentTotal), [
                 'actual_payment_total' => $actualPaymentTotal,
                 'bank_cleared_total' => (float) $bankEntries->where('status', 'reconciled')->sum('amount'),
@@ -67,10 +83,22 @@ class FinancialLedgerReportBuilder
                 'bank_voided_total' => (float) $bankEntries->where('status', 'voided')->sum('amount'),
             ]),
             'wire_sources' => $this->wireSourceBreakdown($contributions),
-            'ledger' => $this->ledgerRows($contributions, $disbursements),
+            'ledger' => $this->sortLedger($this->ledgerRows($contributions, $disbursements), $sort),
             'receipts' => $this->ledgerRows($contributions, collect())->filter(fn (array $row) => $row['entry_type'] === 'Contribution')->values(),
             'disbursements' => $this->ledgerRows(collect(), $disbursements)->values(),
         ];
+    }
+
+    private function sortLedger(Collection $rows, ?string $sort): Collection
+    {
+        return (match ($sort) {
+            'oldest' => $rows->sortBy('received_at'),
+            'highest' => $rows->sortByDesc('amount'),
+            'lowest' => $rows->sortBy('amount'),
+            'name_asc' => $rows->sortBy('donor_name', SORT_NATURAL | SORT_FLAG_CASE),
+            'name_desc' => $rows->sortByDesc('donor_name', SORT_NATURAL | SORT_FLAG_CASE),
+            default => $rows->sortByDesc('received_at'),
+        })->values();
     }
 
     private function summarize(Collection $contributions, Collection $disbursements, float $actualPaymentTotal): array

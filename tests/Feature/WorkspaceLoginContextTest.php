@@ -120,14 +120,14 @@ class WorkspaceLoginContextTest extends TestCase
 
         $this->post(route('password.change.store'), [
             'current_password' => 'TemporaryPassword123!',
-            'password' => 'PermanentPassword456!',
-            'password_confirmation' => 'PermanentPassword456!',
+            'password' => 'Changed123!',
+            'password_confirmation' => 'Changed123!',
         ])->assertRedirect(route('dashboard'));
 
         $this->post(route('logout'))->assertRedirect(route('login'));
         $this->post(route('login.store'), [
             'email' => 'admin.a@example.test',
-            'password' => 'PermanentPassword456!',
+            'password' => 'Changed123!',
         ])->assertRedirect(route('dashboard', absolute: false));
 
         $this->assertSame($workspace->id, session('active_workspace_id'));

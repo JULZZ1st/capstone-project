@@ -116,13 +116,15 @@ class WorkspaceArchitectureTest extends TestCase
             ->get('/__workspace-context-test')
             ->assertOk();
 
-        $staff = app(CreateStaffAccount::class)->handle([
+        $result = app(CreateStaffAccount::class)->handle([
             'role' => 'staff',
             'first_name' => 'Workspace',
             'last_name' => 'Staff',
             'email' => 'workspace.staff@example.test',
             'password' => 'A secure password 123!',
         ], $admin);
+
+        $staff = $result['user'];
 
         $this->assertDatabaseHas('workspace_memberships', [
             'workspace_id' => $workspace->id,

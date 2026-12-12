@@ -8,14 +8,22 @@ use App\Models\User;
 use App\Support\Workspaces\WorkspaceContext;
 use App\Support\Workspaces\WorkspaceAuthorizer;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class CreateStaffAccount
 {
-    public function handle(array $data, User $actor): User
+    /**
+     * @return array{user: User, temporaryPassword: string}
+     */
+    public function handle(array $data, User $actor): array
     {
         $staffRole = Role::STAFF;
         abort_unless(app(WorkspaceAuthorizer::class)->canManageStaffRole($actor, $staffRole), 403);
-        return DB::transaction(function () use ($data, $actor): User {
+        $temporaryPassword = Str::random(20);
+
+        $user = DB::transaction(function () use ($data, $actor, $temporaryPassword): User {
             $role = Role::query()->firstOrCreate(
                 ['name' => Role::STAFF],
                 config('auth_defaults.roles.'.Role::STAFF)
@@ -27,8 +35,9 @@ class CreateStaffAccount
                 'last_name' => $data['last_name'],
                 'name' => $data['first_name'].' '.$data['last_name'],
                 'email' => $data['email'],
-                'password' => $data['password'],
+                'password' => Hash::make($temporaryPassword),
                 'must_change_password' => true,
+                'temporary_password_encrypted' => Crypt::encryptString($temporaryPassword),
                 'status' => config('auth_defaults.user_status'),
             ]);
 
@@ -54,5 +63,7 @@ class CreateStaffAccount
 
             return $user;
         });
+
+        return ['user' => $user, 'temporaryPassword' => $temporaryPassword];
     }
 }

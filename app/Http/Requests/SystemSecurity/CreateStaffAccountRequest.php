@@ -7,7 +7,6 @@ use App\Models\SecurityActivityEvent;
 use App\Support\Workspaces\WorkspaceAuthorizer;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Support\Str;
 
 class CreateStaffAccountRequest extends FormRequest
@@ -32,7 +31,6 @@ class CreateStaffAccountRequest extends FormRequest
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', $emailRule, 'max:255', 'unique:users,email'],
-            'password' => ['required', 'confirmed', Password::min(12)],
         ];
     }
 

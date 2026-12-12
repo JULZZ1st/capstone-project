@@ -31,7 +31,7 @@ class SystemSecurityDashboardQuery
     private function personnel(?string $search, ?string $role, ?string $status): Collection
     {
         return User::query()
-            ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at'])
+            ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at', 'temporary_password_encrypted'])
             ->with([
                 'role:id,name,display_name',
                 'workspaceMemberships' => fn ($query) => $query
@@ -60,7 +60,7 @@ class SystemSecurityDashboardQuery
             ->get();
     }
 
-    private function activityEvents(array $filters): LengthAwarePaginator
+    public function activityEvents(array $filters): LengthAwarePaginator
     {
         return SecurityActivityEvent::query()
             ->select(['id', 'user_id', 'actor_id', 'action', 'summary', 'metadata', 'ip_address', 'occurred_at'])

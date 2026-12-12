@@ -1,5 +1,10 @@
 import './bootstrap';
 import './inventory-live';
+import { initializeStaffAccountActions } from './staff-account-actions';
+import { initializeSecurityActivityFilters } from './security-activity-filters';
+
+initializeStaffAccountActions(document, window);
+initializeSecurityActivityFilters(document, window);
 
 const donorSearchTimers = new WeakMap();
 const donorSearchRequests = new WeakMap();
@@ -2381,16 +2386,106 @@ document.querySelectorAll('[data-account-actions]').forEach((menu) => {
         panel.style.marginTop = '0';
     });
 });
-document.addEventListener('change', (event) => {
-    const control = event.target.closest('[data-report-autosubmit]');
-    if (control) control.form?.requestSubmit();
+const reportScrollKey = 'report-generator-scroll-top';
+const reportMain = document.querySelector('.app-shell__main:has(.report-page)');
+if (reportMain) {
+    const savedScroll = sessionStorage.getItem(reportScrollKey);
+    if (savedScroll !== null) {
+        reportMain.scrollTop = Number(savedScroll) || 0;
+        sessionStorage.removeItem(reportScrollKey);
+    }
+}
+
+const submitReportFilters = (form) => {
+    const main = form?.closest('.app-shell__main');
+    if (main) sessionStorage.setItem(reportScrollKey, String(main.scrollTop));
+    form?.requestSubmit();
+};
+
+let reportFilterController = null;
+let reportFilterTimer = null;
+
+const scheduleReportFilters = (form, delay = 180) => {
+    window.clearTimeout(reportFilterTimer);
+    reportFilterTimer = window.setTimeout(() => submitReportFilters(form), delay);
+};
+
+document.addEventListener('submit', async (event) => {
+    const form = event.target.closest('[data-report-filter-form]');
+    if (!form || event.defaultPrevented) return;
+
+    event.preventDefault();
+
+    const shell = form.closest('[data-report-shell]');
+    const main = form.closest('.app-shell__main');
+    const submitControls = Array.from(form.querySelectorAll('select, input, button'));
+    const params = new URLSearchParams(new FormData(form));
+    const url = new URL(form.action, window.location.href);
+    url.search = params.toString();
+    const previousScroll = main?.scrollTop || 0;
+    const loading = shell?.querySelector('[data-report-loading]');
+
+    reportFilterController?.abort();
+    reportFilterController = new AbortController();
+
+    submitControls.forEach((control) => { control.disabled = true; });
+    loading?.classList.remove('sr-only');
+    shell?.setAttribute('aria-busy', 'true');
+
+    try {
+        const response = await fetch(url, {
+            headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+            signal: reportFilterController.signal,
+        });
+        if (!response.ok) throw new Error(`Report request failed (${response.status})`);
+
+        const html = await response.text();
+        const nextDocument = new DOMParser().parseFromString(html, 'text/html');
+        const nextShell = nextDocument.querySelector('[data-report-shell]');
+        if (!nextShell || !shell) throw new Error('The report response was incomplete.');
+
+        window.history.replaceState({}, '', url);
+        shell.replaceWith(nextShell);
+        if (main) main.scrollTop = previousScroll;
+    } catch (error) {
+        if (error.name === 'AbortError') return;
+        // Keep the current report visible and use the normal browser navigation as a safe fallback.
+        console.error(error);
+        form.submit();
+    }
 });
 
-let reportSearchTimer;
+document.addEventListener('change', (event) => {
+    const control = event.target.closest('[data-report-autosubmit], [data-report-type]');
+    if (!control) return;
+
+    const form = control.form;
+    if (control.matches('[data-report-type]')) {
+        const search = form?.querySelector('[name="search"]');
+        const sort = form?.querySelector('[name="sort"]');
+        const periodType = form?.querySelector('[name="period_type"]');
+        const month = form?.querySelector('[name="month"]');
+        const quarter = form?.querySelector('[name="quarter"]');
+        const year = form?.querySelector('[name="year"]');
+        const date = form?.querySelector('[name="date"]');
+        const from = form?.querySelector('[name="from"]');
+        const to = form?.querySelector('[name="to"]');
+
+        if (search) search.value = '';
+        if (sort) sort.value = '';
+        if (periodType) periodType.value = 'monthly';
+        if (month) month.value = control.dataset.defaultMonth;
+        if (quarter) quarter.value = control.dataset.defaultQuarter;
+        if (year) year.value = control.dataset.defaultYear;
+        if (date) date.value = control.dataset.defaultDate;
+        if (from) from.value = '';
+        if (to) to.value = '';
+    }
+    scheduleReportFilters(form);
+});
+
 document.addEventListener('input', (event) => {
     const search = event.target.closest('[data-report-search]');
-    if (! search) return;
-
-    window.clearTimeout(reportSearchTimer);
-    reportSearchTimer = window.setTimeout(() => search.form?.requestSubmit(), 350);
+    if (search) scheduleReportFilters(search.form, 500);
 });

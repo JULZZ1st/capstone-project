@@ -311,6 +311,21 @@
     .report-page .data-table__table thead th { @apply px-3 py-2.5; }
     .report-page .data-table__table tbody td { @apply px-3 py-2.5 align-middle; }
     .report-page .data-table__footer { @apply px-3 py-2.5; }
+    .report-page { min-height: calc(100dvh - 8rem); }
+    .report-page .report-toolbar { min-height: 5.5rem; align-content: flex-end; }
+    .report-page .report-toolbar > form { min-height: 4rem; align-content: flex-end; }
+    .report-page [data-report-loading] {
+        position: fixed;
+        right: 1rem;
+        top: 1rem;
+        z-index: 50;
+        border-radius: 0.5rem;
+        background: #0f1d46;
+        color: white;
+        padding: 0.5rem 0.75rem;
+        font-size: 0.75rem;
+        box-shadow: var(--ui-shadow-lg);
+    }
 
     /* Report Generator: the app main is the page-level vertical scroll owner. The
        sidebar and top header remain fixed outside it; report tables keep their own
@@ -337,6 +352,11 @@
     .report-table--donor-summary .data-table__table td:nth-child(3) { text-align: center; }
     .report-table--donor-summary .data-table__table th:nth-child(n+4):nth-child(-n+6),
     .report-table--donor-summary .data-table__table td:nth-child(n+4):nth-child(-n+6) { text-align: right; }
+    /* Keep report tables in one predictable scroll surface. */
+    .report-table .data-table__scroll { overscroll-behavior: contain; scrollbar-gutter: stable; }
+    .report-table .data-table__table thead { display: table-header-group; }
+    .report-table .data-table__table tbody { display: table-row-group; }
+    .report-table .data-table__table tbody tr { display: table-row; }
     .report-table--donor-summary .data-table__table th:nth-child(1),
     .report-table--donor-summary .data-table__table td:nth-child(1) { width: 18%; }
     .report-table--donor-summary .data-table__table th:nth-child(2),
@@ -352,10 +372,7 @@
     .report-table--donor-summary .data-table__table th:nth-child(7),
     .report-table--donor-summary .data-table__table td:nth-child(7) { width: 15%; }
     .report-scroll-area {
-        max-height: max(12rem, calc(100dvh - var(--report-table-offset, 25rem)));
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        scrollbar-gutter: stable;
+        min-width: 0;
     }
 
     /* Donor Management: the generic slate-300 border is too faint on the search filters and profile form. */

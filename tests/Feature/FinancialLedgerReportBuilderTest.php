@@ -36,6 +36,25 @@ class FinancialLedgerReportBuilderTest extends TestCase
         $this->assertSame(25000.0, $report['summary']['verified_total']);
     }
 
+    public function test_it_supports_daily_and_yearly_periods(): void
+    {
+        $this->cashContribution(['amount' => 100, 'status' => 'verified', 'received_at' => '2026-06-15']);
+        $this->cashContribution(['amount' => 200, 'status' => 'verified', 'received_at' => '2026-06-14']);
+        $this->cashContribution(['amount' => 300, 'status' => 'verified', 'received_at' => '2027-01-01']);
+
+        $builder = app(FinancialLedgerReportBuilder::class);
+        $dailyReport = $builder->build(2026, 6, 'daily', '2026-06-15');
+        $yearlyReport = $builder->build(2026, 6, 'yearly');
+
+        $this->assertSame('2026-06-15', $dailyReport['period']->toDateString());
+        $this->assertSame('2026-06-15', $dailyReport['period_end']->toDateString());
+        $this->assertSame('June 15, 2026', $dailyReport['period_label']);
+        $this->assertSame(100.0, $dailyReport['summary']['recorded_total']);
+        $this->assertSame('2026', $yearlyReport['period_label']);
+        $this->assertSame('2026-12-31', $yearlyReport['period_end']->toDateString());
+        $this->assertSame(300.0, $yearlyReport['summary']['recorded_total']);
+    }
+
     public function test_it_breaks_down_cash_intake_by_wire_source_with_relative_percentages(): void
     {
         $this->cashContribution(['amount' => 55000, 'status' => 'verified', 'payment_method' => 'gcash', 'received_at' => '2026-06-05']);

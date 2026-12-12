@@ -77,6 +77,19 @@ class ReportGeneratorTest extends TestCase
             ->assertSee('Philanthropy Roster');
     }
 
+    public function test_report_filters_stay_in_normal_flow_and_tables_keep_their_scroll_region(): void
+    {
+        $response = $this->actingAs(User::factory()->create())
+            ->get(route('reports.index', ['tab' => 'inventory']));
+
+        $response->assertOk()
+            ->assertSee('class="report-page flex min-h-0 flex-col gap-4"', false)
+            ->assertSee('class="report-toolbar flex shrink-0 flex-wrap items-end gap-2"', false)
+            ->assertSee('data-table__scroll', false)
+            ->assertDontSee('report-toolbar sticky', false)
+            ->assertDontSee('report-page flex h-full', false);
+    }
+
     public function test_authorized_user_can_view_financial_ledgers_report(): void
     {
         $reconciled = $this->cashContribution(['amount' => 15000, 'status' => 'verified', 'payment_method' => 'bank_transfer', 'received_at' => '2026-06-05', 'donor_name' => 'Dr. Manuel Co']);
@@ -96,6 +109,8 @@ class ReportGeneratorTest extends TestCase
         $response->assertSee('Enrique Razon');
         $response->assertSee('Reconciled');
         $response->assertSee('Pending Ledger Clear');
+        $response->assertSee('class="report-scroll-area"', false);
+        $response->assertDontSee('class="report-scroll-area" style=', false);
     }
 
     public function test_cashbook_report_uses_the_annex8_layout_and_read_only_export_label(): void

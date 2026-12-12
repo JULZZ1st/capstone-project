@@ -33,7 +33,8 @@
         $periodType = request('period_type', 'monthly');
         $date = request('date', now()->toDateString());
         $periodId = request('period_id', $reconciliationPeriods->first()?->id);
-        $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date];
+        $exportParams = ['year' => $year, 'month' => $month, 'period_type' => $periodType, 'date' => $date, 'search' => $search, 'sort' => $sort];
+        if ($periodType === 'quarterly') $exportParams['quarter'] = $quarter;
         if (filled($bankAccount)) $exportParams['bank_account'] = $bankAccount;
         if (filled($status)) $exportParams['status'] = $status;
         if (filled($transactionType)) $exportParams['transaction_type'] = $transactionType;
@@ -67,13 +68,14 @@
             default => 'Export Annex 8',
         };
     @endphp
-    <div class="report-page flex h-full min-h-0 flex-col gap-4">
+    <div class="report-page flex min-h-0 flex-col gap-4" data-report-shell>
+        <div class="sr-only" data-report-loading role="status" aria-live="polite">Updating report...</div>
         <p class="sr-only">Legacy report routes remain available: Financial Ledgers, Reconciliation Report, Philanthropy Roster
             @if(auth()->user()->hasRole('admin'))
                 , Financial Report, and Audit Trail Report
             @endif
         .</p>
-        <div class="report-toolbar relative z-30 flex shrink-0 flex-wrap items-center gap-2">
+        <div class="report-toolbar flex shrink-0 flex-wrap items-end gap-2">
             <form id="report-filter-form" method="GET" action="{{ route('reports.index') }}" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 @if($reportType === 'cheque-pdc') w-full flex-none report-filter-form--cheque @endif" data-report-filter-form>
                 <div class="relative z-50 w-[20rem] min-w-[20rem] max-w-[20rem] flex-none" data-report-type-menu>
                     <label id="report-type-label" class="sr-only">Report Type</label>
@@ -447,7 +449,7 @@
                     @if ($report['ledger']->isEmpty())
                         <x-dashboard.empty-state message="No cash receipts recorded for this period." />
                     @else
-                        <div class="report-scroll-area" style="--report-table-offset: 34rem">
+                        <div class="report-scroll-area">
                             @foreach ($report['ledger'] as $row)
                                 <x-reports.ledger-row :row="$row" />
                             @endforeach

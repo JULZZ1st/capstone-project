@@ -6,6 +6,17 @@
 @section('content')
     @php($createOpen = old('_modal') === 'create' && $errors->any())
     <div class="space-y-5">
+        @if (session('created_staff_id'))
+            @php($createdStaff = $personnel->firstWhere('id', session('created_staff_id')))
+            @if ($createdStaff?->hasTemporaryPassword())
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status">Generated password for <strong>{{ $createdStaff->email }}</strong>: <code id="created-staff-password" class="rounded bg-white px-2 py-1 font-mono text-sm">{{ $createdStaff->temporary_password }}</code> <button type="button" class="ui-button ui-button--secondary" data-copy-password="created-staff-password">Copy Password</button></div>
+            @elseif ($createdStaff?->temporary_password_encrypted)
+                <x-alert type="warning" class="mb-0">Generated password unavailable</x-alert>
+            @endif
+        @endif
+        @if ($personnel->contains(fn ($person) => filled($person->temporary_password_encrypted) && ! $person->hasTemporaryPassword()))
+            <x-alert type="warning" class="mb-0">Generated password unavailable</x-alert>
+        @endif
         @if ($errors->any())<x-alert type="error">Please review the highlighted account fields and try again.</x-alert>@endif
 
         <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -29,6 +40,7 @@
         </section>
 
         <section class="rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-base font-bold text-slate-950">Staff Account Management</h2></div>
             <div class="staff-admin-toolbar flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center sm:px-5">
                 <form method="GET" action="{{ route('system-security.index') }}" class="staff-admin-filters grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-[minmax(18rem,1fr)_9rem_10rem]">
                     <div class="relative w-full sm:max-w-xs">

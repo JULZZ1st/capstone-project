@@ -14,10 +14,9 @@
             <div id="staff-{{ $formKey }}-role" class="mt-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-700">{{ $user->roleDisplayName() }}</div>
         </div>
     @endif
-    @if(! $user)
-        <x-form.input name="password" :id="'staff-'.$formKey.'-password'" label="Initial password" type="password" :use-old="$restoreInput" required />
-        <x-form.input name="password_confirmation" :id="'staff-'.$formKey.'-password-confirmation'" label="Confirm password" type="password" :use-old="$restoreInput" required />
-    @endif
+    @unless($user)
+        <p class="text-xs text-slate-500">A secure password will be generated automatically and shown after the account is created.</p>
+    @endunless
     <div class="mt-2 flex justify-end">
         <button type="submit" class="rounded bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">{{ $user ? 'Save' : 'Create' }}</button>
     </div>

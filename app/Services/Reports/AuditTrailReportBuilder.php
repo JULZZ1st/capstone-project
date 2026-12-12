@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 
 class AuditTrailReportBuilder
 {
-    public function build(?string $from = null, ?string $to = null): array
+    public function build(?string $from = null, ?string $to = null, ?string $search = null, ?string $sort = null): array
     {
         $query = SecurityActivityEvent::query()
             ->with(['actor:id,name', 'user:id,name'])
@@ -31,6 +31,12 @@ class AuditTrailReportBuilder
                 'summary' => $event->summary,
             ];
         });
+
+        if ($search) {
+            $needle = strtolower(trim($search));
+            $events = $events->filter(fn (array $event) => str_contains(strtolower(implode(' ', [$event['user'], $event['action'], $event['module'], $event['summary']])), $needle));
+        }
+        $events = ($sort === 'oldest' ? $events->sortBy('occurred_at') : $events->sortByDesc('occurred_at'))->values();
 
         return compact('events', 'from', 'to');
     }

@@ -41,10 +41,11 @@ class ReportIndexRequest extends FormRequest
             'tab' => ['nullable', Rule::in(['cashbook', 'bank-transactions', 'cheque-pdc', 'bank-reconciliation', 'fund-requests', 'donations', 'inventory', 'in-kind-audits', 'donor-report', 'financial', 'financial-ledgers', 'audit', 'philanthropy-roster', 'reconciliation'])],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
-            'period_type' => ['nullable', Rule::in(['daily', 'monthly', 'yearly'])],
+            'quarter' => ['nullable', 'integer', 'min:1', 'max:4'],
+            'period_type' => ['nullable', Rule::in(['daily', 'monthly', 'quarterly', 'yearly'])],
             'date' => ['nullable', 'date'],
             'search' => ['nullable', 'string', 'max:255'],
-            'sort' => ['nullable', Rule::in(['highest', 'lowest', 'most_contributions', 'latest'])],
+            'sort' => ['nullable', Rule::in(['highest', 'lowest', 'most_contributions', 'latest', 'oldest', 'name_asc', 'name_desc'])],
             'status' => ['nullable', 'string', 'max:40'],
             'transaction_type' => ['nullable', Rule::in(['all', 'deposit', 'withdrawal', 'cheque', 'pdc'])],
             'instrument' => ['nullable', Rule::in(['all', 'regular_cheque', 'pdc'])],
@@ -81,7 +82,16 @@ class ReportIndexRequest extends FormRequest
 
     public function month(): int
     {
+        if ($this->periodType() === 'quarterly') {
+            return (($this->quarter() - 1) * 3) + 1;
+        }
+
         return (int) ($this->validated('month') ?? now()->month);
+    }
+
+    public function quarter(): int
+    {
+        return (int) ($this->validated('quarter') ?? (int) ceil(now()->month / 3));
     }
 
     public function periodType(): string
@@ -99,6 +109,7 @@ class ReportIndexRequest extends FormRequest
         return match ($this->periodType()) {
             'daily' => Carbon::parse($this->reportDate())->format('F j, Y'),
             'yearly' => (string) $this->year(),
+            'quarterly' => sprintf('Q%d %d', $this->quarter(), $this->year()),
             default => Carbon::create($this->year(), $this->month(), 1)->format('F Y'),
         };
     }
@@ -108,6 +119,7 @@ class ReportIndexRequest extends FormRequest
         return match ($this->periodType()) {
             'daily' => Carbon::parse($this->reportDate())->format('Y-m-d'),
             'yearly' => (string) $this->year(),
+            'quarterly' => sprintf('%04d-Q%d', $this->year(), $this->quarter()),
             default => sprintf('%04d-%02d', $this->year(), $this->month()),
         };
     }

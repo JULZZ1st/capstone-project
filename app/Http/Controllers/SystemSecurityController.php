@@ -10,13 +10,24 @@ use App\Services\SystemSecurity\SystemSecurityDashboardQuery;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 
 class SystemSecurityController extends Controller
 {
-    public function index(SystemSecurityIndexRequest $request, SystemSecurityDashboardQuery $query): View
+    public function index(SystemSecurityIndexRequest $request, SystemSecurityDashboardQuery $query): View|JsonResponse
     {
-        return view('staff-account-management', $query->get($request->validated()));
+        $filters = $request->validated();
+
+        if ($request->ajax()) {
+            return response()->json([
+                'html' => view('system-security.partials.activity-results', [
+                    'activityEvents' => $query->activityEvents($filters),
+                ])->render(),
+            ]);
+        }
+
+        return view('staff-account-management', $query->get($filters));
     }
 
     public function updateAnnex11Settings(UpdateAnnex11SettingsRequest $request): RedirectResponse
