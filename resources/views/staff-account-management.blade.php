@@ -99,7 +99,14 @@
         </section>
 
         <section id="security-trail-panel" role="tabpanel" hidden data-admin-panel="security" class="order-3 rounded-xl border border-slate-200 bg-white shadow-sm">
-            <x-system-security.section-header title="Security Activity Trail"><x-slot:actions><x-system-security.search-bar class="security-filter-bar w-full min-w-0 sm:max-w-none" :filters="$filters" :actions="$actionOptions" /></x-slot:actions></x-system-security.section-header>
+            <div class="border-b border-slate-100 px-5 py-4 sm:px-6 sm:py-5">
+                <div class="min-w-0">
+                    <h2 class="text-xs font-bold uppercase tracking-wide text-slate-950">Security Activity Trail</h2>
+                </div>
+                <div class="mt-4 min-w-0">
+                    <x-system-security.search-bar class="security-filter-bar" :filters="$filters" :actions="$actionOptions" />
+                </div>
+            </div>
             <div data-activity-loading hidden role="status" class="border-b border-blue-100 bg-blue-50 px-5 py-3 text-xs font-medium text-blue-800">
                 <span class="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-300 border-t-blue-700 align-[-2px]" aria-hidden="true"></span>
                 Loading activity records...

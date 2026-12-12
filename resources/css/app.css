@@ -307,13 +307,7 @@
     .staff-column--center { text-align: center !important; }
     .staff-column--center .data-table__actions { justify-content: center; }
     .staff-accounts-table .ui-status-badge { min-height: 1.75rem; justify-content: center; padding: 0.375rem 0.625rem; line-height: 1rem; }
-    .security-filter-bar .security-action-filter { flex: 0 0 10rem; width: 10rem; }
-    .security-filter-bar .security-search-field { min-width: 0; flex: 1 1 auto; }
-
-    @media (max-width: 639px) {
-        .security-filter-bar .security-action-filter,
-        .security-filter-bar .security-search-field { flex-basis: auto; width: 100%; }
-    }
+    .security-filter-bar .security-search-field { min-width: 0; }
 
     /* Donations keeps its header outside the only vertical scroll owner. */
     body:has(.donations-page) .app-shell__main { overflow-y: hidden; }
