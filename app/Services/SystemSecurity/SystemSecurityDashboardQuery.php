@@ -23,6 +23,7 @@ class SystemSecurityDashboardQuery
             'createdStaff' => session('created_staff_id')
                 ? User::query()->find(session('created_staff_id'))
                 : null,
+            'createdStaffTemporaryPassword' => session('created_staff_temporary_password'),
             'activityEvents' => $this->activityEvents($filters),
             'actionOptions' => $this->actionOptions(),
             'filters' => $filters,
@@ -36,7 +37,6 @@ class SystemSecurityDashboardQuery
     {
         return User::query()
             ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at'])
-            ->selectRaw('temporary_password_encrypted IS NOT NULL as has_temporary_password_record')
             ->with([
                 'role:id,name,display_name',
                 'workspaceMemberships' => fn ($query) => $query

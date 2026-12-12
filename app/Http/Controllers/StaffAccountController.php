@@ -25,7 +25,8 @@ class StaffAccountController extends Controller
         return redirect()
             ->route('system-security.index')
             ->with('success', sprintf('Staff account %s created.', $user->email))
-            ->with('created_staff_id', $user->id);
+            ->with('created_staff_id', $user->id)
+            ->with('created_staff_temporary_password', $result['temporaryPassword']);
     }
 
     public function update(UpdateStaffAccountRequest $request, User $user, UpdateStaffAccount $updater): RedirectResponse
@@ -59,13 +60,10 @@ class StaffAccountController extends Controller
     {
         abort_unless(app(WorkspaceAuthorizer::class)->canManageMember($request->user(), $user), 403);
 
-        $password = $user->must_change_password && $user->hasTemporaryPassword()
-            ? $user->temporary_password
-            : null;
-
         return response()->json([
-            'available' => $password !== null,
-            'password' => $password,
+            'available' => false,
+            'password' => null,
+            'message' => 'Temporary passwords are shown only once immediately after account creation.',
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     }
 }

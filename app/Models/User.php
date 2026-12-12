@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Facades\Crypt;
 
 class User extends Authenticatable
 {
@@ -31,7 +30,6 @@ class User extends Authenticatable
         'email',
         'password',
         'must_change_password',
-        'temporary_password_encrypted',
         'status',
     ];
 
@@ -43,7 +41,6 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
-        'temporary_password_encrypted',
     ];
 
     /**
@@ -159,28 +156,4 @@ class User extends Authenticatable
         return ucfirst((string) $name);
     }
 
-    public function getTemporaryPasswordAttribute(): ?string
-    {
-        $encrypted = $this->getAttribute('temporary_password_encrypted');
-
-        if (! is_string($encrypted) || trim($encrypted) === '') {
-            return null;
-        }
-
-        try {
-            $password = Crypt::decryptString($encrypted);
-
-            return $password !== '' ? $password : null;
-        } catch (\Throwable) {
-            // Old, malformed, or APP_KEY-incompatible values must not take
-            // down Staff Account Management. They cannot be displayed, but
-            // the account's real hashed login password remains untouched.
-            return null;
-        }
-    }
-
-    public function hasTemporaryPassword(): bool
-    {
-        return $this->temporary_password !== null;
-    }
 }

@@ -6,7 +6,6 @@ use App\Models\Role;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -125,7 +124,8 @@ class SystemSecurityStaffAccountTest extends TestCase
         ]);
 
         $created = User::query()->where('email', $email)->firstOrFail();
-        $temporaryPassword = $created->temporary_password;
+        $temporaryPassword = $response->getSession()->get('created_staff_temporary_password');
+        $this->assertIsString($temporaryPassword);
         $this->assertNotSame($temporaryPassword, $created->password);
         $this->assertTrue(password_verify($temporaryPassword, $created->password));
         $response->assertSessionHas('created_staff_id', $created->id);
@@ -155,7 +155,7 @@ class SystemSecurityStaffAccountTest extends TestCase
         ])->assertRedirect(route('dashboard', absolute: false));
     }
 
-    public function test_corrupted_temporary_password_does_not_crash_staff_management(): void
+    public function test_legacy_temporary_password_data_does_not_crash_staff_management(): void
     {
         $admin = $this->userWithRole('admin');
         $staff = $this->userWithRole('staff');
@@ -164,13 +164,14 @@ class SystemSecurityStaffAccountTest extends TestCase
         $this->actingAs($admin)
             ->get(route('system-security.index'))
             ->assertOk()
-            ->assertSee('Generated password unavailable', false);
+            ->assertSee('Staff Account Management', false)
+            ->assertDontSee('not-a-valid-laravel-ciphertext', false);
     }
 
-    public function test_admin_can_reveal_a_recoverable_temporary_password_without_listing_it(): void
+    public function test_admin_cannot_recover_a_temporary_password_after_account_creation(): void
     {
         $admin = $this->userWithRole('admin');
-        $staff = $this->userWithRole('staff', ['temporary_password_encrypted' => Crypt::encryptString('Temporary123!'), 'must_change_password' => true, 'password' => Hash::make('Temporary123!')]);
+        $staff = $this->userWithRole('staff', ['must_change_password' => true, 'password' => Hash::make('Temporary123!')]);
 
         $this->actingAs($admin)
             ->get(route('system-security.index'))
@@ -182,7 +183,8 @@ class SystemSecurityStaffAccountTest extends TestCase
         $this->actingAs($admin)
             ->get(route('system-security.users.temporary-password', $staff))
             ->assertOk()
-            ->assertExactJson(['available' => true, 'password' => 'Temporary123!']);
+            ->assertJsonPath('available', false)
+            ->assertJsonPath('password', null);
     }
 
     public function test_temporary_password_reveal_is_admin_only_and_reports_unavailable_values(): void

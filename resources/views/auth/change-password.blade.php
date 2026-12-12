@@ -17,8 +17,8 @@
         <form method="POST" action="{{ route('password.change.store') }}" class="space-y-4">
             @csrf
             <x-form.input name="current_password" label="Current Password" type="password" required autocomplete="current-password" />
-            <x-form.input name="password" label="New password" type="password" required autocomplete="new-password" />
-            <x-form.input name="password_confirmation" label="Confirm new password" type="password" required autocomplete="new-password" />
+            <x-form.input name="password" label="New password" type="password" required minlength="8" maxlength="15" autocomplete="new-password" />
+            <x-form.input name="password_confirmation" label="Confirm new password" type="password" required minlength="8" maxlength="15" autocomplete="new-password" />
             <x-button>Save New Password</x-button>
         </form>
     </x-auth-card>

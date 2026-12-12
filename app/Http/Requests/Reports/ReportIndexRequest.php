@@ -24,9 +24,14 @@ class ReportIndexRequest extends FormRequest
             'reports.inventory' => 'inventory', 'reports.inventory.csv' => 'inventory', 'reports.inventory.pdf' => 'inventory', 'reports.audit' => 'audit',
             'reports.reconciliation' => 'reconciliation', 'reports.in-kind-audits' => 'in-kind-audits',
             'reports.philanthropy-roster' => 'philanthropy-roster',
+            'reports.cashbook.summary.csv' => 'financial-ledgers', 'reports.cashbook.summary.pdf' => 'financial-ledgers',
         ][$this->route()?->getName()] ?? null;
 
-        $tab = $routeTab ?? $this->scalarInput('tab');
+        $routeTypeTab = [
+            'bank-transactions' => 'reconciliation', 'cheque-pdc' => 'reconciliation',
+            'fund-requests' => 'financial-ledgers', 'donations' => 'financial-ledgers',
+        ][$this->route('type')] ?? null;
+        $tab = $routeTab ?? $this->scalarInput('tab') ?? $routeTypeTab;
         $tab = [
             'cashbook' => 'financial-ledgers', 'bank-transactions' => 'reconciliation',
             'cheque-pdc' => 'reconciliation', 'bank-reconciliation' => 'reconciliation',

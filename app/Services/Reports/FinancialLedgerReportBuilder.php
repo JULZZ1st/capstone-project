@@ -65,7 +65,8 @@ class FinancialLedgerReportBuilder
 
         $actualPaymentTotal = (float) CashDisbursementPayment::query()
             ->whereBetween('payment_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
-            ->whereHas('disbursement', fn ($query) => $query->whereNull('voided_at'))
+            ->whereNotNull('released_at')
+            ->whereHas('disbursement', fn ($query) => $query->where('status', 'approved')->whereNull('voided_at'))
             ->sum('amount');
 
         return [
@@ -103,10 +104,11 @@ class FinancialLedgerReportBuilder
         // Only verified, active donations are eligible financial inflows. Pending,
         // rejected, cancelled, and voided records may remain visible in the detail
         // ledger for audit history, but must not increase available funds.
-        $verifiedContributions = $activeContributions->filter(fn (Contribution $contribution) => $contribution->status === 'verified');
+        $verifiedContributions = $activeContributions->filter(fn (Contribution $contribution) => $contribution->status === 'verified' && $this->isActualReceived($contribution));
         $reconciled = $verifiedContributions->filter(fn (Contribution $contribution) => $this->isReconciled($contribution));
         $pending = $activeContributions->filter(
             fn (Contribution $contribution) => $contribution->status === 'verified'
+                && $this->isActualReceived($contribution)
                 && ! $this->isReconciled($contribution)
                 && $this->isElectronic($contribution)
         );
@@ -136,7 +138,7 @@ class FinancialLedgerReportBuilder
 
         $totals = $contributions
             ->reject(fn (Contribution $contribution) => $contribution->isVoided())
-            ->filter(fn (Contribution $contribution) => $contribution->status === 'verified')
+            ->filter(fn (Contribution $contribution) => $contribution->status === 'verified' && $this->isActualReceived($contribution))
             ->groupBy('payment_method')
             ->map(fn (Collection $group) => (float) $group->sum('amount'))
             ->sortDesc();
@@ -198,5 +200,14 @@ class FinancialLedgerReportBuilder
     private function isElectronic(Contribution $contribution): bool
     {
         return in_array($contribution->payment_method, config('donations.electronic_payment_methods'), true);
+    }
+
+    private function isActualReceived(Contribution $contribution): bool
+    {
+        if (! in_array($contribution->payment_method, ['check', 'cheque', 'pdc'], true)) {
+            return true;
+        }
+
+        return strtolower((string) $contribution->cheque_status) === 'cleared';
     }
 }

@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Support\Workspaces\WorkspaceContext;
 use App\Support\Workspaces\WorkspaceAuthorizer;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -21,7 +20,9 @@ class CreateStaffAccount
     {
         $staffRole = Role::STAFF;
         abort_unless(app(WorkspaceAuthorizer::class)->canManageStaffRole($actor, $staffRole), 403);
-        $temporaryPassword = Str::random(20);
+        // Keep generated credentials within the same 8–15 character policy
+        // used by the mandatory password-change form.
+        $temporaryPassword = Str::random(15);
 
         $user = DB::transaction(function () use ($data, $actor, $temporaryPassword): User {
             $role = Role::query()->firstOrCreate(
@@ -37,7 +38,6 @@ class CreateStaffAccount
                 'email' => $data['email'],
                 'password' => Hash::make($temporaryPassword),
                 'must_change_password' => true,
-                'temporary_password_encrypted' => Crypt::encryptString($temporaryPassword),
                 'status' => config('auth_defaults.user_status'),
             ]);
 
