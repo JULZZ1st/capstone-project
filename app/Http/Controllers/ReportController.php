@@ -17,6 +17,7 @@ use App\Services\Reports\InKindAuditCsvExporter;
 use App\Services\Reports\InKindAuditPdfExporter;
 use App\Services\Reports\InKindAuditReportBuilder;
 use App\Services\Reports\InventoryReportBuilder;
+use App\Services\Reports\InventoryReportCsvExporter;
 use App\Services\Reports\InventoryReportPdfExporter;
 use App\Services\Reports\ReconciliationReportBuilder;
 use App\Services\Reports\ReportCsvExporter;
@@ -76,6 +77,7 @@ class ReportController extends Controller
                 'year' => $request->year(), 'month' => $request->month(),
                 'period_type' => $request->periodType(), 'date' => $request->reportDate(),
                 'search' => $request->search(), 'sort' => $request->sort(),
+                'from' => $request->from(), 'to' => $request->to(),
             ]) : null,
             'auditReport' => $tab === 'audit' ? $auditBuilder->build($request->from(), $request->to(), $request->search(), $request->sort()) : null,
             'donorSummary' => $tab === 'philanthropy-roster'
@@ -233,21 +235,16 @@ class ReportController extends Controller
 
     public function inventoryCsv(
         ReportIndexRequest $request,
-        InventoryReportBuilder $builder,
-        ReportCsvExporter $exporter
+        InventoryReportBuilder $builder
     ): StreamedResponse {
         $this->authorizeReport($request, 'inventory');
         $report = $builder->build([
             'year' => $request->year(), 'month' => $request->month(),
             'period_type' => $request->periodType(), 'date' => $request->reportDate(),
             'search' => $request->search(), 'sort' => $request->sort(),
+            'from' => $request->from(), 'to' => $request->to(),
         ]);
-        $rows = $report['items']->map(fn ($item) => [
-            $item->sku, $item->name, $item->category, $item->base_unit ?? $item->unit, $item->current_quantity,
-            $item->minimum_reserve_quantity, $item->stockStatus(), $item->expires_at?->toDateString(),
-        ]);
-
-        return $exporter->handle($rows, ['SKU', 'Item', 'Category', 'Base Unit', 'Current Stock', 'Minimum Reserve', 'Status', 'Expires'], 'inventory-report-'.$request->periodSuffix().'.csv');
+        return app(InventoryReportCsvExporter::class)->handle($report, 'inventory-report-'.$request->periodSuffix().'.csv');
     }
 
     public function inventoryPdf(
@@ -260,6 +257,7 @@ class ReportController extends Controller
             'year' => $request->year(), 'month' => $request->month(),
             'period_type' => $request->periodType(), 'date' => $request->reportDate(),
             'search' => $request->search(), 'sort' => $request->sort(),
+            'from' => $request->from(), 'to' => $request->to(),
         ]);
 
         return $exporter->handle($report, 'inventory-report-'.$request->periodSuffix().'.pdf');

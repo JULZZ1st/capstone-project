@@ -85,7 +85,7 @@ class ReportGeneratorTest extends TestCase
         $response->assertOk()
             ->assertSee('class="report-page flex h-full min-h-0 flex-col gap-4"', false)
             ->assertSee('class="report-toolbar relative z-30 flex shrink-0 flex-wrap items-center gap-2"', false)
-            ->assertSee('data-table__scroll', false)
+            ->assertSee('overflow-x-auto', false)
             ->assertDontSee('report-toolbar sticky', false);
     }
 
@@ -190,14 +190,45 @@ class ReportGeneratorTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Inventory Report');
-        $response->assertSee('In-kind Received');
-        $response->assertSee('Stock-in');
-        $response->assertSee('Stock-out');
+        $response->assertSee('Total Items Received');
+        $response->assertSee('Total Items Released');
+        $response->assertSee('Current Available Stock');
         $response->assertSee('Current Stock');
         $response->assertSee('Low Items');
         $response->assertSee('Critical Items');
         $response->assertSee('Expired Items');
         $response->assertSee('Relief Rice');
+    }
+
+    public function test_inventory_report_supports_custom_date_ranges_and_quarters(): void
+    {
+        $user = User::factory()->create();
+
+        $customRange = $this->actingAs($user)->get(route('reports.index', [
+            'tab' => 'inventory',
+            'period_type' => 'custom_range',
+            'from' => '2026-03-04',
+            'to' => '2026-03-10',
+        ]));
+        $customRange->assertOk()->assertSee('Mar 4, 2026 – Mar 10, 2026');
+
+        $quarter = $this->actingAs($user)->get(route('reports.index', [
+            'tab' => 'inventory',
+            'period_type' => 'quarterly',
+            'quarter' => 2,
+            'year' => 2026,
+        ]));
+        $quarter->assertOk()->assertSee('Q2 2026');
+    }
+
+    public function test_inventory_custom_date_range_requires_both_dates(): void
+    {
+        $response = $this->actingAs(User::factory()->create())->get(route('reports.index', [
+            'tab' => 'inventory',
+            'period_type' => 'custom_range',
+        ]));
+
+        $response->assertRedirect()->assertSessionHasErrors(['from', 'to']);
     }
 
     public function test_in_kind_audits_tab_lists_monthly_stock_movements(): void

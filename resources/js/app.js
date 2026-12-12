@@ -2431,6 +2431,29 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.addEventListener('change', (event) => {
+    const inventoryPeriod = event.target.closest('[data-report-inventory-period]');
+    if (inventoryPeriod) {
+        const form = inventoryPeriod.form;
+        const customFields = form?.querySelector('[data-report-inventory-custom-fields]');
+        if (inventoryPeriod.value === 'custom_range') {
+            customFields?.classList.remove('hidden');
+            return;
+        }
+
+        customFields?.classList.add('hidden');
+        customFields?.querySelectorAll('input').forEach((date) => { date.value = ''; });
+        scheduleReportFilters(form);
+        return;
+    }
+
+    const inventoryDate = event.target.closest('[data-report-inventory-date]');
+    if (inventoryDate) {
+        const customFields = inventoryDate.closest('[data-report-inventory-custom-fields]');
+        const dates = [...(customFields?.querySelectorAll('[data-report-inventory-date]') ?? [])];
+        if (dates.length === 2 && dates.every((date) => date.value)) scheduleReportFilters(inventoryDate.form);
+        return;
+    }
+
     const control = event.target.closest('[data-report-autosubmit], [data-report-type]');
     if (!control) return;
 

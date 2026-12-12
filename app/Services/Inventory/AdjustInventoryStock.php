@@ -63,6 +63,7 @@ class AdjustInventoryStock
             $quantity = (string) $data['quantity'];
             $baseQuantity = bcmul($quantity, (string) ($item->base_unit_factor ?: 1), 4);
             $quantityBefore = $item->current_quantity;
+            $totalBefore = (float) ($item->total_quantity ?? $item->current_quantity);
             $returnableLoan = $data['movement_type'] === 'stock_out' && $item->classification === 'returnable';
             if ($returnableLoan && (blank($data['expected_return_at'] ?? null) || blank($data['responsible_party'] ?? null))) {
                 throw ValidationException::withMessages(['expected_return_at' => 'Returnable releases require a responsible party and expected return date.']);
@@ -71,6 +72,9 @@ class AdjustInventoryStock
                 'stock_in', 'adjustment' => bcadd($quantityBefore, $baseQuantity, 4),
                 'stock_out' => bcsub($quantityBefore, $baseQuantity, 4),
             };
+            $totalAfter = $returnableLoan
+                ? $totalBefore
+                : round($totalBefore + (in_array($data['movement_type'], ['stock_in', 'adjustment'], true) ? (float) $baseQuantity : -(float) $baseQuantity), 4);
 
             if (bccomp($quantityAfter, '0', 4) < 0) {
                 throw ValidationException::withMessages([
@@ -95,7 +99,8 @@ class AdjustInventoryStock
             ]);
 
             $item->forceFill([
-                'quantity' => (int) round($quantityAfter),
+                'quantity' => $totalAfter,
+                'total_quantity' => $totalAfter,
                 'current_quantity' => $quantityAfter,
                 'last_movement_at' => now(),
                 'updated_by' => $user->id,

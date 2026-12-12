@@ -9,6 +9,7 @@ use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
 use App\Models\InventoryUnit;
 use App\Services\Inventory\CreateInventoryItem;
+use App\Services\Inventory\InventoryStockBalance;
 use App\Services\Inventory\ResolveInventoryClassification;
 use App\Services\Inventory\UpdateInventoryItem;
 use App\Services\Reports\InventoryReportBuilder;
@@ -19,19 +20,30 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use App\Models\InventoryStockMovement;
 
 class InventoryController extends Controller
 {
-    public function movements(): View
+    public function movements(Request $request): View
     {
         Gate::authorize('viewAny', InventoryItem::class);
+        $filters = $request->validate([
+            'type' => ['nullable', Rule::in(['stock_in', 'stock_out'])],
+        ]);
         $query = InventoryStockMovement::query()->with(['inventoryItem:id,sku,name,category,unit,base_unit', 'creator:id,name,first_name,last_name'])
             ->latest('created_at')->latest('id');
 
+        if (isset($filters['type'])) {
+            $query->where('movement_type', $filters['type']);
+        }
+
         return view('inventory.movements', [
-            'movements' => $query->paginate(30),
+            'movements' => $query->paginate(30)->withQueryString(),
+            'movementType' => $filters['type'] ?? '',
+            'totalStock' => app(InventoryStockBalance::class)->totalBaseQuantity(),
+            'availableStock' => (float) InventoryItem::query()->sum('current_quantity'),
         ]);
     }
 
@@ -104,6 +116,7 @@ class InventoryController extends Controller
             ...$this->referenceData(),
             'inventorySummary' => [
                 'items' => InventoryItem::query()->count(),
+                'total_stock' => app(InventoryStockBalance::class)->totalBaseQuantity(),
                 'available' => InventoryItem::query()->sum('current_quantity'),
                 'low' => InventoryItem::query()->lowStock()->count(),
                 'empty' => InventoryItem::query()->outOfStock()->count(),

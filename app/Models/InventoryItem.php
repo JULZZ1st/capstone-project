@@ -12,6 +12,15 @@ class InventoryItem extends Model
     use HasFactory;
     use Concerns\WorkspaceScoped;
 
+    protected static function booted(): void
+    {
+        static::creating(function (self $item): void {
+            if ((float) ($item->total_quantity ?? 0) === 0.0 && (float) ($item->current_quantity ?? 0) > 0) {
+                $item->total_quantity = $item->current_quantity;
+            }
+        });
+    }
+
     protected $fillable = [
         'workspace_id',
         'sku',
@@ -24,6 +33,7 @@ class InventoryItem extends Model
         'base_unit',
         'classification',
         'quantity',
+        'total_quantity',
         'current_quantity',
         'minimum_reserve_quantity',
         'estimated_unit_value',
@@ -44,6 +54,7 @@ class InventoryItem extends Model
     {
         return [
             'current_quantity' => 'decimal:4',
+            'total_quantity' => 'decimal:4',
             'base_unit_factor' => 'decimal:4',
             'minimum_reserve_quantity' => 'decimal:4',
             'estimated_unit_value' => 'decimal:2',
@@ -194,7 +205,7 @@ class InventoryItem extends Model
     public function canChangeUnit(): bool
     {
         return bccomp((string) ($this->current_quantity ?? '0'), '0', 2) === 0
-            && (int) $this->quantity === 0
+            && bccomp((string) ($this->total_quantity ?? $this->quantity ?? '0'), '0', 2) === 0
             && ! $this->stockMovements()->exists()
             && ! $this->contributionItems()->exists();
     }

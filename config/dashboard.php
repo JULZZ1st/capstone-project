@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'barangay_name' => env('BARANGAY_NAME', env('APP_NAME', 'Barangay Donation Platform')),
+    'barangay_name' => env('BARANGAY_NAME', 'Barangay Kamputhaw'),
 
     'limits' => [
         'recent_items' => (int) env('DASHBOARD_RECENT_ITEMS_LIMIT', 5),

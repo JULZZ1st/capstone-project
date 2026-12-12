@@ -285,13 +285,13 @@ class InKindInventoryPostingTest extends TestCase
         $this->assertSame(0.0, (float) $item->fresh()->current_quantity);
 
         $this->actingAs($user)->post(route('inventory.returns.store', [$item, $loan]), [
-            'quantity' => 12, 'returned_at' => today()->toDateString(), 'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+            'quantity' => 12, 'returned_at' => today()->toDateString(), 'condition' => 'good', 'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertRedirect();
         $this->assertSame(12.0, (float) $item->fresh()->current_quantity);
         $this->assertSame(8.0, (float) $loan->fresh()->quantity - (float) $loan->fresh()->returned_quantity);
 
         $this->actingAs($user)->post(route('inventory.returns.store', [$item, $loan]), [
-            'quantity' => 9, 'returned_at' => today()->toDateString(), 'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+            'quantity' => 9, 'returned_at' => today()->toDateString(), 'condition' => 'good', 'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertSessionHasErrors('quantity');
         $this->assertSame(12.0, (float) $item->fresh()->current_quantity);
     }
