@@ -157,6 +157,9 @@ Route::middleware([
     Route::post('/bank-reconciliation/withdrawals/{withdrawal}/suggestions/reject', [BankReconciliationController::class, 'rejectWithdrawalSuggestion'])->name('bank-reconciliation.withdrawals.suggestions.reject');
     Route::post('/bank-reconciliation/withdrawals/{withdrawal}/reconcile', [BankReconciliationController::class, 'finalizeWithdrawal'])->name('bank-reconciliation.withdrawals.reconcile');
     Route::get('/bank-reconciliation/withdrawals/{withdrawal}/document', [BankReconciliationController::class, 'withdrawalDocument'])->name('bank-reconciliation.withdrawals.document');
+    Route::get('/bank-reconciliation/deposits/{deposit}/document', [CashbookController::class, 'bankDepositDocument'])->name('bank-reconciliation.deposits.document');
+    Route::get('/bank-reconciliation/deposits/{deposit}/document-name/edit', [CashbookController::class, 'editBankDepositDocumentName'])->name('bank-reconciliation.deposits.document-name.edit');
+    Route::patch('/bank-reconciliation/deposits/{deposit}/document-name', [CashbookController::class, 'updateBankDepositDocumentName'])->name('bank-reconciliation.deposits.document-name.update');
     Route::get('/bank-reconciliation/withdrawals/{withdrawal}', [BankReconciliationController::class, 'withdrawalDetails'])->name('bank-reconciliation.withdrawals.show');
     Route::post('/bank-reconciliation/reconcile', [BankReconciliationController::class, 'reconcile'])->name('bank-reconciliation.reconcile');
     Route::get('/disbursements', [DisbursementController::class, 'index'])->name('disbursements.index');

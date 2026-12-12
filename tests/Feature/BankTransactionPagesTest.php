@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BankLedgerEntry;
+use App\Models\CashbookBankDeposit;
 use App\Models\Contribution;
 use App\Models\Donor;
 use App\Models\Role;
@@ -137,6 +138,60 @@ class BankTransactionPagesTest extends TestCase
         ])->assertSessionHasErrors('supporting_document');
 
         $this->assertDatabaseMissing('bank_ledger_entries', ['reference_number' => 'WD-SLIP-INVALID']);
+    }
+
+    public function test_deposit_supporting_document_uses_original_filename_in_the_page_and_download(): void
+    {
+        Storage::fake('public');
+        $staff = $this->userWithRole('staff');
+        $donor = Donor::query()->create([
+            'donor_type' => 'individual', 'full_name' => 'Deposit Slip Donor', 'address' => 'Address',
+            'contact_number' => '09170000011', 'email' => 'deposit-slip@example.test', 'status' => 'active',
+        ]);
+        $contribution = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 1500, 'payment_method' => 'cash', 'reference_number' => 'DON-SLIP-001',
+            'received_at' => '2026-12-05 09:00:00',
+        ]);
+        $file = UploadedFile::fake()->create('landbank_deposit_slips_demo.pdf', 20, 'application/pdf');
+
+        $this->actingAs($staff)->post(route('cashbook.bank-deposits.store'), [
+            'year' => 2026, 'month' => 12, 'deposit_date' => '2026-12-06', 'amount' => 750,
+            'reference_number' => 'DEP-SLIP-001', 'bank_account' => config('bank_reconciliation.bank_accounts.0'),
+            'source_contribution_id' => $contribution->id, 'supporting_document' => $file,
+        ])->assertRedirect();
+
+        $deposit = CashbookBankDeposit::query()->where('reference_number', 'DEP-SLIP-001')->firstOrFail();
+        $this->assertSame('landbank_deposit_slips_demo.pdf', $deposit->supporting_document_original_name);
+        Storage::disk('public')->assertExists($deposit->supporting_document_path);
+
+        $this->actingAs($staff)->get(route('bank-reconciliation.deposits'))
+            ->assertOk()
+            ->assertSee('landbank_deposit_slips_demo.pdf')
+            ->assertDontSee(basename($deposit->supporting_document_path))
+            ->assertDontSee('Update display name')
+            ->assertDontSee('Download')
+            ->assertSee(route('bank-reconciliation.deposits.document', $deposit), false);
+
+        $this->actingAs($staff)->get(route('bank-reconciliation.deposits.document-name.edit', $deposit))
+            ->assertOk()
+            ->assertSee('Verify the uploaded document first')
+            ->assertSee('Save display name');
+
+        $this->actingAs($staff)->get(route('bank-reconciliation.deposits.document', [$deposit, 'download' => 1]))
+            ->assertDownload('landbank_deposit_slips_demo.pdf');
+
+        $this->actingAs($staff)->patch(route('bank-reconciliation.deposits.document-name.update', $deposit), [
+            'original_name' => 'landbank_deposit_slips_demo.pdf',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('cashbook_bank_deposits', [
+            'id' => $deposit->id,
+            'supporting_document_original_name' => 'landbank_deposit_slips_demo.pdf',
+        ]);
+        $this->assertDatabaseHas('security_activity_events', [
+            'action' => 'cashbook_bank_deposit_document_name_updated',
+            'actor_id' => $staff->id,
+        ]);
     }
 
     private function ledgerEntry(array $overrides = []): BankLedgerEntry

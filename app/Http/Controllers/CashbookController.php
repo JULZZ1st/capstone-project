@@ -6,6 +6,7 @@ use App\Http\Requests\Cashbook\ReviewCashbookRequest;
 use App\Http\Requests\Cashbook\StoreCashbookAdjustingEntryRequest;
 use App\Http\Requests\Cashbook\StoreCashbookBankDepositRequest;
 use App\Http\Requests\Cashbook\SubmitCashbookRequest;
+use App\Http\Requests\Cashbook\UpdateCashbookBankDepositDocumentNameRequest;
 use App\Models\BankLedgerEntry;
 use App\Models\CashbookAdjustingEntry;
 use App\Models\CashbookBankDeposit;
@@ -81,9 +82,15 @@ class CashbookController extends Controller
             if ((float) $data['amount'] > max(0, (float) $source->amount - $allocated)) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['amount' => 'The deposit exceeds the selected donation’s remaining undeposited amount.']);
             }
-            $path = $request->file('supporting_document')?->store('cashbook/deposits', 'public');
+            $document = $request->file('supporting_document');
+            $path = $document?->store('cashbook/deposits', 'public');
             $deposit = CashbookBankDeposit::query()->create([
-                ...$data, 'created_by' => $request->user()->id, 'supporting_document_path' => $path,
+                ...$data,
+                'created_by' => $request->user()->id,
+                'supporting_document_path' => $path,
+                'supporting_document_original_name' => $document?->getClientOriginalName(),
+                'supporting_document_mime_type' => $document?->getMimeType(),
+                'supporting_document_size' => $document?->getSize(),
             ]);
             $ledger = BankLedgerEntry::query()->create([
                 'bank_account' => $deposit->bank_account,
@@ -186,6 +193,56 @@ class CashbookController extends Controller
         abort_unless(blank($bankAccount) || in_array($bankAccount, config('bank_reconciliation.bank_accounts', []), true), 422);
         $report = $cashbook->build((int) request('year', now()->year), (int) request('month', now()->month), $bankAccount ?: null);
         return Pdf::loadView('reports.pdf.cashbook-annex-8', ['report' => $report])->setPaper('a4', 'landscape')->download('cashbook-annex-8-'.$report['year'].'-'.$report['month'].'.pdf');
+    }
+
+    public function bankDepositDocument(CashbookBankDeposit $deposit)
+    {
+        abort_unless((int) $deposit->workspace_id === (int) app(\App\Support\Workspaces\WorkspaceContext::class)->requireId(), 404);
+        abort_unless(filled($deposit->supporting_document_path), 404);
+
+        $storage = Storage::disk('public');
+        abort_unless($storage->exists($deposit->supporting_document_path), 404);
+
+        $filename = str_replace(['\\', '"'], '', basename($deposit->supporting_document_original_name ?: 'deposit-supporting-document'));
+        $download = request()->boolean('download');
+
+        return $storage->response(
+            $deposit->supporting_document_path,
+            $filename,
+            ['Content-Disposition' => ($download ? 'attachment' : 'inline').'; filename="'.$filename.'"'],
+        );
+    }
+
+    public function editBankDepositDocumentName(CashbookBankDeposit $deposit): View
+    {
+        abort_unless((int) $deposit->workspace_id === (int) app(\App\Support\Workspaces\WorkspaceContext::class)->requireId(), 404);
+        abort_unless(filled($deposit->supporting_document_path), 404);
+        abort_unless(Storage::disk('public')->exists($deposit->supporting_document_path), 404);
+
+        return view('cashbook.bank-deposit-document-name', [
+            'deposit' => $deposit,
+            'documentUrl' => route('bank-reconciliation.deposits.document', $deposit),
+        ]);
+    }
+
+    public function updateBankDepositDocumentName(UpdateCashbookBankDepositDocumentNameRequest $request, CashbookBankDeposit $deposit): RedirectResponse
+    {
+        abort_unless((int) $deposit->workspace_id === (int) app(\App\Support\Workspaces\WorkspaceContext::class)->requireId(), 404);
+        abort_unless(filled($deposit->supporting_document_path), 404);
+
+        $storage = Storage::disk('public');
+        abort_unless($storage->exists($deposit->supporting_document_path), 404);
+
+        $oldName = $deposit->supporting_document_original_name;
+        $newName = $request->validated('original_name');
+        $deposit->forceFill(['supporting_document_original_name' => $newName])->save();
+        $this->audit($request, 'cashbook_bank_deposit_document_name_updated', 'updated the display filename for bank deposit '.$deposit->reference_number, [
+            'cashbook_bank_deposit_id' => $deposit->id,
+            'old_original_name' => $oldName,
+            'new_original_name' => $newName,
+        ]);
+
+        return back()->with('success', 'Supporting document display filename updated.');
     }
 
     private function csv(float $value): string { return number_format($value, 2, '.', ''); }

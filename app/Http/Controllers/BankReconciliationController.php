@@ -451,7 +451,12 @@ class BankReconciliationController extends Controller
                     'status' => $entry->matchedContribution?->payment_method === 'check' && $entry->matchedContribution?->cheque_status === 'Cleared'
                         ? 'Cleared'
                         : ($entry->cashbook_bank_deposit_id ? 'Deposited' : ($entry->matchedContribution?->status === 'verified' ? 'Verified' : 'Deposited')),
-                    'supportingDocument' => $entry->cashbookBankDeposit?->supporting_document_path ? basename($entry->cashbookBankDeposit->supporting_document_path) : null,
+                    'supportingDocument' => $entry->cashbookBankDeposit?->supporting_document_path
+                        ? ($entry->cashbookBankDeposit->supporting_document_original_name ?: 'Supporting document')
+                        : null,
+                    'supportingDocumentUrl' => $entry->cashbookBankDeposit?->supporting_document_path
+                        ? route('bank-reconciliation.deposits.document', $entry->cashbookBankDeposit)
+                        : null,
                     'search' => strtolower(implode(' ', array_filter([$entry->reference_number, $entry->description, $source]))),
                 ];
             });
