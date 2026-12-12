@@ -34,8 +34,8 @@ class InventoryEstimatedValueTest extends TestCase
         $this->assertStringContainsString('per Pack', $live->json('html'));
 
         $document = $this->document($live->json('html'));
-        $this->assertSame(7, $document->query('//thead/tr/th')->length);
-        $this->assertSame(7, $document->query('//tbody/tr[1]/td')->length);
+        $this->assertSame(5, $document->query('//thead/tr/th')->length);
+        $this->assertSame(5, $document->query('//tbody/tr[1]/td')->length);
     }
 
     public function test_existing_item_value_can_be_edited_without_changing_stock_or_creating_movements(): void
@@ -53,7 +53,7 @@ class InventoryEstimatedValueTest extends TestCase
         ]))->assertSessionDoesntHaveErrors()->assertRedirect(route('inventory.show', $item));
 
         $this->assertSame('9876.50', $item->fresh()->estimated_unit_value);
-        $this->assertSame('20.00', $item->fresh()->current_quantity);
+        $this->assertSame('20.0000', $item->fresh()->current_quantity);
         $this->assertDatabaseCount('inventory_stock_movements', 0);
         $this->assertStringContainsString("\u{20B1}9,876.50", $this->getJson(route('inventory.show', $item))->assertOk()->json('html'));
     }
@@ -203,7 +203,7 @@ class InventoryEstimatedValueTest extends TestCase
 
     public function test_failed_custom_classification_update_does_not_leave_an_unused_category(): void
     {
-        $role = Role::query()->where('name', 'admin')->firstOrFail();
+        $role = Role::query()->where('name', 'staff')->firstOrFail();
         $user = User::factory()->create(['role_id' => $role->id]);
         $item = $this->item();
         $response = $this->actingAs($user)->patchJson(route('inventory.update', $item), $this->payload([
@@ -238,16 +238,14 @@ class InventoryEstimatedValueTest extends TestCase
         $this->patch(route('inventory.update', $item), $this->payload(['status' => 'archived']))->assertSessionDoesntHaveErrors();
     }
 
-    public function test_admin_can_archive_and_restore_an_inventory_item(): void
+    public function test_admin_cannot_archive_an_inventory_item(): void
     {
         $role = Role::query()->where('name', 'admin')->firstOrFail();
         $item = $this->item();
-        $this->actingAs(User::factory()->create(['role_id' => $role->id]));
-
-        foreach (['archived', 'active'] as $status) {
-            $this->patch(route('inventory.update', $item), $this->payload(['status' => $status]))->assertSessionDoesntHaveErrors();
-            $this->assertSame($status, $item->fresh()->status);
-        }
+        $this->actingAs(User::factory()->create(['role_id' => $role->id]))
+            ->patch(route('inventory.update', $item), $this->payload(['status' => 'archived']))
+            ->assertForbidden();
+        $this->assertSame('active', $item->fresh()->status);
     }
 
     public function test_subcategory_keys_shared_by_different_categories_resolve_to_the_selected_category(): void
@@ -274,7 +272,7 @@ class InventoryEstimatedValueTest extends TestCase
         app(AdjustInventoryStock::class)->handle($item, [
             'movement_type' => 'stock_in', 'quantity' => '2', 'reason' => 'correction',
         ], $user);
-        $this->assertSame('0.00', $item->current_quantity);
+        $this->assertSame('0.0000', $item->current_quantity);
 
         try {
             app(UpdateInventoryItem::class)->handle(
@@ -286,7 +284,7 @@ class InventoryEstimatedValueTest extends TestCase
             $this->assertArrayHasKey('unit', $error->errors());
         }
         $this->assertSame('sack', $item->fresh()->unit);
-        $this->assertSame('2.00', $item->fresh()->current_quantity);
+        $this->assertSame('2.0000', $item->fresh()->current_quantity);
     }
 
     private function payload(array $overrides = []): array

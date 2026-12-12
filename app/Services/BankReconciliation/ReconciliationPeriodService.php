@@ -8,6 +8,8 @@ use App\Models\CashDisbursement;
 use App\Models\CashDisbursementPayment;
 use App\Models\Contribution;
 use App\Models\ReconciliationDiscrepancy;
+use App\Models\CashbookAdjustingEntry;
+use App\Services\Cashbook\CashbookService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -201,7 +203,7 @@ class ReconciliationPeriodService
             ->whereIn('payment_method', config('donations.electronic_payment_methods'))
             ->where('status', 'verified')
             ->whereNull('voided_at')
-            ->whereBetween('received_at', [$start, $end])
+            ->whereReconciliationDateBetween($start, $end)
             ->sum('amount');
         $ledgerOut = (float) CashDisbursementPayment::query()
             ->forBankAccount($period->bank_account)
@@ -210,8 +212,13 @@ class ReconciliationPeriodService
             ->whereHas('disbursement', fn ($query) => $query->where('status', 'approved')->whereNull('voided_at'))
             ->sum('amount');
         $accountingAdjustment = (float) ReconciliationDiscrepancy::query()->where('bank_reconciliation_id', $period->id)->where('classification', 'accounting_adjustment')->whereIn('resolution_status', ['resolved', 'accounted'])->sum('adjustment_amount');
+        $adjustmentIn = (float) CashbookAdjustingEntry::query()->forBankAccount($period->bank_account)->where('direction', 'inflow')->whereBetween('transaction_date', [$start->toDateString(), $end->toDateString()])->sum('amount');
+        $adjustmentOut = (float) CashbookAdjustingEntry::query()->forBankAccount($period->bank_account)->where('direction', 'outflow')->whereBetween('transaction_date', [$start->toDateString(), $end->toDateString()])->sum('amount');
+        $accountingAdjustment += $adjustmentIn - $adjustmentOut;
         $bookOpening = (float) ($period->book_opening_balance ?? $period->opening_balance);
-        $adjustedBook = $bookOpening + $ledgerIn - $ledgerOut + $accountingAdjustment;
+        $cashbook = app(CashbookService::class)->build($period->period_start->year, $period->period_start->month, $period->bank_account);
+        $cashbookBankDelta = (float) $cashbook['ending_bank_balance'] - (float) $cashbook['beginning_bank_balance'];
+        $adjustedBook = $bookOpening + $cashbookBankDelta + $accountingAdjustment;
         $this->clearTimingItems($period, $start, $end);
         $timingAdjustment = (float) ReconciliationDiscrepancy::query()
             ->where('bank_reconciliation_id', $period->id)
@@ -288,7 +295,7 @@ class ReconciliationPeriodService
                         ->eligibleForReconciliation()
                         ->forReconciliationBankAccount($bankAccount)
                         ->whereKey($item->system_record_id)
-                        ->whereDate('received_at', '<=', $entry->transaction_date->toDateString())
+                        ->whereReconciliationDateOnOrBefore($entry->transaction_date->toDateString())
                         ->where('amount', $entry->amount)
                         ->lockForUpdate()
                         ->first();

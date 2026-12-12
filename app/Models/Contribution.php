@@ -24,6 +24,8 @@ class Contribution extends Model
         'purpose_type',
         'purpose_name',
         'payment_method',
+        'instrument_type',
+        'maturity_date',
         'payment_method_name',
         'reference_number',
         'check_number',
@@ -51,6 +53,10 @@ class Contribution extends Model
         'voided_at',
         'voided_by',
         'void_reason',
+        'cheque_status', 'cheque_status_date', 'cheque_status_reference', 'cheque_status_explanation',
+        'cheque_status_updated_by', 'cheque_status_updated_at',
+        'cheque_status_document_path', 'cheque_status_document_original_name', 'cheque_status_document_mime_type',
+        'cheque_status_document_size', 'cheque_status_document_uploaded_by', 'cheque_status_document_uploaded_at',
     ];
 
     protected function casts(): array
@@ -59,6 +65,7 @@ class Contribution extends Model
             'amount' => 'decimal:2',
             'received_at' => 'datetime',
             'check_date' => 'date',
+            'maturity_date' => 'date',
             'bank_deposit_date' => 'date',
             'verified_at' => 'datetime',
             'voided_at' => 'datetime',
@@ -66,6 +73,9 @@ class Contribution extends Model
             'certificate_issued_at' => 'datetime',
             'deed_declined' => 'boolean',
             'documents_requested_at' => 'datetime',
+            'cheque_status_date' => 'date',
+            'cheque_status_updated_at' => 'datetime',
+            'cheque_status_document_uploaded_at' => 'datetime',
         ];
     }
 
@@ -155,6 +165,23 @@ class Contribution extends Model
                 $query->orWhereNull('reconciliation_bank_account');
             }
         });
+    }
+
+    public function scopeWhereReconciliationDateBetween($query, mixed $from, mixed $to)
+    {
+        $dateExpression = "COALESCE(CASE WHEN payment_method = 'bank_transfer' THEN bank_deposit_date WHEN payment_method = 'check' THEN check_date ELSE received_at END, received_at)";
+
+        return $query->whereRaw("DATE({$dateExpression}) BETWEEN DATE(?) AND DATE(?)", [
+            $from,
+            $to,
+        ]);
+    }
+
+    public function scopeWhereReconciliationDateOnOrBefore($query, mixed $date)
+    {
+        $dateExpression = "COALESCE(CASE WHEN payment_method = 'bank_transfer' THEN bank_deposit_date WHEN payment_method = 'check' THEN check_date ELSE received_at END, received_at)";
+
+        return $query->whereRaw("DATE({$dateExpression}) <= DATE(?)", [$date]);
     }
 
     public function scopeType($query, ?string $type)
@@ -265,8 +292,11 @@ class Contribution extends Model
         if (! $documents->contains('certificate_of_acceptance')) {
             $errors['certificate_of_acceptance'] = 'Certificate of Acceptance is required before verification.';
         }
-        if ((float) $this->amount >= 5000 && ! $documents->contains('deed_of_donation')) {
-            $errors['deed_of_donation'] = 'This cash donation cannot be verified while the required Deed of Donation is missing. Review the donor exception and obtain the written document before verification.';
+        $this->loadMissing('donor');
+        $identifiedDonor = $this->donor
+            && $this->donor->full_name !== Donor::SYSTEM_PLACEHOLDER_NAME;
+        if ($identifiedDonor && (float) $this->amount >= 5000 && ! $documents->contains('deed_of_donation')) {
+            $errors['deed_of_donation'] = 'This cash donation cannot be verified while the required Deed of Donation is missing.';
         }
 
         return $errors;
@@ -295,6 +325,15 @@ class Contribution extends Model
         return config("donations.payment_methods.{$this->payment_method}")
             ?? config("donations.legacy_payment_methods.{$this->payment_method}")
             ?? ucfirst($this->payment_method);
+    }
+
+    public function instrumentTypeLabel(): string
+    {
+        return match ($this->instrument_type) {
+            'regular_cheque' => 'Regular Cheque',
+            'pdc' => 'Post-Dated Cheque (PDC)',
+            default => 'Not classified',
+        };
     }
 
     public function isVoided(): bool

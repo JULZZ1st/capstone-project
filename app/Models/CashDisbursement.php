@@ -17,6 +17,8 @@ class CashDisbursement extends Model
         'workspace_id',
         'amount',
         'purpose',
+        'expense_category',
+        'request_type',
         'emergency_category',
         'recipient',
         'payee_address',

@@ -4,7 +4,9 @@
 @section('page-subtitle', 'Review, match, and complete the selected bank reconciliation period.')
 @section('content')
 @php
-    $bankTransactions = collect()->concat($ledgerEntries)->concat($withdrawals)->concat($history)->concat($withdrawalHistory)->unique('id')->sortByDesc('transaction_date')->values();
+    $bankTransactions = isset($latestReconciliationPeriod) && $latestReconciliationPeriod && isset($boardBankTransactions)
+        ? collect($boardBankTransactions)->sortByDesc('transaction_date')->values()
+        : collect()->concat($ledgerEntries)->concat($withdrawals)->concat($history)->concat($withdrawalHistory)->unique('id')->sortByDesc('transaction_date')->values();
     $statementDates = $bankTransactions
         ->filter(fn ($entry) => filled($entry->statement_id) && $entry->transaction_date !== null)
         ->pluck('transaction_date')
@@ -28,13 +30,14 @@
     $periodTransactionEntries = $activePeriod
         ? $bankTransactions->filter(fn ($entry) => $entry->transaction_date && $entry->transaction_date->betweenIncluded($activePeriod->period_start, $activePeriod->period_end))
         : collect();
-    $needsMatching = function ($entry): bool {
+    $needsMatching = function ($entry) use ($activePeriod): bool {
         if (! in_array($entry->status, ['unmatched', 'unreconciled'], true)) return false;
         $report = ($entry->discrepancies ?? collect())->sortByDesc('id')->first();
-        return ! $report || $report->resolution_status !== 'unresolved';
+        return ! $report || ($activePeriod?->isApproved() && $entry->blocksApproval());
     };
     $unmatchedPeriodTransactionCount = $periodTransactionEntries->filter($needsMatching)->count();
     $periodTransactionCount = $periodTransactionEntries->count();
+    $defaultAllTransactions = $activePeriod?->isApproved() || $unmatchedPeriodTransactionCount === 0;
     // Submission's "is matching done" gate must run the EXACT same query
     // ReconciliationApprovalService::validateForApproval() runs (not the possibly
     // feed-limited $periodTransactionEntries above) so the button and the backend
@@ -77,7 +80,23 @@
     $step3BlockingCount = $submissionBlockingCount;
     $periodDifference = $activePeriod?->reconciliation_difference;
     $periodBalancesReady = $activePeriod !== null && $activePeriod->bank_ending_balance !== null && $periodDifference !== null && abs((float) $periodDifference) < 0.005;
+    $annexDiscrepancies = $activePeriod?->discrepancies ?? collect();
+    $annexDepositsInTransit = (float) $annexDiscrepancies->where('classification', 'timing_difference')->where('resolution_status', 'unresolved')->whereIn('type', ['deposit_in_transit', 'cash_not_deposited'])->sum('amount');
+    $annexOutstandingChecks = (float) $annexDiscrepancies->where('classification', 'timing_difference')->where('resolution_status', 'unresolved')->where('type', 'outstanding_check')->sum('amount');
+    $annexCreditMemos = (float) $annexDiscrepancies->where('classification', 'accounting_adjustment')->whereIn('resolution_status', ['resolved', 'accounted'])->where('type', 'interest')->sum(fn ($item) => abs((float) ($item->adjustment_amount ?? $item->amount)));
+    $annexDebitMemos = (float) $annexDiscrepancies->where('classification', 'accounting_adjustment')->whereIn('resolution_status', ['resolved', 'accounted'])->where('type', 'bank_charge')->sum(fn ($item) => abs((float) ($item->adjustment_amount ?? $item->amount)));
+    $annexBankUnadjusted = $activePeriod?->bank_ending_balance === null ? null : (float) $activePeriod->bank_ending_balance;
+    $annexBookUnadjusted = $activePeriod?->adjusted_book_balance === null ? null : (float) $activePeriod->adjusted_book_balance - (float) ($activePeriod->accounting_adjustment ?? 0);
+    $annexBankAdjusted = $activePeriod?->adjusted_bank_balance;
+    $annexBookAdjusted = $activePeriod?->adjusted_book_balance;
     $periodSubmitReady = $periodBalancesReady && $unmatchedBlockingSubmissionCount === 0 && $submissionBlockingCount === 0;
+    $approvedIntegrityEntries = $activePeriod?->isApproved()
+        ? $periodTransactionEntries->filter(fn ($entry) => in_array($entry->status, ['unmatched', 'unreconciled'], true) && $entry->blocksApproval())
+        : collect();
+    $approvedIntegrityDiscrepancies = $activePeriod?->isApproved()
+        ? $activePeriod->discrepancies->filter(fn ($report) => $report->needsFurtherAction())
+        : collect();
+    $hasApprovedIntegrityWarning = $approvedIntegrityEntries->isNotEmpty() || $approvedIntegrityDiscrepancies->isNotEmpty();
     $bankDiscrepancyData = $bankTransactions->flatMap(fn ($entry) => ($entry->discrepancies ?? collect())->map(fn ($report) => [$entry->id => ['type' => $report->typeLabel(), 'explanation' => $report->explanation, 'amount' => 'PHP '.number_format((float) $report->amount, 2), 'evidence' => $report->evidence_reference ?: ($report->evidence_path ? 'Attached file' : 'Not provided'), 'reporter' => $report->reporter?->name ?: 'Not recorded', 'reviewer' => $report->adminReviewer?->name ?: 'Not reviewed', 'reviewed_at' => $report->admin_reviewed_at?->format('M d, Y h:i A') ?: 'Not reviewed', 'decision' => $report->admin_review_status === 'accepted' ? 'Accepted' : ($report->admin_review_status === 'correction_requested' ? 'Correction Required' : 'Pending Review'), 'remarks' => $report->admin_review_note ?: 'No Admin remarks recorded.', 'resolution_status' => ucfirst((string) $report->resolution_status), 'resolution_explanation' => $report->resolution_explanation, 'resolution_evidence' => $report->resolution_evidence_path ? 'Attached resolution evidence' : null, 'resolution_evidence_url' => $report->resolution_evidence_path ? route('bank-reconciliation.discrepancies.resolution-evidence', [$report->bank_reconciliation_id, $report]) : null, 'resolved_by' => $report->resolver?->name ?: null, 'resolved_at' => $report->resolved_at?->format('M d, Y h:i A'), 'resolve_url' => route('bank-reconciliation.discrepancies.resolve', [$report->bank_reconciliation_id, $report])]]) )->collapse()->all();
     $rawBankDiscrepancyData = collect($bankDiscrepancyData)->values();
     $bankDiscrepancyData = [];
@@ -92,13 +111,22 @@
             $bankDiscrepancyPayloadIndex++;
         }
     }
-    $boardBankRows = $boardBankTransactions->map(function ($entry) use ($needsMatching) {
+    $boardBankRows = $boardBankTransactions->map(function ($entry) use ($needsMatching, $activePeriod) {
         $report = ($entry->discrepancies ?? collect())->sortByDesc('id')->first();
+        $carriedForwardReport = ($entry->discrepancies ?? collect())->first(function ($item) use ($activePeriod, $entry) {
+            return $activePeriod
+                && (int) $item->bank_reconciliation_id === (int) $activePeriod->id
+                && $item->classification === 'timing_difference'
+                && $item->resolution_status === 'unresolved'
+                && (bool) $item->carry_forward
+                && in_array($item->type, ['outstanding_check', 'deposit_in_transit', 'cash_not_deposited'], true)
+                && $entry->transaction_date?->lt($activePeriod->period_start);
+        });
         $discrepancyStatus = ! $report ? null
             : ($report->resolution_status === 'resolved' ? 'Resolved'
                 : ($report->admin_review_status === 'accepted' ? 'Accepted'
                     : ($report->admin_review_status === 'correction_requested' ? 'Correction Required' : 'Pending Review')));
-        return ['id' => $entry->id, 'type' => $entry->transaction_type === 'withdrawal' ? 'withdrawal' : 'deposit', 'date' => $entry->transaction_date?->toDateString(), 'description' => $entry->description, 'reference' => $entry->reference_number, 'amount' => (float) $entry->amount, 'status' => $entry->status === 'reconciled' ? 'matched' : $entry->status, 'discrepancyStatus' => $discrepancyStatus, 'needsMatching' => $needsMatching($entry), 'matchUrl' => route('bank-reconciliation.reconcile'), 'outgoingFinalizeUrl' => route('bank-reconciliation.withdrawals.reconcile', $entry)];
+        return ['id' => $entry->id, 'type' => $entry->transaction_type === 'withdrawal' ? 'withdrawal' : 'deposit', 'date' => $entry->transaction_date?->toDateString(), 'description' => $entry->description, 'reference' => $entry->reference_number, 'amount' => (float) $entry->amount, 'status' => $entry->status === 'reconciled' ? 'matched' : $entry->status, 'discrepancyStatus' => $discrepancyStatus, 'needsMatching' => $needsMatching($entry), 'carriedForwardLabel' => $carriedForwardReport ? ($carriedForwardReport->type === 'outstanding_check' ? 'Carried forward · Outstanding Check' : 'Carried forward · Deposit in Transit') : null, 'matchUrl' => route('bank-reconciliation.reconcile'), 'outgoingFinalizeUrl' => route('bank-reconciliation.withdrawals.reconcile', $entry)];
     })->values();
     $systemDiscrepancyFor = function (string $type, int $id) use ($activePeriod) {
         $reports = $activePeriod?->discrepancies?->filter(fn ($report) => $report->system_record_type === $type && (int) $report->system_record_id === $id) ?? collect();
@@ -123,6 +151,7 @@
             @foreach($stepStates as $number => [$label, $state])<button type="button" data-period-step="{{ $number }}" aria-controls="period-step-{{ $number }}" aria-selected="{{ $number === 1 ? 'true' : 'false' }}" class="period-step rounded-lg border p-2 text-left text-xs"><span class="flex items-center justify-between gap-2"><strong>{{ $number }}. {{ $label }}</strong><span class="period-step-status capitalize">{{ str_replace('-', ' ', $state) }}</span></span></button>@endforeach
         </nav>
         <div data-period-panels>
+            <section data-coa-annex11-summary class="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-700">COA Annex 11 adjusted balance summary</p><h4 class="mt-1 text-base font-bold text-slate-900">Bank Statement Reconciliation</h4></div>@if($activePeriod && $activePeriod->isApproved())<details class="relative"><summary class="ui-button ui-button--secondary min-h-10 cursor-pointer list-none">Export BRS — COA Annex 11</summary><div class="absolute right-0 z-10 mt-2 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"><a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" class="block rounded-md px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF — Official Annex 11</a><a href="{{ route('reports.reconciliation.annex11.csv', ['period_id' => $activePeriod->id]) }}" class="block rounded-md px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV — Annex 11 data</a></div></details>@endif</div><div class="mt-4 grid gap-4 lg:grid-cols-2"><div class="rounded-lg border border-slate-200 p-3"><h5 class="font-semibold text-slate-900">Bank Balance</h5><dl class="mt-2 space-y-1 text-sm"><div class="flex justify-between gap-3"><dt>Unadjusted Bank Balance</dt><dd class="font-semibold">{{ $annexBankUnadjusted === null ? 'Not entered' : '₱'.number_format($annexBankUnadjusted, 2) }}</dd></div><div class="flex justify-between gap-3"><dt>Add: Deposits in Transit</dt><dd class="font-semibold text-emerald-700">+₱{{ number_format($annexDepositsInTransit, 2) }}</dd></div><div class="flex justify-between gap-3"><dt>Less: Outstanding Checks</dt><dd class="font-semibold text-rose-700">−₱{{ number_format($annexOutstandingChecks, 2) }}</dd></div><div class="flex justify-between gap-3 border-t border-slate-200 pt-1"><dt class="font-semibold">Adjusted Bank Balance</dt><dd class="font-bold">{{ $annexBankAdjusted === null ? 'Not calculated' : '₱'.number_format((float) $annexBankAdjusted, 2) }}</dd></div></dl></div><div class="rounded-lg border border-slate-200 p-3"><h5 class="font-semibold text-slate-900">Book Balance</h5><dl class="mt-2 space-y-1 text-sm"><div class="flex justify-between gap-3"><dt>Unadjusted Book Balance</dt><dd class="font-semibold">{{ $annexBookUnadjusted === null ? 'Not calculated' : '₱'.number_format($annexBookUnadjusted, 2) }}</dd></div><div class="flex justify-between gap-3"><dt>Add: Unrecorded Credit Memos / Bank Interest</dt><dd class="font-semibold text-emerald-700">+₱{{ number_format($annexCreditMemos, 2) }}</dd></div><div class="flex justify-between gap-3"><dt>Less: Unrecorded Debit Memos / Bank Charges</dt><dd class="font-semibold text-rose-700">−₱{{ number_format($annexDebitMemos, 2) }}</dd></div><div class="flex justify-between gap-3 border-t border-slate-200 pt-1"><dt class="font-semibold">Adjusted Book Balance</dt><dd class="font-bold">{{ $annexBookAdjusted === null ? 'Not calculated' : '₱'.number_format((float) $annexBookAdjusted, 2) }}</dd></div></dl></div></div><div class="mt-4 rounded-lg border {{ $periodBalancesReady ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900' }} p-3"><div class="flex justify-between gap-3"><span class="font-semibold">Final variance (Adjusted Bank − Adjusted Book)</span><strong>{{ $periodDifference === null ? 'Not calculated' : '₱'.number_format((float) $periodDifference, 2) }}</strong></div><p class="mt-1 text-xs">Posted Cashbook adjustments are already included in the adjusted book balance; timing items are shown only from the existing reconciliation discrepancy records.</p></div></section>
             <section id="period-step-1" data-period-panel="1" class="period-step-panel space-y-3"><h4 class="text-base font-bold text-slate-900">Step 1: Confirm the period</h4><p class="text-sm text-slate-600">This is the active period you are preparing. No action is needed here.</p><div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><strong>Complete:</strong> The active period is selected.</div></section>
             <section id="period-step-2" data-period-panel="2" class="period-step-panel hidden space-y-3"><h4 class="text-base font-bold text-slate-900">Step 2: Match bank transactions</h4><div class="rounded-lg border {{ $unmatchedPeriodTransactionCount ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800' }} p-3 text-sm"><strong>{{ $unmatchedPeriodTransactionCount ? 'Needs action:' : 'Complete:' }}</strong> {{ $unmatchedPeriodTransactionCount ? $unmatchedPeriodTransactionCount.' bank transaction(s) still need matching.' : 'All '.$periodTransactionCount.' bank transaction(s) in this period are matched.' }}</div>@if($unmatchedPeriodTransactionCount)<button type="button" data-guided-action="match" class="primary-button">Match transactions</button>@else<p class="text-sm text-slate-600">If the table is empty, import the LANDBANK statement before continuing.</p>@endif</section>
             <section id="period-step-3" data-period-panel="3" class="period-step-panel hidden space-y-3"><h4 class="text-base font-bold text-slate-900">Step 3: Review discrepancies</h4><div class="rounded-lg border {{ $unresolvedDiscrepancyCount ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800' }} p-3 text-sm"><strong>{{ $unresolvedDiscrepancyCount ? 'Needs action:' : 'Complete:' }}</strong> {{ $unresolvedDiscrepancyCount ? $unresolvedDiscrepancyCount.' discrepancy(ies) still need further action.' : 'There are no discrepancies requiring further action.' }}</div>@if($unresolvedDiscrepancyCount)<ul class="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-700">@if($pendingAdminReviewCount)<li><strong>{{ $pendingAdminReviewCount }}</strong> pending Admin review &mdash; no Staff action needed yet.</li>@endif @if($correctionRequiredCount)<li><strong>{{ $correctionRequiredCount }}</strong> returned for correction &mdash; update the report with the requested fix and it will go back to Admin for review.</li>@endif @if($missingEvidenceCount)<li><strong>{{ $missingEvidenceCount }}</strong> accepted but missing an evidence reference &mdash; add one so it can carry forward, or match the underlying bank transaction.</li>@endif @if($ineligibleTypeCount)<li><strong>{{ $ineligibleTypeCount }}</strong> accepted but not an eligible carry-forward type &mdash; match the underlying bank transaction, or open the report and use Resolve to document what was done.</li>@endif @if($notFlaggedCarryForwardCount)<li><strong>{{ $notFlaggedCarryForwardCount }}</strong> accepted but not marked to carry forward &mdash; update the report to flag it, or resolve it directly.</li>@endif @if($needsResolutionCount)<li><strong>{{ $needsResolutionCount }}</strong> accepted, still needs resolution &mdash; open the report and use Resolve to document what was done.</li>@endif</ul>@endif @if($carryForwardReadyCount)<div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><strong>{{ $carryForwardReadyCount }}</strong> accepted timing difference(s) are properly documented and will carry forward automatically &mdash; no further action needed.</div>@endif @if($activePeriod->isDraft() || $activePeriod->isReadyForReview())<button type="button" data-period-discrepancies class="secondary-button">{{ $activePeriod->isReadyForReview() ? 'Review discrepancies' : ($unresolvedDiscrepancyCount ? 'Review discrepancies' : 'Open discrepancy manager') }}</button>@else<p class="text-sm text-slate-600">This period is locked; discrepancy changes require an authorized audited reopening.</p>@endif</section>
@@ -134,8 +163,9 @@
 </template>
 @endif
 <div data-reconciliation-details class="flex min-w-0 flex-col px-4 sm:px-6 lg:px-8">
+    @include('bank-reconciliation.partials.import-results')
     <header class="pb-4">
-        <a href="{{ route('bank-reconciliation.index') }}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:ring-offset-2">Back to Reconciliation Periods</a>
+        <a href="{{ route('bank-reconciliation.reconciliation') }}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 focus:ring-offset-2">← Back to Bank Transactions</a>
         <div class="mt-4 flex items-start justify-between gap-4">
             <div class="min-w-0">
                 <h2 class="text-xl font-bold tracking-tight text-slate-950">{{ $activePeriod?->period_start?->format('F Y') ?? 'Reconciliation workspace' }}</h2>
@@ -163,6 +193,75 @@
         @endif
     </header>
 
+    @if($activePeriod)
+        <section data-reconciliation-balance-summary class="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">COA Annex 11 adjusted balance summary</p>
+                    <h3 class="mt-1 text-base font-bold text-slate-950">Reconciliation Balance Summary</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    @can('viewAny', \App\Models\BankLedgerEntry::class)
+                        <a href="{{ route('bank-reconciliation.periods.manage', $activePeriod) }}" class="ui-button ui-button--secondary min-h-9">Manage Period</a>
+                    @endcan
+                    @php $annex11State = $annex11ExportState ?? null; @endphp
+                    @if($annex11State)
+                        <details class="relative" data-annex11-dropdown>
+                            <summary class="ui-button ui-button--secondary min-h-9 cursor-pointer list-none inline-flex items-center gap-2">Export Annex 11 <x-icon name="chevron-down" class="h-4 w-4 text-slate-400" /></summary>
+                            <div class="absolute right-0 z-20 mt-2 w-72 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                                @if($annex11State['is_final'] && ! $annex11State['final_eligible'])
+                                    <p class="px-3 py-2 text-xs font-semibold text-amber-700">{{ $annex11State['warning'] ?: ($annex11State['variance_balanced'] ? 'Resolve blocking discrepancies before exporting the final report.' : 'The adjusted variance must be ₱0.00 before exporting the final report.') }}</p>
+                                @elseif(! $annex11State['is_final'])
+                                    <p class="px-3 py-2 text-xs font-semibold text-amber-700">DRAFT — NOT FOR OFFICIAL SUBMISSION</p>
+                                    @if($annex11State['warning'])<p class="px-3 pb-2 text-xs text-amber-700">{{ $annex11State['warning'] }}</p>@endif
+                                @endif
+                                @if(! $annex11State['is_final'] || $annex11State['final_eligible'])
+                                    <a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" class="block rounded-md px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700">PDF</a>
+                                    <a href="{{ route('reports.reconciliation.annex11.csv', ['period_id' => $activePeriod->id]) }}" class="block rounded-md px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700">CSV</a>
+                                    <button type="button" data-annex11-print class="block w-full rounded-md px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700">Print</button>
+                                @else
+                                    <span class="block cursor-not-allowed rounded-md px-3 py-2 text-sm font-semibold text-slate-400" aria-disabled="true">PDF · unavailable</span>
+                                    <span class="block cursor-not-allowed rounded-md px-3 py-2 text-sm font-semibold text-slate-400" aria-disabled="true">CSV · unavailable</span>
+                                    <span class="block cursor-not-allowed rounded-md px-3 py-2 text-sm font-semibold text-slate-400" aria-disabled="true">Print · unavailable</span>
+                                @endif
+                            </div>
+                        </details>
+                    @endif
+                </div>
+            </div>
+            <div class="mt-4 grid gap-3 lg:grid-cols-2">
+                <div class="rounded-lg border border-slate-200 p-3">
+                    <h4 class="font-semibold text-slate-900">Bank Balance</h4>
+                    <dl class="mt-2 space-y-1 text-sm">
+                        <div class="flex justify-between gap-3"><dt>Unadjusted Bank Balance</dt><dd class="font-semibold">{{ $annexBankUnadjusted === null ? 'Not entered' : '₱'.number_format($annexBankUnadjusted, 2) }}</dd></div>
+                        <div class="flex justify-between gap-3"><dt>Add: Deposits in Transit</dt><dd class="font-semibold text-emerald-700">+₱{{ number_format($annexDepositsInTransit, 2) }}</dd></div>
+                        <div class="flex justify-between gap-3"><dt>Less: Outstanding Checks</dt><dd class="font-semibold text-rose-700">−₱{{ number_format($annexOutstandingChecks, 2) }}</dd></div>
+                        <div class="flex justify-between gap-3 border-t border-slate-200 pt-1"><dt class="font-semibold">Adjusted Bank Balance</dt><dd class="font-bold">{{ $annexBankAdjusted === null ? 'Not calculated' : '₱'.number_format((float) $annexBankAdjusted, 2) }}</dd></div>
+                    </dl>
+                </div>
+                <div class="rounded-lg border border-slate-200 p-3">
+                    <h4 class="font-semibold text-slate-900">Book Balance</h4>
+                    <dl class="mt-2 space-y-1 text-sm">
+                        <div class="flex justify-between gap-3"><dt>Unadjusted Book Balance</dt><dd class="font-semibold">{{ $annexBookUnadjusted === null ? 'Not calculated' : '₱'.number_format($annexBookUnadjusted, 2) }}</dd></div>
+                        <div class="flex justify-between gap-3"><dt>Add: Unrecorded Credit Memos / Bank Interest</dt><dd class="font-semibold text-emerald-700">+₱{{ number_format($annexCreditMemos, 2) }}</dd></div>
+                        <div class="flex justify-between gap-3"><dt>Less: Unrecorded Debit Memos / Bank Charges</dt><dd class="font-semibold text-rose-700">−₱{{ number_format($annexDebitMemos, 2) }}</dd></div>
+                        <div class="flex justify-between gap-3 border-t border-slate-200 pt-1"><dt class="font-semibold">Adjusted Book Balance</dt><dd class="font-bold">{{ $annexBookAdjusted === null ? 'Not calculated' : '₱'.number_format((float) $annexBookAdjusted, 2) }}</dd></div>
+                    </dl>
+                </div>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border {{ $periodBalancesReady ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900' }} p-3 text-sm">
+                <div><span class="font-semibold">Reconciliation Variance</span><span class="ml-2 text-xs">Adjusted Bank Balance − Adjusted Book Balance</span></div>
+                <div class="flex items-center gap-2"><strong>{{ $periodDifference === null ? 'Not calculated' : '₱'.number_format((float) $periodDifference, 2) }}</strong><span class="rounded-full px-2 py-1 text-xs font-semibold {{ $periodBalancesReady ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">{{ $periodBalancesReady ? 'Balanced' : 'Unbalanced' }}</span></div>
+            </div>
+            @if($hasApprovedIntegrityWarning)
+                <div class="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">
+                    <p class="font-semibold">Historical integrity review required</p>
+                    <p class="mt-1">This period is locked but contains {{ $approvedIntegrityEntries->count() }} unexplained unmatched bank transaction(s) and {{ $approvedIntegrityDiscrepancies->count() }} discrepancy item(s) still requiring action. No rows were auto-matched or changed. Further corrections require the authorized audited reopening workflow.</p>
+                </div>
+            @endif
+        </section>
+    @endif
+
     <div class="flex flex-col gap-3 border-y border-slate-200 py-3 sm:flex-row sm:items-center sm:justify-between">
         <nav class="flex min-w-0 gap-1 overflow-x-auto" role="tablist" aria-label="Reconciliation details">
             <button type="button" role="tab" aria-selected="true" aria-controls="reconciliation-transactions-panel" data-details-tab="transactions" class="details-tab whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold text-slate-500 transition hover:text-slate-900">Transactions</button>
@@ -174,6 +273,9 @@
         @if($canMatchTransactions)
             @can('import', \App\Models\BankLedgerEntry::class)
                 <button type="button" data-transaction-action data-dialog-open="bank-import-modal" class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-800 transition hover:border-blue-300 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-offset-2"><x-icon name="upload" class="h-4 w-4" /> Upload Statement</button>
+            @endcan
+            @can('prepare', \App\Models\BankReconciliation::class)
+                <a href="{{ route('cashbook.adjusting-entries.create', ['year' => $activePeriod?->period_start?->year, 'month' => $activePeriod?->period_start?->month]) }}" class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-800 transition hover:border-blue-300 hover:bg-blue-100">Post Bank Adjustment to Cashbook</a>
             @endcan
         @endif
     </div>
@@ -189,21 +291,20 @@
     <div class="pb-6 sm:pb-4" data-reconciliation-content>
     <section id="reconciliation-transactions-panel" role="tabpanel" data-details-panel="transactions" class="space-y-4 py-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-bold text-slate-950">Bank Transactions</h2>
+            <h2 class="text-lg font-bold text-slate-950">Transaction Matching</h2>
             <div class="flex items-center gap-1" role="tablist" aria-label="Transaction view">
-                <button type="button" role="tab" aria-selected="true" aria-controls="transaction-needs-panel" data-transaction-view="needs" class="transaction-view rounded-full px-4 py-2 text-sm font-semibold">Needs Matching</button>
-                <button type="button" role="tab" aria-selected="false" aria-controls="transaction-all-panel" data-transaction-view="all" class="transaction-view rounded-full px-4 py-2 text-sm font-semibold">All Transactions</button>
+                <button type="button" role="tab" aria-selected="{{ $defaultAllTransactions ? 'false' : 'true' }}" aria-controls="transaction-needs-panel" data-transaction-view="needs" class="transaction-view rounded-full px-4 py-2 text-sm font-semibold">Needs Matching ({{ $unmatchedPeriodTransactionCount }})</button>
+                <button type="button" role="tab" aria-selected="{{ $defaultAllTransactions ? 'true' : 'false' }}" aria-controls="transaction-all-panel" data-transaction-view="all" class="transaction-view rounded-full px-4 py-2 text-sm font-semibold">All Transactions</button>
             </div>
         </div>
-    <section id="transaction-needs-panel" role="tabpanel" data-transaction-view-panel="needs" data-reconciliation-board>
+    <section id="transaction-needs-panel" role="tabpanel" class="{{ $defaultAllTransactions ? 'hidden' : '' }}" data-transaction-view-panel="needs" data-reconciliation-board>
         <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Transaction direction"><button type="button" data-board-tab="deposit" aria-selected="true" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Incoming</button><button type="button" data-board-tab="withdrawal" aria-selected="false" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Outgoing</button>@if($withdrawalSuggestions->flatten(1)->isNotEmpty())<button type="button" data-dialog-open="withdrawal-suggestion-modal" class="rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100">Review Suggested Matches ({{ $withdrawalSuggestions->flatten(1)->count() }})</button>@endif</div>
-            @if($withdrawals->isNotEmpty() && $withdrawalSuggestions->isEmpty())<button type="button" data-dialog-open="withdrawal-suggestion-modal" class="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">Review Suggested Matches</button>@endif
-            <p class="pt-2 text-xs text-slate-500">{{ $canMatchTransactions ? 'Select a bank entry and its matching system record' : 'Read-only — matching is handled by Staff while the period is in Draft.' }}</p>
+            <div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Transaction direction"><button type="button" data-board-tab="deposit" aria-selected="true" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Incoming</button><button type="button" data-board-tab="withdrawal" aria-selected="false" class="rounded-full px-3 py-2 text-sm font-semibold transition hover:bg-slate-100">Outgoing</button>@if(!$activePeriod?->isApproved())<button type="button" data-dialog-open="withdrawal-suggestion-modal" @disabled(!$canMatchTransactions || $withdrawalSuggestions->flatten(1)->isEmpty()) class="rounded-full border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50">Review Suggested Matches @if($withdrawalSuggestions->flatten(1)->isNotEmpty()) ({{ $withdrawalSuggestions->flatten(1)->count() }}) @endif</button>@endif</div>
+            <div class="pt-2 text-xs text-slate-500"><p>{{ $canMatchTransactions ? 'Select a bank entry and its matching system record' : 'Read-only — matching is handled by Staff while the period is in Draft.' }}</p><p class="mt-1">Incoming · Credit and Outgoing · Debit follow the bank statement perspective.</p></div>
         </div>
-        <div class="mt-3 grid gap-3 lg:grid-cols-2">
-            <section class="min-w-0 rounded-lg border border-slate-200" aria-labelledby="system-records-heading"><div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><div><h3 id="system-records-heading" class="font-semibold text-slate-900">System Records</h3><p class="text-xs text-slate-500">Verified incoming donations or approved fund payments</p></div><span data-board-system-count class="rounded-full bg-white px-2 py-1 text-xs font-semibold text-slate-600"></span></div><div class="bank-board-scroll"><table class="min-w-full text-left text-sm"><thead class="sticky top-0 z-10 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="w-10 px-4 py-3">&nbsp;</th><th class="px-4 py-3">Record</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">&nbsp;</th></tr></thead><tbody data-board-system-body></tbody></table><p data-board-system-empty class="hidden p-6 text-center text-sm text-slate-500">No eligible system records are available for this direction.</p></div></section>
-            <section class="min-w-0 rounded-lg border border-slate-200" aria-labelledby="landbank-transactions-heading"><div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><div><h3 id="landbank-transactions-heading" class="font-semibold text-slate-900">LANDBANK Transactions</h3><p class="text-xs text-slate-500">Imported statement rows for the selected period</p></div><span data-board-bank-count class="rounded-full bg-white px-2 py-1 text-xs font-semibold text-slate-600"></span></div><div class="bank-board-scroll"><table class="min-w-full text-left text-sm"><thead class="sticky top-0 z-10 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="w-10 px-4 py-3">&nbsp;</th><th class="px-4 py-3">Transaction</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3">Status</th></tr></thead><tbody data-board-bank-body></tbody></table><p data-board-bank-empty class="hidden p-6 text-center text-sm text-slate-500">No imported LANDBANK transactions are available for this direction.</p></div></section>
+        <div class="mt-3 flex flex-col gap-3">
+            <section class="min-w-0 rounded-lg border border-slate-200" aria-labelledby="landbank-transactions-heading"><div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><div><h3 id="landbank-transactions-heading" class="font-semibold text-slate-900">LANDBANK Transactions</h3><p class="text-xs text-slate-500">Imported statement rows for the selected period</p></div><span data-board-bank-count class="rounded-full bg-white px-2 py-1 text-xs font-semibold text-slate-600"></span></div><div class="bank-board-scroll"><table class="min-w-full text-left text-sm"><thead class="sticky top-0 z-10 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="w-10 px-4 py-3">&nbsp;</th><th class="px-4 py-3">Transaction</th><th class="whitespace-nowrap px-4 py-3 text-right">Amount</th><th class="px-4 py-3">Status</th></tr></thead><tbody data-board-bank-body></tbody></table><p data-board-bank-empty class="hidden p-6 text-center text-sm text-slate-500">No imported LANDBANK transactions are available for this direction.</p><div data-board-bank-pagination class="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500"><span data-board-bank-summary></span><span class="flex items-center gap-1"><button type="button" data-board-bank-prev class="rounded border border-slate-300 px-2 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span data-board-bank-pages class="flex gap-1"></span><button type="button" data-board-bank-next class="rounded border border-slate-300 px-2 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Next</button></span></div></div></section>
+            <section class="min-w-0 rounded-lg border border-slate-200" aria-labelledby="system-records-heading"><div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><div><h3 id="system-records-heading" class="font-semibold text-slate-900">System Records</h3><p class="text-xs text-slate-500">Verified incoming donations or approved fund payments</p></div><span data-board-system-count class="rounded-full bg-white px-2 py-1 text-xs font-semibold text-slate-600"></span></div><div class="bank-board-scroll"><table class="min-w-full text-left text-sm"><thead class="sticky top-0 z-10 bg-white text-xs uppercase tracking-wide text-slate-500"><tr><th class="w-10 px-4 py-3">&nbsp;</th><th class="px-4 py-3">Record</th><th class="whitespace-nowrap px-4 py-3 text-right">Amount</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">&nbsp;</th></tr></thead><tbody data-board-system-body></tbody></table><p data-board-system-empty class="hidden p-6 text-center text-sm text-slate-500">No eligible system records are available for this direction.</p><div data-board-system-pagination class="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500"><span data-board-system-summary></span><span class="flex items-center gap-1"><button type="button" data-board-system-prev class="rounded border border-slate-300 px-2 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span data-board-system-pages class="flex gap-1"></span><button type="button" data-board-system-next class="rounded border border-slate-300 px-2 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Next</button></span></div></div></section>
         </div>
 <div data-board-selection-container class="hidden mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50/60 p-3"><div class="min-w-0 space-y-1"><p data-board-selection class="text-sm font-semibold text-blue-900">Select one LANDBANK transaction and its matching system record(s).</p><p data-board-amount-summary class="text-xs text-blue-800">Bank amount: PHP 0.00 · System amount: PHP 0.00 · Difference: PHP 0.00</p><p data-board-selection-help class="text-xs text-slate-600">Confirm Match is disabled until one valid bank transaction and matching system record(s) are selected.</p></div><button type="button" data-board-clear class="primary-button reconciliation-confirm-match" disabled>Confirm Match</button></div>
     </section>
@@ -260,8 +361,8 @@
             <footer class="bank-modal-footer"><button type="button" data-dialog-close="withdrawal-suggestion-modal" class="secondary-button">Leave Unmatched</button></footer>
         </div>
     </dialog>
-    <section id="transaction-all-panel" role="tabpanel" class="hidden" data-transaction-view-panel="all" data-bank-transaction-table>
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-3"><button type="button" data-bank-all-filter class="hidden rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100">Show all transactions</button><div class="ml-auto flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end"><input data-bank-search aria-label="Search transactions" placeholder="Search description or reference" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm sm:w-64"><select data-bank-type aria-label="Filter transaction type" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All types</option><option value="deposit">Incoming</option><option value="withdrawal">Outgoing</option></select><select data-bank-status aria-label="Filter transaction status" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All statuses</option><option value="unmatched">Unmatched</option><option value="reconciled">Reconciled</option></select></div></div>
+    <section id="transaction-all-panel" role="tabpanel" class="{{ $defaultAllTransactions ? '' : 'hidden' }}" data-transaction-view-panel="all" data-bank-transaction-table>
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3"><button type="button" data-bank-all-filter class="hidden rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100">Show all transactions</button><div class="ml-auto flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end"><input data-bank-search aria-label="Search transactions" placeholder="Search description or reference" class="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm sm:w-64"><select data-bank-type aria-label="Filter transaction type" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All types</option><option value="deposit">Incoming</option><option value="withdrawal">Outgoing</option></select><select data-bank-status aria-label="Filter transaction status" class="min-h-10 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-10 text-sm"><option value="all">All statuses</option><option value="unmatched">Unmatched</option><option value="unreconciled">Unreconciled</option><option value="reconciled">Reconciled</option></select></div></div>
         <div class="min-w-0"><x-data-table caption="Bank transactions" min-width="49rem" max-height="none" title="Bank transactions">
 <x-slot:head><x-data-table.heading>Date</x-data-table.heading>
 <x-data-table.heading>Transaction</x-data-table.heading>
@@ -272,7 +373,11 @@
 </x-slot:head>
 
         @forelse($bankTransactions as $entry)
-            <tr data-bank-row data-type="{{ $entry->transaction_type }}" data-status="{{ $entry->status }}" data-search="{{ strtolower($entry->description.' '.$entry->reference_number) }}" data-dialog-open="bank-entry-{{ $entry->id }}" tabindex="0" role="button" class="cursor-pointer hover:bg-blue-50"><td class="px-4 py-3">{{ $entry->transaction_date?->format('M d, Y') }}</td><td class="px-4 py-3 font-semibold">{{ $entry->description }}<span class="block text-xs font-normal text-slate-500">{{ $entry->transaction_type === 'deposit' ? 'Incoming · Credit' : 'Outgoing · Debit' }}</span></td><td class="px-4 py-3">{{ $entry->reference_number ?: '-' }}</td><td class="data-table__number font-semibold">&#8369;{{ number_format((float) $entry->amount, 2) }}</td><td class="px-4 py-3 capitalize">{{ str_replace('_', ' ', $entry->status) }}</td></tr>
+            @php
+                $transactionStatusLabel = $entry->status === 'reconciled' ? 'Reconciled' : ($entry->status === 'unreconciled' ? 'Unreconciled' : 'Unmatched');
+                $transactionStatusClass = $entry->status === 'reconciled' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800';
+            @endphp
+            <tr data-bank-row data-type="{{ $entry->transaction_type }}" data-status="{{ $entry->status }}" data-search="{{ strtolower($entry->description.' '.$entry->reference_number) }}" data-dialog-open="bank-entry-{{ $entry->id }}" tabindex="0" role="button" class="cursor-pointer hover:bg-blue-50"><td class="px-4 py-3">{{ $entry->transaction_date?->format('M d, Y') }}</td><td class="px-4 py-3 font-semibold">{{ $entry->description }}<span class="block text-xs font-normal {{ $entry->transaction_type === 'deposit' ? 'text-emerald-700' : 'text-rose-700' }}">{{ $entry->transaction_type === 'deposit' ? 'Incoming · Credit' : 'Outgoing · Debit' }}</span></td><td class="px-4 py-3">{{ $entry->reference_number ?: '-' }}</td><td class="data-table__number text-right tabular-nums font-semibold">&#8369;{{ number_format((float) $entry->amount, 2) }}</td><td class="px-4 py-3"><span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold {{ $transactionStatusClass }}">{{ $transactionStatusLabel }}</span></td></tr>
         @empty
             <x-data-table.empty :columns="6" title="No bank transactions are available for this workspace." description="Import a bank statement to start reviewing transactions." />
         @endforelse
@@ -283,7 +388,11 @@
     </section>
 
     <section id="reconciliation-discrepancies-panel" role="tabpanel" data-details-panel="discrepancies" class="hidden py-5">
-        <div class="mx-auto max-w-5xl space-y-4">
+        @php
+            $discrepancyTypeLabels = ['outstanding_check' => 'Outstanding Check', 'deposit_in_transit' => 'Deposit in Transit', 'cash_not_deposited' => 'Cash Not Yet Deposited', 'bank_charge' => 'Bank Service Charge / Fee', 'interest' => 'Bank Interest Earned', 'recording_error' => 'Recording / Encoding Error', 'unidentified_transaction' => 'Unidentified Transaction', 'unmatched_amount' => 'Unmatched Amount', 'other' => 'Other'];
+            $discrepancyDisplayLabel = fn ($report) => $discrepancyTypeLabels[$report->type] ?? \Illuminate\Support\Str::title(str_replace('_', ' ', (string) $report->type));
+        @endphp
+        <div class="w-full space-y-4">
             <div><h2 class="text-lg font-bold text-slate-950">Discrepancy Reports</h2><p class="mt-1 text-sm text-slate-500">Review unmatched records, investigation notes, evidence, and resolution status for this period.</p></div>
             <div class="overflow-hidden rounded-xl border border-slate-200">
                 <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3" role="group" aria-label="Filter discrepancies by transaction direction" data-discrepancy-direction-filters>
@@ -292,39 +401,91 @@
                     <button type="button" data-discrepancy-direction="outgoing" aria-pressed="false" class="rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">Outgoing</button>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full min-w-[48rem] text-left text-sm" data-discrepancy-reports-table>
-                        <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Type</th><th class="px-4 py-3">Explanation</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
+                    <table class="w-full min-w-[76rem] text-left text-sm" data-discrepancy-reports-table>
+                        <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Reference / Check No.</th><th class="px-4 py-3">Donor / Payee</th><th class="px-4 py-3">Explanation</th><th class="px-4 py-3 text-right">Amount</th><th class="px-4 py-3">Status</th><th class="px-4 py-3 text-right">Actions</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
                             @forelse($activePeriod?->discrepancies ?? collect() as $report)
-                                @php $reportDisplayStatus = $report->resolution_status === 'resolved' ? 'Resolved' : ($report->admin_review_status === 'accepted' ? 'Accepted' : ($report->admin_review_status === 'correction_requested' ? 'Correction Required' : 'Pending Review')); @endphp
-                                <tr data-discrepancy-report-row data-transaction-direction="{{ $report->transactionDirection() }}"><td class="px-4 py-3 font-semibold text-slate-900">{{ $report->typeLabel() }}</td><td class="max-w-md px-4 py-3 text-slate-600">{{ $report->explanation }}</td><td class="whitespace-nowrap px-4 py-3 text-right font-medium">PHP {{ number_format((float) $report->amount, 2) }}</td><td class="px-4 py-3"><span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold {{ $reportDisplayStatus === 'Pending Review' ? 'bg-amber-100 text-amber-800' : ($reportDisplayStatus === 'Correction Required' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800') }}">{{ $reportDisplayStatus }}</span></td><td class="px-4 py-3 text-right"><div class="flex justify-end gap-2"><button type="button" data-discrepancy-details data-discrepancy-report-index="{{ $loop->index }}" class="rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">View</button>@if($report->resolution_status === 'unresolved' && auth()->user()->can('prepare', \App\Models\BankReconciliation::class))<button type="button" data-edit-discrepancy data-edit-action="{{ route('bank-reconciliation.discrepancies.update', [$activePeriod, $report]) }}" data-edit-type="{{ $report->type }}" data-edit-custom-type="{{ $report->custom_type }}" data-edit-classification="{{ $report->classification }}" data-edit-amount="{{ $report->amount }}" data-edit-explanation="{{ $report->explanation }}" data-edit-reference="{{ $report->evidence_reference }}" class="whitespace-nowrap rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Update Report</button>@endif</div></td></tr>
+                                @php
+                                    $reportDisplayStatus = $report->resolution_status === 'resolved' ? 'Resolved' : ($report->admin_review_status === 'accepted' ? 'Accepted' : ($report->admin_review_status === 'correction_requested' ? 'Correction Required' : 'Pending Review'));
+                                    $bankEntry = $report->bankLedgerEntry;
+                                    $contribution = $bankEntry?->matchedContribution ?: ($report->system_record_type === 'contribution' ? $report->systemRecord : null);
+                                    $disbursement = $bankEntry?->matchedDisbursements?->first() ?: ($report->system_record_type === 'cash_disbursement' ? $report->systemRecord : null);
+                                    $payment = $disbursement?->payment;
+                                    $reportDate = $bankEntry?->transaction_date ?: ($contribution?->received_at ?: ($payment?->payment_date));
+                                    $reportReference = $report->evidence_reference ?: ($bankEntry?->reference_number ?: ($contribution?->check_number ?: ($contribution?->reference_number ?: $payment?->reference_number)));
+                                    $reportParty = $contribution?->donor?->full_name ?: $disbursement?->recipient;
+                                    $discrepancySearch = strtolower($discrepancyDisplayLabel($report).' '.($reportReference ?: '').' '.($reportParty ?: '').' '.($report->explanation ?: ''));
+                                @endphp
+                                <tr data-discrepancy-report-row data-transaction-direction="{{ $report->transactionDirection() }}" data-discrepancy-search="{{ $discrepancySearch }}"><td class="whitespace-nowrap px-4 py-3">{{ $reportDate?->format('M d, Y') ?: '—' }}</td><td class="px-4 py-3 font-semibold text-slate-900">{{ $discrepancyDisplayLabel($report) }}</td><td class="px-4 py-3">{{ $reportReference ?: '—' }}</td><td class="px-4 py-3">{{ $reportParty ?: '—' }}</td><td class="max-w-md px-4 py-3 text-slate-600">{{ $report->explanation ?: '—' }}</td><td class="data-table__number whitespace-nowrap px-4 py-3 text-right tabular-nums font-medium">₱{{ number_format((float) $report->amount, 2) }}</td><td class="px-4 py-3"><span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold {{ $reportDisplayStatus === 'Pending Review' ? 'bg-amber-100 text-amber-800' : ($reportDisplayStatus === 'Correction Required' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800') }}">{{ $reportDisplayStatus }}</span></td><td class="px-4 py-3 text-right"><div class="flex justify-end gap-2"><button type="button" data-discrepancy-details data-discrepancy-report-index="{{ $loop->index }}" class="rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">View</button>@if($report->resolution_status === 'unresolved' && ! $activePeriod->isApproved() && auth()->user()->can('prepare', \App\Models\BankReconciliation::class))<button type="button" data-edit-discrepancy data-edit-action="{{ route('bank-reconciliation.discrepancies.update', [$activePeriod, $report]) }}" data-edit-type="{{ $report->type }}" data-edit-custom-type="{{ $report->custom_type }}" data-edit-classification="{{ $report->classification }}" data-edit-amount="{{ $report->amount }}" data-edit-explanation="{{ $report->explanation }}" data-edit-reference="{{ $report->evidence_reference }}" class="whitespace-nowrap rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Update Report</button>@endif</div></td></tr>
                             @empty
-                                <tr><td colspan="5" class="px-4 py-12 text-center"><p class="font-semibold text-slate-900">No discrepancy reports</p><p class="mt-1 text-sm text-slate-500">Unmatched records reported during reconciliation will appear here.</p></td></tr>
+                                <tr><td colspan="8" class="px-4 py-12 text-center"><p class="font-semibold text-slate-900">No discrepancy reports</p><p class="mt-1 text-sm text-slate-500">Unmatched records reported during reconciliation will appear here.</p></td></tr>
                             @endforelse
                         </tbody>
                     </table>
                     <div data-discrepancy-direction-empty hidden class="px-4 py-12 text-center"><p class="font-semibold text-slate-900">No discrepancies in this direction</p><p class="mt-1 text-sm text-slate-500">Choose another filter to view the period's discrepancy reports.</p></div>
                 </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-500"><span data-discrepancy-summary></span><span class="flex items-center gap-1"><button type="button" data-discrepancy-prev class="rounded border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span data-discrepancy-pages class="flex gap-1"></span><button type="button" data-discrepancy-next class="rounded border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Next</button></span></div>
             </div>
         </div>
     </section>
 
     <section id="reconciliation-statement-panel" role="tabpanel" data-details-panel="statement" class="hidden py-5">
-        <div class="mx-auto max-w-4xl space-y-5">
+        <div class="w-full space-y-5">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div><h2 class="text-lg font-bold text-slate-950">Bank Reconciliation Statement</h2><p class="mt-1 text-sm text-slate-500">Review the period totals and generate the official statement for reporting.</p></div>
                 @if($activePeriod)
+                    @php
+                        $statementAnnex11State = $annex11ExportState ?? null;
+                        $statementFinalEligible = (bool) ($statementAnnex11State['final_eligible'] ?? false);
+                        $statementIsDraft = ! (bool) ($statementAnnex11State['is_final'] ?? true);
+                        $statementFinalWarning = $statementAnnex11State['warning'] ?? 'COA Annex 11 details must be configured by the Admin before exporting the final report.';
+                    @endphp
                     <div class="flex flex-wrap items-center gap-2">
-                        <a href="{{ route('reports.reconciliation.pdf', ['period_id' => $activePeriod->id]) }}" onclick="return confirm('Do you want to download the bank reconciliation PDF?');" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800"><x-icon name="document" class="h-4 w-4" /> Generate Bank Reconciliation Statement</a>
-                        <a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" onclick="return confirm('Do you want to download the Annex 11 PDF?');" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800"><x-icon name="document" class="h-4 w-4" /> Download Annex 11 PDF</a>
+                        @if($statementFinalEligible)
+                            <a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" onclick="return confirm('Do you want to download the COA Annex 11 PDF?');" class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800"><x-icon name="download" class="h-4 w-4" /> Download COA Annex 11 (PDF)</a>
+                        @else
+                            <button type="button" disabled aria-disabled="true" class="inline-flex h-10 cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-100 px-4 text-sm font-semibold text-slate-500"><x-icon name="download" class="h-4 w-4" /> Download COA Annex 11 (PDF)</button>
+                        @endif
                     </div>
                 @endif
             </div>
             @if($activePeriod)
-                <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><dt class="text-xs font-medium text-slate-500">Opening balance</dt><dd class="mt-1 text-lg font-bold text-slate-950">PHP {{ number_format((float) $activePeriod->opening_balance, 2) }}</dd></div>
-                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><dt class="text-xs font-medium text-slate-500">Ending balance</dt><dd class="mt-1 text-lg font-bold text-slate-950">{{ $activePeriod->bank_ending_balance === null ? 'Not entered' : 'PHP '.number_format((float) $activePeriod->bank_ending_balance, 2) }}</dd></div>
-                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><dt class="text-xs font-medium text-slate-500">Difference</dt><dd class="mt-1 text-lg font-bold {{ $periodBalancesReady ? 'text-emerald-700' : 'text-amber-700' }}">{{ $periodDifference === null ? 'Not calculated' : 'PHP '.number_format((float) $periodDifference, 2) }}</dd></div>
+                @if($activePeriod->statement_source === 'scanned' && $activePeriod->isDraft())
+                    @can('import', \App\Models\BankLedgerEntry::class)
+                        <form method="POST" enctype="multipart/form-data" action="{{ route('bank-reconciliation.periods.statement-transactions.store', $activePeriod) }}" class="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                            @csrf
+                            <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-semibold text-blue-950">Manual statement encoding</h3><p class="text-xs text-blue-800">Scanned PDFs are not parsed. Encode each reviewed row here; it remains unmatched until confirmed.</p></div><a href="{{ route('bank-reconciliation.periods.statement-document', $activePeriod) }}" target="_blank" rel="noopener" class="rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-blue-800">Preview PDF</a></div>
+                            <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><input name="statement_id" required placeholder="Statement ID" class="rounded-lg border-slate-300 text-sm"><input name="transaction_date" type="date" required class="rounded-lg border-slate-300 text-sm"><select name="transaction_type" class="rounded-lg border-slate-300 text-sm"><option value="deposit">Deposit</option><option value="withdrawal">Withdrawal</option></select><input name="description" required placeholder="Description" class="rounded-lg border-slate-300 text-sm"><input name="reference_number" placeholder="Reference (optional)" class="rounded-lg border-slate-300 text-sm"><input name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount" class="rounded-lg border-slate-300 text-sm"><label class="text-xs font-semibold text-slate-600 lg:col-span-2">Withdrawal slip / receipt (optional)<input name="supporting_document" type="file" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"></label></div>
+                            <button type="submit" class="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Record for Matching</button>
+                        </form>
+                    @endcan
+                @endif
+                @if(! $activePeriod->isApproved() || filled($activePeriod->statement_document_path))
+                <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" aria-labelledby="uploaded-statement-heading">
+                    <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="uploaded-statement-heading" class="font-semibold text-slate-900">Uploaded LandBank Statement</h3><p class="mt-1 text-sm text-slate-500">Original supporting document for this reconciliation period.</p></div></div>
+                    @if($activePeriod->statement_document_path)
+                        <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4"><div class="min-w-0"><p class="truncate font-semibold text-slate-900">{{ $activePeriod->statement_document_original_name ?: 'Bank statement file' }}</p><p class="mt-1 text-xs text-slate-500">{{ strtoupper(pathinfo($activePeriod->statement_document_original_name ?: '', PATHINFO_EXTENSION)) ?: 'FILE' }} · Uploaded {{ $activePeriod->statement_document_uploaded_at?->format('M d, Y') ?: '—' }} · {{ $activePeriod->statementUploader?->name ?: '—' }} · {{ $activePeriod->statement_document_size ? number_format($activePeriod->statement_document_size / 1024, 1).' KB' : '—' }}</p></div><div class="flex shrink-0 gap-2"><a href="{{ route('bank-reconciliation.periods.statement-document', $activePeriod) }}" target="_blank" rel="noopener" class="inline-flex h-9 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">View</a><a href="{{ route('bank-reconciliation.periods.statement-document', [$activePeriod, 'download' => 1]) }}" class="inline-flex h-9 items-center justify-center rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white hover:bg-blue-800">Download</a></div></div>
+                    @else
+                        <div class="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center"><p class="font-semibold text-slate-700">{{ $activePeriod->isApproved() ? 'No supporting statement file was retained for this historical period.' : 'No supporting bank statement uploaded' }}</p><p class="mt-1 text-sm text-slate-500">{{ $activePeriod->isApproved() ? 'This locked historical record is read-only; no attachment will be fabricated or added.' : 'Upload the original CSV, XLSX, or PDF statement to keep the official source with this period.' }}</p></div>
+                    @endif
+                </section>
+                @endif
+                <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h3 class="font-semibold text-slate-900">Supporting Documents</h3><div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3"><div><p class="font-semibold text-slate-900">Transaction Schedule</p><p class="text-sm text-slate-500">Detailed bank transactions and documented discrepancies.</p></div><a href="{{ route('reports.reconciliation.pdf', ['period_id' => $activePeriod->id]) }}" class="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><x-icon name="download" class="h-4 w-4" /> Export PDF</a></div></section>
+                <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <h3 class="font-semibold text-slate-900">COA Annex 11 Report</h3>
+                    @if($statementAnnex11State && ! $statementFinalEligible)
+                        <div class="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-800" role="alert"><p class="flex items-center gap-2 text-sm font-semibold"><x-icon name="alert-triangle" class="h-4 w-4" /> Configuration required</p><p class="mt-1 text-xs">{{ $statementFinalWarning }}</p></div>
+                        @if($statementIsDraft)
+                            <div class="mt-3 flex justify-end"><a href="{{ route('reports.reconciliation.annex11', ['period_id' => $activePeriod->id]) }}" class="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"><x-icon name="download" class="h-4 w-4" /> Download Draft PDF</a></div>
+                        @endif
+                    @else
+                        <p class="mt-1 text-sm text-slate-500">Use the Export Annex 11 dropdown above for the official PDF, CSV, and Print options.</p>
+                    @endif
+                </section>
+                <dl class="grid gap-3 sm:grid-cols-3">
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><dt class="text-xs font-medium text-slate-500">Opening Bank Balance</dt><dd class="mt-1 text-lg font-bold text-slate-950">₱{{ number_format((float) $activePeriod->opening_balance, 2) }}</dd><p class="mt-2 text-xs text-slate-500">Beginning of reporting period</p></div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><dt class="text-xs font-medium text-slate-500">Closing Bank Balance</dt><dd class="mt-1 text-lg font-bold text-slate-950">{{ $activePeriod->bank_ending_balance === null ? 'Not entered' : '₱'.number_format((float) $activePeriod->bank_ending_balance, 2) }}</dd><p class="mt-2 text-xs text-slate-500">Ending statement balance</p></div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4"><dt class="text-xs font-medium text-slate-500">Reconciliation Variance</dt><dd class="mt-1 text-lg font-bold {{ $periodBalancesReady ? 'text-emerald-700' : 'text-amber-700' }}">{{ $periodDifference === null ? 'Not calculated' : '₱'.number_format((float) $periodDifference, 2) }}</dd><p class="mt-2 text-xs text-slate-500">Adjusted Bank Balance minus Adjusted Book Balance</p></div>
                 </dl>
             @else
                 <p class="rounded-xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">Select a reconciliation period before generating a statement.</p>
@@ -333,17 +494,22 @@
     </section>
 
     <section id="reconciliation-history-panel" role="tabpanel" data-details-panel="history" class="hidden py-5">
-        <div class="mx-auto max-w-5xl space-y-4">
-            <div><h2 class="text-lg font-bold text-slate-950">Reconciliation History</h2><p class="mt-1 text-sm text-slate-500">Completed incoming and outgoing matches recorded for the workspace.</p></div>
-            <input data-history-search aria-label="Search history" placeholder="Search reference or description" class="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm sm:max-w-sm">
-            <div class="overflow-hidden rounded-xl border border-slate-200"><div class="overflow-x-auto"><table class="min-w-full text-left text-sm"><thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th class="px-4 py-3">Date</th><th class="px-4 py-3">Description</th><th class="px-4 py-3">Reference</th><th class="px-4 py-3 text-right">Amount</th></tr></thead><tbody class="divide-y divide-slate-100">@forelse($history->concat($withdrawalHistory)->unique('id') as $entry)<tr data-history-row data-history-search="{{ strtolower($entry->description.' '.$entry->reference_number) }}"><td class="whitespace-nowrap px-4 py-3">{{ $entry->transaction_date?->format('M d, Y') }}</td><td class="px-4 py-3 font-medium text-slate-900">{{ $entry->description }}</td><td class="px-4 py-3 text-slate-600">{{ $entry->reference_number ?: '-' }}</td><td class="whitespace-nowrap px-4 py-3 text-right font-medium">PHP {{ number_format((float) $entry->amount, 2) }}</td></tr>@empty<tr><td colspan="4" class="px-4 py-12 text-center text-sm text-slate-500">No reconciled transactions yet.</td></tr>@endforelse</tbody></table></div></div>
+        <div class="w-full space-y-5">
+            <div><h2 class="text-lg font-bold text-slate-950">Reconciliation History</h2><p class="mt-1 text-sm text-slate-500">Period-scoped audit activity and completed matches for {{ $activePeriod?->period_start?->format('F Y') ?: 'the selected period' }}.</p></div>
+            <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" aria-labelledby="history-audit-heading">
+                <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="history-audit-heading" class="font-semibold text-slate-900">Activity &amp; Audit Trail</h3><p class="mt-1 text-sm text-slate-500">Recorded actions for this reconciliation period.</p></div><div class="flex flex-wrap gap-2"><input data-history-audit-search aria-label="Search audit activities" placeholder="Search actions or details" class="h-9 w-64 rounded-lg border border-slate-300 px-3 text-xs"><select data-history-audit-filter aria-label="Filter audit activities" class="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700"><option value="all">All actions</option><option value="match">Matching</option><option value="discrepancy">Discrepancies</option><option value="approval">Approval &amp; locking</option><option value="statement">Statement uploads</option></select></div></div>
+                <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-[56rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th class="whitespace-nowrap px-3 py-2">Action</th><th class="whitespace-nowrap px-3 py-2">Performed By</th><th class="whitespace-nowrap px-3 py-2">Date &amp; Time</th><th class="min-w-96 px-3 py-2">Details</th></tr></thead><tbody class="divide-y divide-slate-100">@forelse($historyAuditEvents as $event)<tr data-history-audit-row data-history-audit-type="{{ str_contains($event->action, 'match') ? 'match' : (str_contains($event->action, 'discrepancy') ? 'discrepancy' : (str_contains($event->action, 'approv') || str_contains($event->action, 'reopen') || str_contains($event->action, 'submit') || str_contains($event->action, 'lock') ? 'approval' : (str_contains($event->action, 'statement') ? 'statement' : 'other'))) }}"><td class="px-3 py-2 font-semibold text-slate-900">{{ $event->actionLabel() }}</td><td class="px-3 py-2 text-slate-700">{{ $event->actor?->name ?: $event->user?->name ?: '—' }}</td><td class="whitespace-nowrap px-3 py-2 text-xs text-slate-600">{{ $event->occurred_at?->copy()->timezone('Asia/Manila')->format('M d, Y h:i A') ?: '—' }} <span class="text-[10px] text-slate-400">PHT</span></td><td class="min-w-96 px-3 py-2 text-slate-600">{{ $event->summary ? preg_replace('/\ba outstanding check\b/i', 'an outstanding check', $event->summary) : '—' }}</td></tr>@empty<tr><td colspan="4" class="px-3 py-10 text-center text-sm text-slate-500">No recorded audit activity is available for this period.</td></tr>@endforelse</tbody></table></div>
+                <p data-history-audit-empty hidden class="px-3 py-8 text-center text-sm text-slate-500">No audit activities match this filter.</p><div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-xs text-slate-500"><span data-history-audit-summary></span><span class="flex items-center gap-1"><button type="button" data-history-audit-prev class="rounded border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span data-history-audit-pages class="flex gap-1"></span><button type="button" data-history-audit-next class="rounded border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Next</button></span></div>
+            </section>
+            <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" aria-labelledby="completed-matches-heading">
+                <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="completed-matches-heading" class="font-semibold text-slate-900">Completed Matches</h3><p class="mt-1 text-sm text-slate-500">Successfully matched bank and system transactions.</p></div><div class="flex w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto sm:w-auto"><input data-history-match-search aria-label="Search completed matches" placeholder="Search reference or description" class="h-9 w-64 shrink-0 rounded-lg border border-slate-300 px-3 text-xs sm:w-72"><select data-history-match-filter aria-label="Filter match type" class="h-9 w-48 shrink-0 rounded-lg border border-slate-300 bg-white px-3 pr-10 text-xs font-semibold text-slate-700"><option value="all">All match types</option><option value="Auto Match">Auto Match</option><option value="Manual Match">Manual Match</option></select></div></div>
+                <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200"><table class="min-w-[76rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500"><tr><th class="whitespace-nowrap px-3 py-2">Date</th><th class="min-w-52 px-3 py-2">Description</th><th class="whitespace-nowrap px-3 py-2">Reference</th><th class="min-w-52 px-3 py-2">Linked System Record</th><th class="whitespace-nowrap px-3 py-2 text-right">Amount</th><th class="whitespace-nowrap px-3 py-2">Match Type</th><th class="min-w-44 px-3 py-2">Matched By &amp; Date</th></tr></thead><tbody data-history-match-body class="divide-y divide-slate-100">@forelse($completedMatches as $match)<tr data-history-match-row data-history-match-type="{{ $match['match_type'] ?: 'unknown' }}" data-history-match-search="{{ $match['search'] }}"><td class="whitespace-nowrap px-3 py-2">{{ $match['date'] ?: '—' }}</td><td class="px-3 py-2 font-medium text-slate-900">{{ $match['description'] ?: '—' }}</td><td class="whitespace-nowrap px-3 py-2 text-slate-600">{{ $match['reference'] }}</td><td class="px-3 py-2 text-slate-700">{{ $match['linked_record'] }}</td><td class="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">₱{{ number_format($match['amount'], 2) }}</td><td class="whitespace-nowrap px-3 py-2">@if($match['match_type'])<span class="inline-flex whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold {{ $match['match_type'] === 'Auto Match' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800' }}">{{ $match['match_type'] }}</span>@else<span class="text-slate-400">—</span>@endif</td><td class="px-3 py-2 text-slate-700"><div class="whitespace-nowrap font-medium">{{ $match['matched_by'] }}</div><div class="whitespace-nowrap text-xs text-slate-500">{{ $match['matched_at'] }}</div></td></tr>@empty<tr><td colspan="7" class="px-3 py-10 text-center text-sm text-slate-500">No completed matches are recorded for this period.</td></tr>@endforelse</tbody></table></div>
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-xs text-slate-500"><span data-history-match-summary></span><span class="flex items-center gap-1"><button type="button" data-history-match-prev class="rounded border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><span data-history-match-pages class="flex gap-1"></span><button type="button" data-history-match-next class="rounded border px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40">Next</button></span></div>
+            </section>
         </div>
     </section>
 
     <footer data-reconciliation-actions class="ml-auto flex w-full max-w-full shrink-0 self-end flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:w-fit sm:flex-nowrap">
-        @can('viewAny', \App\Models\BankLedgerEntry::class)
-            <button type="button" data-dialog-open="bank-period-modal" class="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-slate-400 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-500 hover:bg-slate-50 hover:shadow"><x-icon name="filter" class="h-4 w-4" /> Manage Period</button>
-        @endcan
         @if($activePeriod)
             @can('submit', $activePeriod)
                 <form method="POST" action="{{ route('bank-reconciliation.periods.submit', $activePeriod) }}">@csrf<button type="submit" class="inline-flex h-9 items-center justify-center rounded-full bg-slate-950 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40" @disabled(!$periodSubmitReady)>Submit for Review</button></form>
@@ -469,7 +635,7 @@
         </section>
     </template>
     @endif
-    @if($latestReconciliationPeriod && ! $latestReconciliationPeriod->isApproved())
+    @if($latestReconciliationPeriod)
     <div id="discrepancy-data-source" hidden>
         <div class="bank-modal-shell">
             <header class="bank-modal-header">
@@ -497,6 +663,23 @@
             <button type="button" data-discrepancy-filter="resolved" class="discrepancy-filter-card rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-left text-xs" aria-pressed="false"><span class="block font-semibold text-emerald-800">Resolved</span><span class="mt-1 block text-lg font-bold text-emerald-950">{{ $resolvedReviewCount }}</span></button>
         </div>
         <label class="block text-sm font-semibold text-slate-800">Search reports<input type="search" data-discrepancy-search placeholder="Search type, explanation, reporter, or amount" class="mt-1 w-full rounded-lg border-slate-300 text-sm"></label>
+        @php
+            $discrepancyReportData = $discrepancyReportData->values();
+            foreach ($discrepancyReports as $reportIndex => $report) {
+                $bankEntry = $report->bankLedgerEntry;
+                $contribution = $bankEntry?->matchedContribution ?: ($report->system_record_type === 'contribution' ? $report->systemRecord : null);
+                $disbursement = $bankEntry?->matchedDisbursements?->first() ?: ($report->system_record_type === 'cash_disbursement' ? $report->systemRecord : null);
+                $payment = $disbursement?->payment;
+                $reportDate = $bankEntry?->transaction_date ?: ($contribution?->received_at ?: $payment?->payment_date);
+                $reportReference = $report->evidence_reference ?: ($bankEntry?->reference_number ?: ($contribution?->check_number ?: ($contribution?->reference_number ?: $payment?->reference_number)));
+                $discrepancyReportData[$reportIndex] = array_merge($discrepancyReportData[$reportIndex] ?? [], [
+                    'type' => $discrepancyTypeLabels[$report->type] ?? \Illuminate\Support\Str::title(str_replace('_', ' ', (string) $report->type)),
+                    'date' => $reportDate?->format('M d, Y'),
+                    'reference' => $reportReference,
+                    'amount' => '₱'.number_format((float) $report->amount, 2),
+                ]);
+            }
+        @endphp
         <script type="application/json" id="discrepancy-report-data">@json($discrepancyReportData)</script>
         <section data-discrepancy-panel class="space-y-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
             <div class="flex items-start justify-between gap-3">
@@ -519,7 +702,7 @@
                 <form id="discrepancy-create-form" method="POST" action="{{ route('bank-reconciliation.discrepancies.store', $latestReconciliationPeriod) }}" enctype="multipart/form-data" class="space-y-3 rounded-lg border border-white bg-white p-3" data-discrepancy-form>
                     @csrf
                     <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="space-y-1 text-sm font-semibold text-slate-800">Discrepancy type<select name="type" required class="mt-1 w-full rounded border-slate-300 text-sm"><option value="">Select a type</option><option value="bank_charge">Bank Charge</option><option value="outstanding_check">Outstanding Check</option><option value="deposit_in_transit">Deposit in Transit</option><option value="cash_not_deposited">Cash Not Yet Deposited</option><option value="recording_error">Recording Error</option></select><span class="block text-xs font-normal leading-5 text-slate-500">Choose the reason the bank and records differ.</span></label>
+                    <label class="space-y-1 text-sm font-semibold text-slate-800">Discrepancy type<select name="type" required class="mt-1 w-full rounded border-slate-300 text-sm"><option value="">Select a type</option><option value="bank_charge">Bank Service Charge / Fee</option><option value="interest">Bank Interest Earned</option><option value="outstanding_check">Outstanding Check</option><option value="deposit_in_transit">Deposit in Transit</option><option value="cash_not_deposited">Cash Not Yet Deposited</option><option value="recording_error">Recording / Encoding Error</option><option value="unidentified_transaction">Unidentified Transaction</option></select><span class="block text-xs font-normal leading-5 text-slate-500">Choose the reason the bank and records differ.</span></label>
                         <label class="space-y-1 text-sm font-semibold text-slate-800">Classification<select name="classification" required class="mt-1 w-full rounded border-slate-300 text-sm"><option value="">Select a classification</option><option value="timing_difference">Timing Difference</option><option value="accounting_adjustment">Accounting Adjustment</option></select><span class="block text-xs font-normal leading-5 text-slate-500">Timing items can carry forward; accounting adjustments affect the adjusted balance.</span></label>
                         <label class="space-y-1 text-sm font-semibold text-slate-800">Amount<input name="amount" type="number" min="0.01" step="0.01" value="{{ old('amount') }}" required class="mt-1 w-full rounded border-slate-300 text-sm"><span class="block text-xs font-normal leading-5 text-slate-500">Enter the exact difference shown on the statement.</span></label>
                         <label class="space-y-1 text-sm font-semibold text-slate-800">Evidence reference <span class="font-normal text-slate-500">(Optional)</span><input name="evidence_reference" value="{{ old('evidence_reference') }}" placeholder="e.g. CHG-26001 or CHECK-102" class="mt-1 w-full rounded border-slate-300 text-sm"><input type="file" name="supporting_evidence" accept=".pdf,.jpg,.jpeg,.png" class="mt-2 block w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm"><span class="block text-xs font-normal leading-5 text-slate-500">Attach evidence when available; timing items still require a usable reference before approval.</span></label>
@@ -538,7 +721,7 @@
     <dialog id="bank-discrepancy-details-modal" class="bank-modal">
         <div class="bank-modal-shell">
             <header class="bank-modal-header"><div><p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Discrepancy report</p><h2 data-discrepancy-detail-title>Report details</h2></div><button type="button" data-dialog-close="bank-discrepancy-details-modal" aria-label="Close">&times;</button></header>
-            <div class="bank-modal-body space-y-4"><dl class="grid gap-4 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Discrepancy type</dt><dd data-detail-field="type" class="mt-1 font-semibold text-slate-900"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt><dd data-detail-field="amount" class="mt-1 font-semibold text-slate-900"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Admin decision</dt><dd data-detail-field="decision" class="mt-1 font-semibold text-slate-900"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Decision date</dt><dd data-detail-field="reviewed_at" class="mt-1 text-slate-700"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reviewer</dt><dd data-detail-field="reviewer" class="mt-1 text-slate-700"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Evidence</dt><dd data-detail-field="evidence" class="mt-1 text-slate-700"></dd></div></dl><section class="rounded-lg border border-slate-200 bg-slate-50 p-3"><h3 class="text-sm font-semibold text-slate-900">Explanation</h3><p data-detail-field="explanation" class="mt-1 whitespace-pre-wrap text-sm text-slate-700"></p></section><section class="rounded-lg border border-blue-200 bg-blue-50 p-3"><h3 class="text-sm font-semibold text-blue-900">Admin remarks</h3><p data-detail-field="remarks" class="mt-1 whitespace-pre-wrap text-sm text-blue-900"></p></section></div>
+            <div class="bank-modal-body space-y-4"><dl class="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2"><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Discrepancy type</dt><dd data-detail-field="type" class="mt-1 font-semibold text-slate-900"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt><dd data-detail-field="amount" class="mt-1 font-semibold tabular-nums text-slate-900"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Transaction date</dt><dd data-detail-field="date" class="mt-1 text-slate-700"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reference / Check Number</dt><dd data-detail-field="reference" class="mt-1 text-slate-700"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Admin decision</dt><dd data-detail-field="decision" class="mt-1 font-semibold text-slate-900"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Decision date</dt><dd data-detail-field="reviewed_at" class="mt-1 text-slate-700"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reviewer</dt><dd data-detail-field="reviewer" class="mt-1 text-slate-700"></dd></div><div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Evidence</dt><dd data-detail-field="evidence" class="mt-1 text-slate-700"></dd></div></dl><section class="rounded-lg border border-slate-200 bg-slate-50 p-3"><h3 class="text-sm font-semibold text-slate-900">Explanation</h3><p data-detail-field="explanation" class="mt-1 whitespace-pre-wrap text-sm text-slate-700"></p></section><section class="rounded-lg border border-blue-200 bg-blue-50 p-3"><h3 class="text-sm font-semibold text-blue-900">Admin remarks</h3><p data-detail-field="remarks" class="mt-1 whitespace-pre-wrap text-sm text-blue-900"></p></section></div>
             <footer class="bank-modal-footer"><button type="button" data-dialog-close="bank-discrepancy-details-modal" class="secondary-button">Close</button></footer>
         </div>
     </dialog>
@@ -673,12 +856,78 @@
     @endforeach
 </div>
 <style>.bank-modal{width:min(100% - 1.5rem,48rem);max-width:none;padding:0;border:0;background:transparent}.bank-modal::backdrop{background:rgb(15 23 42/.6)}.bank-modal-shell{display:flex;max-height:90vh;flex-direction:column;overflow:hidden;border-radius:1rem;background:#fff}.bank-modal-header{display:flex;flex-shrink:0;justify-content:space-between;border-bottom:1px solid #e2e8f0;padding:1.25rem}.bank-modal-header>button{border:0;background:transparent;padding:.25rem;font-size:1.5rem;line-height:1;color:#64748b;outline:none;box-shadow:none}.bank-modal-header>button:hover,.bank-modal-header>button:focus,.bank-modal-header>button:focus-visible{background:transparent;color:#0f172a;outline:none;box-shadow:none}.bank-modal-body{min-height:0;flex:1;overflow-y:auto;padding:1.25rem}.bank-modal-footer{display:flex;flex-shrink:0;justify-content:flex-end;gap:.5rem;border-top:1px solid #e2e8f0;padding:1rem 1.25rem}.primary-button,.secondary-button{border-radius:.5rem;padding:.625rem 1rem;font-size:.875rem;font-weight:600}.primary-button{background:#1d4ed8;color:#fff}.secondary-button{border:1px solid #cbd5e1}.bank-modal h2{font-size:1.125rem;font-weight:700}.bank-modal-body > p.mt-5{display:none}.bank-modal [data-open-period-after-close]{display:inline-flex;align-items:center;border-radius:.5rem;background:#fff7ed;padding:.625rem .875rem;font-size:.875rem;font-weight:600;color:#b45309;box-shadow:inset 0 0 0 1px #fed7aa}.bank-modal [data-open-period-after-close]:hover{background:#ffedd5}.bank-table-scroll{height:min(58vh,36rem);min-height:18rem;flex:none;overflow-y:auto;overflow-x:auto}.bank-table-scroll thead th{position:sticky;top:0;z-index:10;background:#f8fafc;box-shadow:inset 0 -1px 0 #cbd5e1}.bank-table-footer{position:sticky;bottom:0}.bank-summary-card[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor,0 6px 16px rgb(15 23 42/.1)}.bank-board-scroll{max-height:25rem;min-height:12rem;overflow:auto}.bank-board-scroll tbody tr{cursor:pointer;transition:background-color 120ms ease}.bank-board-scroll tbody tr:hover{background:#eff6ff}[data-board-tab][aria-selected="true"]{background:#2563eb;color:#fff;box-shadow:0 1px 2px rgb(15 23 42/.12)}[data-board-tab][aria-selected="false"]{background:#fff;color:#475569}[data-bank-type],[data-bank-status]{padding-right:2.5rem}@media (max-width:640px){.bank-table-scroll{height:min(58vh,30rem);min-height:14rem}.bank-board-scroll{max-height:20rem}.bank-table-footer{align-items:flex-start;flex-direction:column}.bank-summary-card{padding:.875rem}.bank-modal-header,.bank-modal-body,.bank-modal-footer{padding:1rem}}</style>
+<script>
+(() => {
+    const rows = [...document.querySelectorAll('[data-history-match-row]')];
+    const search = document.querySelector('[data-history-match-search]');
+    const filter = document.querySelector('[data-history-match-filter]');
+    const pageSize = 5;
+    let page = 1;
+    const refresh = () => {
+        const query = (search?.value || '').trim().toLowerCase();
+        const type = filter?.value || 'all';
+        const filtered = rows.filter((row) => (!query || row.dataset.historyMatchSearch.includes(query)) && (type === 'all' || row.dataset.historyMatchType === type));
+        const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        page = Math.min(page, pages);
+        rows.forEach((row) => { row.hidden = true; });
+        filtered.slice((page - 1) * pageSize, page * pageSize).forEach((row) => { row.hidden = false; });
+        const summary = document.querySelector('[data-history-match-summary]');
+        if (summary) summary.textContent = filtered.length ? `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)} of ${filtered.length}` : 'No completed matches found';
+        document.querySelector('[data-history-match-prev]')?.toggleAttribute('disabled', page <= 1);
+        document.querySelector('[data-history-match-next]')?.toggleAttribute('disabled', page >= pages);
+        const pagesElement = document.querySelector('[data-history-match-pages]');
+        if (pagesElement) pagesElement.innerHTML = Array.from({length: pages}, (_, index) => `<button type="button" data-history-match-page="${index + 1}" class="rounded border px-2 py-1.5 ${index + 1 === page ? 'bg-blue-600 text-white' : ''}">${index + 1}</button>`).join('');
+    };
+    search?.addEventListener('input', () => { page = 1; refresh(); });
+    filter?.addEventListener('change', () => { page = 1; refresh(); });
+    document.querySelector('[data-history-match-prev]')?.addEventListener('click', () => { page -= 1; refresh(); });
+    document.querySelector('[data-history-match-next]')?.addEventListener('click', () => { page += 1; refresh(); });
+    document.querySelector('[data-history-match-pages]')?.addEventListener('click', (event) => { const button = event.target.closest('[data-history-match-page]'); if (button) { page = Number(button.dataset.historyMatchPage); refresh(); } });
+
+    const auditRows = [...document.querySelectorAll('[data-history-audit-row]')];
+    const auditSearch = document.querySelector('[data-history-audit-search]');
+    const auditFilter = document.querySelector('[data-history-audit-filter]');
+    const auditPageSize = 5;
+    let auditPage = 1;
+    const refreshAudit = () => {
+        const query = (auditSearch?.value || '').trim().toLowerCase();
+        const selected = auditFilter?.value || 'all';
+        const filtered = auditRows.filter((row) =>
+            (!query || (row.textContent || '').toLowerCase().includes(query)) &&
+            (selected === 'all' || row.dataset.historyAuditType === selected)
+        );
+        const pages = Math.max(1, Math.ceil(filtered.length / auditPageSize));
+        auditPage = Math.min(auditPage, pages);
+        auditRows.forEach((row) => { row.hidden = true; });
+        filtered.slice((auditPage - 1) * auditPageSize, auditPage * auditPageSize).forEach((row) => { row.hidden = false; });
+        const summary = document.querySelector('[data-history-audit-summary]');
+        if (summary) summary.textContent = filtered.length
+            ? `Showing ${(auditPage - 1) * auditPageSize + 1}–${Math.min(auditPage * auditPageSize, filtered.length)} of ${filtered.length}`
+            : 'No audit activities found';
+        document.querySelector('[data-history-audit-prev]')?.toggleAttribute('disabled', auditPage <= 1);
+        document.querySelector('[data-history-audit-next]')?.toggleAttribute('disabled', auditPage >= pages);
+        const pagesElement = document.querySelector('[data-history-audit-pages]');
+        if (pagesElement) pagesElement.innerHTML = Array.from({ length: pages }, (_, index) => `<button type="button" data-history-audit-page="${index + 1}" class="rounded border px-2 py-1.5 ${index + 1 === auditPage ? 'bg-blue-600 text-white' : ''}">${index + 1}</button>`).join('');
+        document.querySelector('[data-history-audit-empty]')?.toggleAttribute('hidden', filtered.length > 0);
+    };
+    auditSearch?.addEventListener('input', () => { auditPage = 1; refreshAudit(); });
+    auditFilter?.addEventListener('change', () => { auditPage = 1; refreshAudit(); });
+    document.querySelector('[data-history-audit-prev]')?.addEventListener('click', () => { auditPage -= 1; refreshAudit(); });
+    document.querySelector('[data-history-audit-next]')?.addEventListener('click', () => { auditPage += 1; refreshAudit(); });
+    document.querySelector('[data-history-audit-pages]')?.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-history-audit-page]');
+        if (button) { auditPage = Number(button.dataset.historyAuditPage); refreshAudit(); }
+    });
+    refresh();
+    refreshAudit();
+})();
+</script>
 <style>
 .discrepancy-modal-header{align-items:flex-start;background:#fff;padding:1.15rem 1.25rem}.discrepancy-modal-kicker{display:inline-flex;border-radius:.35rem;background:#dbeafe;padding:.18rem .5rem;color:#075985;font-size:.68rem;font-weight:800;letter-spacing:.01em}.discrepancy-modal-close{color:#475569;font-size:1.5rem;line-height:1}.discrepancy-modal-close:hover{color:#0f172a}.discrepancy-modal-body{display:flex;flex-direction:column;gap:.65rem;background:#fff;padding:1rem 1.25rem 1.2rem}.discrepancy-modal-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;border-radius:.65rem;background:#dbeafe;color:#2563eb}.discrepancy-modal-icon--header{height:2.75rem;width:2.75rem;border-radius:.75rem}.discrepancy-modal-summary{display:flex;align-items:flex-start;gap:.75rem;border:1px solid #93c5fd;border-radius:.65rem;background:#eff6ff;padding:.75rem .85rem;color:#1e3a8a}.discrepancy-modal-summary>div{display:flex;min-width:0;flex-direction:column;gap:.15rem}.discrepancy-modal-summary strong{overflow:hidden;color:#172554;font-size:.78rem;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.discrepancy-modal-summary [data-unmatched-record-amount]{font-size:.76rem;font-weight:600}.discrepancy-modal-note{display:flex;align-items:center;gap:.3rem;width:max-content;max-width:100%;border:1px solid #bfdbfe;border-radius:.35rem;background:#fff;padding:.25rem .45rem;color:#1e40af;font-size:.64rem}.discrepancy-modal-section{border:1px solid #dbe4f0;border-radius:.65rem;background:#f8fafc;padding:.7rem .8rem}.discrepancy-modal-section-title{display:flex;align-items:center;gap:.55rem;margin-bottom:.55rem}.discrepancy-modal-section-title h3{color:#172033;font-size:.82rem;font-weight:800}.discrepancy-modal-section-title h3 span{color:#64748b;font-weight:500}.discrepancy-modal-field{display:block;color:#172033;font-size:.68rem;font-weight:800}.discrepancy-modal-field select,.discrepancy-modal-field textarea,.discrepancy-modal-field input{display:block;width:100%;margin-top:.35rem;border:1px solid #b9c5d5;border-radius:.45rem;background:#fff;padding:.55rem .65rem;color:#172033;font-size:.75rem;box-shadow:0 1px 2px rgb(15 23 42/.03)}.discrepancy-modal-field select{padding-right:2rem}.discrepancy-modal-field textarea{min-height:4.2rem;resize:vertical}.discrepancy-modal-field select:focus,.discrepancy-modal-field textarea:focus,.discrepancy-modal-field input:focus{border-color:#60a5fa;outline:2px solid #bfdbfe;outline-offset:0}.discrepancy-modal-help{display:block;margin-top:.25rem;color:#64748b;font-size:.62rem;font-weight:500;line-height:1.4}.discrepancy-upload-zone{display:flex;min-height:4.4rem;width:100%;flex-direction:column;align-items:center;justify-content:center;gap:.1rem;border:1.5px dashed #60a5fa;border-radius:.55rem;background:#eff6ff;padding:.55rem;text-align:center;color:#172033;transition:background .15s,border-color .15s}.discrepancy-upload-zone:hover,.discrepancy-upload-zone.border-blue-600{border-color:#2563eb;background:#dbeafe}.discrepancy-upload-zone svg{color:#2563eb}.discrepancy-upload-zone strong{font-size:.72rem}.discrepancy-upload-zone span{color:#64748b;font-size:.62rem}.discrepancy-upload-error{margin-top:.4rem;border-radius:.4rem;background:#fff1f2;padding:.4rem .55rem;color:#be123c;font-size:.65rem;font-weight:600}.discrepancy-upload-list{margin-top:.45rem}.discrepancy-evidence-reference{margin-top:.6rem;color:#64748b;font-size:.65rem}.discrepancy-evidence-reference input{font-weight:500}.discrepancy-next-step{display:flex;align-items:flex-start;gap:.6rem;border:1px solid #bfdbfe;border-radius:.65rem;background:#eff6ff;padding:.7rem .8rem;color:#1e3a8a}.discrepancy-next-step h3{font-size:.75rem;font-weight:800}.discrepancy-next-step ul{margin-top:.25rem;padding-left:1rem;font-size:.65rem;line-height:1.45;list-style:disc}.discrepancy-modal-footer{background:#fff;padding:.8rem 1.25rem}.discrepancy-cancel{background:#fff;color:#334155}.discrepancy-submit{background:#1d4ed8;color:#fff;box-shadow:0 3px 8px rgb(29 78 216/.2)}.discrepancy-submit:hover{background:#1e40af}.discrepancy-modal-footer .secondary-button,.discrepancy-modal-footer .primary-button{min-width:7.5rem}@media (max-width:640px){.discrepancy-modal-header,.discrepancy-modal-body,.discrepancy-modal-footer{padding-left:.9rem;padding-right:.9rem}.discrepancy-modal-note{width:auto}.discrepancy-modal-summary strong{white-space:normal}.discrepancy-modal-footer{justify-content:stretch}.discrepancy-modal-footer button{flex:1}}
 </style>
 <style>.discrepancy-custom-type-wrap{display:block;margin-top:.6rem}.discrepancy-custom-type-wrap.hidden{display:none}.discrepancy-custom-type-label{display:block;color:#172033;font-size:.68rem;font-weight:800}.discrepancy-custom-type-label::after{content:' *';color:#dc2626}.discrepancy-custom-type-wrap input{display:block;width:100%;margin-top:.35rem;border:1px solid #b9c5d5;border-radius:.45rem;background:#fff;padding:.55rem .65rem;color:#172033;font-size:.75rem}.discrepancy-custom-type-wrap input:focus{border-color:#60a5fa;outline:2px solid #bfdbfe;outline-offset:0}</style>
 <style>.period-step{background:#fff;color:#475569}.period-step[aria-selected="true"]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8;box-shadow:0 0 0 1px #2563eb}.period-step-status{font-size:.68rem;color:#64748b}.period-step[aria-selected="true"] .period-step-status{color:#1d4ed8}.bank-modal-footer{flex-wrap:wrap}.bank-modal-footer form{display:flex;align-items:center;gap:.5rem}.bank-modal-footer form:first-child{margin-right:auto}</style>
-<style>.app-shell__main:has([data-reconciliation-details]){display:flex;flex-direction:column}.details-tab,.transaction-view{color:#64748b;transition:background-color .15s,color .15s}.details-tab:hover,.transaction-view:hover{background:#f8fafc;color:#0f172a}.details-tab[aria-selected="true"],.transaction-view[aria-selected="true"]{background:#f1f5f9;color:#0f172a}.details-tab:focus-visible,.transaction-view:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}.bank-table-footer{position:static}.bank-board-scroll{max-height:20rem;min-height:9rem}@media(max-width:640px){[data-reconciliation-details]>footer>*{flex:1}[data-reconciliation-details]>footer form button{width:100%}.bank-board-scroll{max-height:18rem;min-height:8rem}}</style>
+<style>.app-shell__main:has([data-reconciliation-details]){display:flex;flex-direction:column}.details-tab,.transaction-view{color:#64748b;transition:background-color .15s,color .15s}.details-tab:hover,.transaction-view:hover{background:#f8fafc;color:#0f172a}.details-tab[aria-selected="true"],.transaction-view[aria-selected="true"]{background:#f1f5f9;color:#0f172a}.details-tab:focus-visible,.transaction-view:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}.bank-table-footer{position:static}.bank-board-scroll{max-height:20rem;min-height:9rem}@media(max-width:640px){[data-reconciliation-details]>footer>*{flex:1}[data-reconciliation-details]>footer form button{width:100%}.bank-board-scroll{max-height:18rem;min-height:8rem}}[data-reconciliation-details] [data-reconciliation-board] .bank-board-scroll{max-height:none;min-height:0;overflow-x:auto;overflow-y:visible}[data-reconciliation-details] [data-reconciliation-board] .bank-board-scroll table{min-width:100%}[data-reconciliation-details] [data-reconciliation-board] thead{position:static}</style>
 <script>
 const detailsTabs = [...document.querySelectorAll('[data-details-tab]')];
 const detailsPanels = [...document.querySelectorAll('[data-details-panel]')];
@@ -714,9 +963,8 @@ transactionViews.forEach((view, index) => view.addEventListener('keydown', (even
     transactionViews[next].focus();
     activateTransactionView(transactionViews[next].dataset.transactionView);
 }));
-activateTransactionView('needs');
+activateTransactionView(@json($defaultAllTransactions ? 'all' : 'needs'));
 const bankRows=[...document.querySelectorAll('[data-bank-row]')],bankSize=10;let bankPage=1;const bankRefresh=()=>{const q=document.querySelector('[data-bank-search]')?.value.toLowerCase()||'',t=document.querySelector('[data-bank-type]')?.value||'all',s=document.querySelector('[data-bank-status]')?.value||'all',filtered=bankRows.filter(r=>(!q||r.dataset.search.includes(q))&&(t==='all'||r.dataset.type===t)&&(s==='needs_action'?['unmatched','unreconciled'].includes(r.dataset.status):(s==='all'||r.dataset.status===s))),pages=Math.max(1,Math.ceil(filtered.length/bankSize));bankPage=Math.min(bankPage,pages);bankRows.forEach(r=>r.hidden=true);filtered.slice((bankPage-1)*bankSize,bankPage*bankSize).forEach(r=>r.hidden=false);document.querySelector('[data-bank-summary]').textContent=filtered.length?'Showing '+((bankPage-1)*bankSize+1)+'–'+Math.min(bankPage*bankSize,filtered.length)+' of '+filtered.length:'No transactions found';document.querySelector('[data-bank-prev]').disabled=bankPage===1;document.querySelector('[data-bank-next]').disabled=bankPage===pages;const pagesEl=document.querySelector('[data-bank-pages]');pagesEl.replaceChildren(...Array.from({length:pages},(_,i)=>{const b=document.createElement('button');b.type='button';b.textContent=i+1;b.className='rounded border px-2.5 py-1.5';b.addEventListener('click',()=>{bankPage=i+1;bankRefresh()});return b}))};document.querySelectorAll('[data-bank-search],[data-bank-type],[data-bank-status]').forEach(e=>e.addEventListener('input',()=>{bankPage=1;bankRefresh()}));document.querySelector('[data-bank-prev]')?.addEventListener('click',()=>{bankPage--;bankRefresh()});document.querySelector('[data-bank-next]')?.addEventListener('click',()=>{bankPage++;bankRefresh()});bankRows.forEach(r=>r.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();document.getElementById(r.dataset.dialogOpen)?.showModal()}}));bankRefresh();document.querySelector('[data-history-search]')?.addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('[data-history-row]').forEach(r=>r.hidden=!r.dataset.historySearch.includes(q))});const file=document.querySelector('[data-bank-file]'),drop=document.querySelector('[data-bank-dropzone]'),preview=document.querySelector('[data-bank-preview]'),submit=document.querySelector('[data-bank-submit]'),error=document.querySelector('[data-bank-error]');drop?.addEventListener('click',()=>file.click());file?.addEventListener('change',()=>{if(!file.files[0])return;document.querySelector('[data-bank-file-name]').textContent=file.files[0].name;document.querySelector('[data-bank-file-info]').hidden=false;document.querySelector('[data-bank-preview-summary]').textContent='File selected and ready for server validation.';preview.hidden=false;submit.disabled=false});document.querySelector('[data-bank-remove]')?.addEventListener('click',()=>{file.value='';document.querySelector('[data-bank-file-info]').hidden=true;preview.hidden=true;submit.disabled=true});
-bankRows.forEach((row) => { if (row.dataset.status === 'unreconciled') row.dataset.status = 'unmatched'; });
 const bankDiscrepancyData = @json($bankDiscrepancyData);
 const discrepancyStatusFor = (report) => !report ? 'No Report' : report.resolution_status === 'Resolved' ? 'Resolved' : report.decision === 'Accepted' ? 'Accepted' : report.decision === 'Correction Required' ? 'Correction Required' : 'Pending Review';
 bankRows.forEach((row) => {
@@ -1011,7 +1259,7 @@ discrepancyModal?.querySelectorAll('[data-discrepancy-filter]').forEach((button)
 discrepancyModal?.querySelector('[data-discrepancy-search]')?.addEventListener('input', applyDiscrepancyTableFilters);
 window.openDiscrepancyDetails = (data) => {
     const detailModal = document.getElementById('bank-discrepancy-details-modal');
-    detailModal?.querySelectorAll('[data-detail-field]').forEach((field) => { field.textContent = data[field.dataset.detailField] || 'Not available'; });
+    detailModal?.querySelectorAll('[data-detail-field]').forEach((field) => { field.textContent = data[field.dataset.detailField] || '—'; });
     detailModal?.querySelector('[data-resolution-view]')?.remove();
     detailModal?.querySelector('[data-resolve-open]')?.remove();
     const resolutionView = document.createElement('section');
@@ -1070,6 +1318,30 @@ discrepancyDirectionFilters?.addEventListener('click', (event) => {
     });
     if (discrepancyDirectionEmpty) discrepancyDirectionEmpty.hidden = visibleCount > 0;
 });
+const discrepancyPageSize = 5;
+let discrepancyPage = 1;
+const discrepancyPagination = () => {
+    const selectedDirection = discrepancyDirectionFilters?.querySelector('[aria-pressed="true"]')?.dataset.discrepancyDirection || 'all';
+    const query = (document.querySelector('[data-discrepancy-search]')?.value || '').trim().toLowerCase();
+    const filtered = discrepancyDirectionRows.filter((row) => (selectedDirection === 'all' || row.dataset.transactionDirection === selectedDirection) && (!query || (row.dataset.discrepancySearch || row.textContent || '').toLowerCase().includes(query)));
+    const pages = Math.max(1, Math.ceil(filtered.length / discrepancyPageSize));
+    discrepancyPage = Math.min(discrepancyPage, pages);
+    discrepancyDirectionRows.forEach((row) => { row.hidden = true; });
+    filtered.slice((discrepancyPage - 1) * discrepancyPageSize, discrepancyPage * discrepancyPageSize).forEach((row) => { row.hidden = false; });
+    const summary = document.querySelector('[data-discrepancy-summary]');
+    if (summary) summary.textContent = filtered.length ? `Showing ${(discrepancyPage - 1) * discrepancyPageSize + 1}–${Math.min(discrepancyPage * discrepancyPageSize, filtered.length)} of ${filtered.length}` : 'No discrepancy reports';
+    const pagesEl = document.querySelector('[data-discrepancy-pages]');
+    if (pagesEl) pagesEl.innerHTML = Array.from({length: pages}, (_, i) => `<button type="button" data-discrepancy-page="${i + 1}" class="rounded px-2 py-1 ${i + 1 === discrepancyPage ? 'bg-blue-600 text-white' : 'border text-slate-600'}">${i + 1}</button>`).join('');
+    document.querySelector('[data-discrepancy-prev]')?.toggleAttribute('disabled', discrepancyPage <= 1);
+    document.querySelector('[data-discrepancy-next]')?.toggleAttribute('disabled', discrepancyPage >= pages);
+    if (discrepancyDirectionEmpty) discrepancyDirectionEmpty.hidden = filtered.length > 0;
+};
+discrepancyDirectionFilters?.addEventListener('click', () => { discrepancyPage = 1; setTimeout(discrepancyPagination); });
+document.querySelector('[data-discrepancy-search]')?.addEventListener('input', () => { discrepancyPage = 1; discrepancyPagination(); });
+document.querySelector('[data-discrepancy-prev]')?.addEventListener('click', () => { discrepancyPage = Math.max(1, discrepancyPage - 1); discrepancyPagination(); });
+document.querySelector('[data-discrepancy-next]')?.addEventListener('click', () => { discrepancyPage += 1; discrepancyPagination(); });
+document.querySelector('[data-discrepancy-pages]')?.addEventListener('click', (event) => { const button = event.target.closest('[data-discrepancy-page]'); if (button) { discrepancyPage = Number(button.dataset.discrepancyPage); discrepancyPagination(); } });
+discrepancyPagination();
 const selectedDiscrepancyIndex = @json($selectedDiscrepancyIndex === false ? null : $selectedDiscrepancyIndex);
 if (selectedDiscrepancyIndex !== null && discrepancyDetailData[selectedDiscrepancyIndex]) {
     activateDetailsTab('discrepancies', false);
@@ -1206,8 +1478,8 @@ const clearUnmatchedEvidencePreview = () => {
 const discrepancyTypeOptions = {
     incoming: ['deposit_in_transit', 'cash_not_deposited', 'recording_error', 'unidentified_transaction', 'other'],
     outgoing: ['bank_charge', 'outstanding_check', 'recording_error', 'unidentified_transaction', 'other'],
-    system: ['deposit_in_transit', 'cash_not_deposited', 'outstanding_check', 'recording_error', 'other'],
-    all: ['bank_charge', 'deposit_in_transit', 'cash_not_deposited', 'outstanding_check', 'recording_error', 'unidentified_transaction', 'other'],
+    system: ['interest', 'deposit_in_transit', 'cash_not_deposited', 'outstanding_check', 'recording_error', 'unidentified_transaction', 'other'],
+    all: ['interest', 'bank_charge', 'deposit_in_transit', 'cash_not_deposited', 'outstanding_check', 'recording_error', 'unidentified_transaction', 'other'],
 };
 const syncDiscrepancyTypeOptions = () => {
     const select = unmatchedRecordForm?.querySelector('[data-unmatched-type]');
@@ -1278,7 +1550,9 @@ const openBankDiscrepancyModal = (button) => {
     unmatchedRecordForm.querySelector('[data-unmatched-system-type]').value = '';
     unmatchedRecordForm.querySelector('[data-unmatched-system-id]').value = '';
     unmatchedRecordForm.querySelector('[data-unmatched-submit]').textContent = 'Report Discrepancy';
-    const type = button.dataset.bankType === 'withdrawal' ? 'outstanding_check' : 'unidentified_transaction';
+    const bankContext = button.closest('dialog')?.innerText || '';
+    const isBankCharge = (button.dataset.bankPaymentMethod && ['bank_charge', 'bank_fee', 'service_charge'].includes(button.dataset.bankPaymentMethod.toLowerCase())) || /service charge|bank charge|bank fee|transaction fee/i.test(bankContext);
+    const type = isBankCharge ? 'bank_charge' : (button.dataset.bankType === 'withdrawal' ? 'outstanding_check' : 'unidentified_transaction');
     const select = unmatchedRecordForm.querySelector('[data-unmatched-type]');
     if (![...select.options].some((option) => option.value === type)) {
         const option = new Option('Unidentified Transaction', 'unidentified_transaction');
@@ -1344,21 +1618,55 @@ if (board) {
     const selected = {system: new Set(), bank: new Set()};
     // Earlier uncleared items remain eligible; future-dated records never do.
     const inPeriod = (date) => !boardEnd || !date || date <= boardEnd;
-    const money = (amount) => 'PHP ' + Number(amount || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const money = (amount) => '₱' + Number(amount || 0).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
     const systemBody = board.querySelector('[data-board-system-body]');
     const bankBody = board.querySelector('[data-board-bank-body]');
     const emptySystem = board.querySelector('[data-board-system-empty]');
     const emptyBank = board.querySelector('[data-board-bank-empty]');
+    const bankPageSummary = board.querySelector('[data-board-bank-summary]');
+    const bankPages = board.querySelector('[data-board-bank-pages]');
+    const bankPrevious = board.querySelector('[data-board-bank-prev]');
+    const bankNext = board.querySelector('[data-board-bank-next]');
+    const systemPageSummary = board.querySelector('[data-board-system-summary]');
+    const systemPages = board.querySelector('[data-board-system-pages]');
+    const systemPrevious = board.querySelector('[data-board-system-prev]');
+    const systemNext = board.querySelector('[data-board-system-next]');
+    const bankPagination = board.querySelector('[data-board-bank-pagination]');
+    const systemPagination = board.querySelector('[data-board-system-pagination]');
+    const boardPageSize = 5;
+    const boardPage = {bank: 1, system: 1};
     bankBody.addEventListener('click', (event) => {
         if (event.target.closest('input, button, a, label')) return;
         const row = event.target.closest('tr');
         const bankId = row?.querySelector('[data-board-select="bank"]')?.value;
         if (bankId) document.getElementById('bank-entry-' + bankId)?.showModal();
     });
+    const bankInPeriod = (item) => (!boardStart || !item.date || (item.date >= boardStart && item.date <= boardEnd)) || Boolean(item.carriedForwardLabel);
+    const systemInPeriod = (item) => !boardStart || !item.date || (item.date >= boardStart && item.date <= boardEnd);
+    const updatePagination = (kind, total, page, summary, pagesElement, previous, next) => {
+        const pages = Math.max(1, Math.ceil(total / boardPageSize));
+        boardPage[kind] = Math.min(boardPage[kind], pages);
+        const start = total ? ((boardPage[kind] - 1) * boardPageSize) + 1 : 0;
+        const end = Math.min(boardPage[kind] * boardPageSize, total);
+        summary.textContent = total ? `Showing ${start}–${end} of ${total}` : 'No records found';
+        const pagination = kind === 'bank' ? bankPagination : systemPagination;
+        pagination?.toggleAttribute('hidden', total === 0);
+        previous.disabled = boardPage[kind] === 1;
+        next.disabled = boardPage[kind] === pages;
+        pagesElement.replaceChildren(...Array.from({length: pages}, (_, index) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = index + 1;
+            button.className = 'rounded border border-slate-300 px-2 py-1.5';
+            button.setAttribute('aria-current', boardPage[kind] === index + 1 ? 'page' : 'false');
+            button.addEventListener('click', () => { boardPage[kind] = index + 1; renderBoard(); });
+            return button;
+        }));
+    };
     const updateBoardState = () => {
         const matchesFilter = (item) => boardFilter === 'all' || (boardFilter === 'matched' ? item.status === 'matched' : (item.needsMatching ?? item.status !== 'matched'));
-        const systems = boardSystems[boardType].filter((item) => inPeriod(item.date) && matchesFilter(item));
-        const banks = boardBanks.filter((item) => item.type === boardType && inPeriod(item.date) && matchesFilter(item));
+        const systems = boardSystems[boardType].filter((item) => systemInPeriod(item) && matchesFilter(item));
+        const banks = boardBanks.filter((item) => item.type === boardType && bankInPeriod(item) && matchesFilter(item));
         const systemTotal = [...selected.system].reduce((sum, id) => sum + Number(systems.find((item) => String(item.id) === String(id))?.amount || 0), 0);
         const bankTotal = [...selected.bank].reduce((sum, id) => sum + Number(banks.find((item) => String(item.id) === String(id))?.amount || 0), 0);
         const bankSelectionCount = selected.bank.size;
@@ -1369,6 +1677,8 @@ if (board) {
         const difference = bankTotal - systemTotal;
         board.querySelector('[data-board-system-count]').textContent = systems.length + ' eligible';
         board.querySelector('[data-board-bank-count]').textContent = banks.length + (boardFilter === 'matched' ? ' matched' : boardFilter === 'all' ? ' total' : ' needing match');
+        updatePagination('bank', banks.length, boardPage.bank, bankPageSummary, bankPages, bankPrevious, bankNext);
+        updatePagination('system', systems.length, boardPage.system, systemPageSummary, systemPages, systemPrevious, systemNext);
         board.querySelector('[data-board-amount-summary]').textContent = `Bank amount: ${money(bankTotal)} · System amount: ${money(systemTotal)} · Difference: ${money(difference)}`;
         const help = board.querySelector('[data-board-selection-help]');
         const selection = board.querySelector('[data-board-selection]');
@@ -1395,16 +1705,23 @@ if (board) {
     const renderBoard = () => {
         selected.system.clear(); selected.bank.clear(); systemBody.replaceChildren(); bankBody.replaceChildren();
         const matchesFilter = (item) => boardFilter === 'all' || (boardFilter === 'matched' ? item.status === 'matched' : (item.needsMatching ?? item.status !== 'matched'));
-        const systems = boardSystems[boardType].filter((item) => inPeriod(item.date) && matchesFilter(item));
-        const banks = boardBanks.filter((item) => item.type === boardType && inPeriod(item.date) && matchesFilter(item));
-        systems.forEach((item) => { const row = document.createElement('tr'); row.className = 'border-t border-slate-100'; const select = document.createElement('td'); select.className = 'px-4 py-3'; if (canMatchTransactions) { const input = checkbox('system', item); input.disabled = item.status === 'matched'; select.append(input); } const detail = document.createElement('td'); detail.className = 'px-4 py-3'; const label = document.createElement('strong'); label.textContent = item.label; const meta = document.createElement('span'); meta.className = 'block text-xs text-slate-500'; meta.textContent = `${item.detail || ''} · ${item.date || 'No date'}`; detail.append(label, meta); const amount = document.createElement('td'); amount.className = 'px-4 py-3 text-right font-semibold'; amount.textContent = money(item.amount); const status = document.createElement('td'); status.className = 'px-4 py-3 text-xs font-semibold capitalize ' + (item.status === 'matched' ? 'text-emerald-700' : 'text-slate-600'); status.textContent = item.status === 'matched' ? 'Matched' : item.status; row.append(select, detail, amount, status); if (canReportUnmatched && item.status !== 'matched' && !item.discrepancy) { const actionCell = document.createElement('td'); actionCell.className = 'px-4 py-3 text-right'; const action = document.createElement('button'); action.type = 'button'; action.className = 'text-xs font-semibold text-amber-700 hover:text-amber-900'; action.textContent = 'Report Unmatched Record'; action.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openUnmatchedRecordModal(item, boardType); }); actionCell.append(action); row.append(actionCell); } systemBody.append(row); });
-        banks.forEach((item) => { const row = document.createElement('tr'); row.className = 'border-t border-slate-100'; const select = document.createElement('td'); select.className = 'px-4 py-3'; if (canMatchTransactions) { const input = checkbox('bank', item); input.disabled = item.status === 'matched'; select.append(input); } const detail = document.createElement('td'); detail.className = 'px-4 py-3'; const label = document.createElement('strong'); label.textContent = item.description; const meta = document.createElement('span'); meta.className = 'block text-xs text-slate-500'; meta.textContent = `${item.reference || 'No reference'} · ${item.date || 'No date'}`; detail.append(label, meta); const amount = document.createElement('td'); amount.className = 'px-4 py-3 text-right font-semibold'; amount.textContent = money(item.amount); const status = document.createElement('td'); status.className = 'px-4 py-3 text-xs font-semibold ' + (item.status === 'matched' ? 'text-emerald-700' : 'text-amber-700'); status.textContent = item.status === 'matched' ? 'Matched' : item.status; row.append(select, detail, amount, status); bankBody.append(row); });
+        const systems = boardSystems[boardType].filter((item) => systemInPeriod(item) && matchesFilter(item));
+        const banks = boardBanks.filter((item) => item.type === boardType && bankInPeriod(item) && matchesFilter(item));
+        systems.slice((boardPage.system - 1) * boardPageSize, boardPage.system * boardPageSize).forEach((item) => { const row = document.createElement('tr'); row.className = 'border-t border-slate-100'; const select = document.createElement('td'); select.className = 'px-4 py-3'; if (canMatchTransactions) { const input = checkbox('system', item); input.disabled = item.status === 'matched'; select.append(input); } const detail = document.createElement('td'); detail.className = 'px-4 py-3'; const label = document.createElement('strong'); label.textContent = item.label; const meta = document.createElement('span'); meta.className = 'block text-xs text-slate-500'; meta.textContent = `${item.detail || ''} · ${item.date || 'No date'}`; detail.append(label, meta); const amount = document.createElement('td'); amount.className = 'px-4 py-3 text-right font-semibold'; amount.textContent = money(item.amount); const status = document.createElement('td'); status.className = 'px-4 py-3 text-xs font-semibold capitalize ' + (item.status === 'matched' ? 'text-emerald-700' : 'text-slate-600'); status.textContent = item.status === 'matched' ? 'Matched' : item.status; row.append(select, detail, amount, status); if (canReportUnmatched && item.status !== 'matched' && !item.discrepancy) { const actionCell = document.createElement('td'); actionCell.className = 'px-4 py-3 text-right'; const action = document.createElement('button'); action.type = 'button'; action.className = 'text-xs font-semibold text-amber-700 hover:text-amber-900'; action.textContent = 'Report Unmatched Record'; action.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); openUnmatchedRecordModal(item, boardType); }); actionCell.append(action); row.append(actionCell); } systemBody.append(row); });
+        banks.slice((boardPage.bank - 1) * boardPageSize, boardPage.bank * boardPageSize).forEach((item) => { const row = document.createElement('tr'); row.className = 'border-t border-slate-100'; const select = document.createElement('td'); select.className = 'px-4 py-3'; if (canMatchTransactions) { const input = checkbox('bank', item); input.disabled = item.status === 'matched'; select.append(input); } const detail = document.createElement('td'); detail.className = 'px-4 py-3'; const label = document.createElement('strong'); label.textContent = item.description; const meta = document.createElement('span'); meta.className = 'block text-xs text-slate-500'; meta.textContent = `${item.reference || 'No reference'} · ${item.date || 'No date'}${item.carriedForwardLabel ? ' · ' + item.carriedForwardLabel : ''}`; detail.append(label, meta); const amount = document.createElement('td'); amount.className = 'px-4 py-3 text-right font-semibold'; amount.textContent = money(item.amount); const status = document.createElement('td'); status.className = 'px-4 py-3 text-xs font-semibold ' + (item.status === 'matched' ? 'text-emerald-700' : 'text-amber-700'); status.textContent = item.status === 'matched' ? 'Matched' : item.status; row.append(select, detail, amount, status); bankBody.append(row); });
+        emptySystem.textContent = @json($activePeriod?->isApproved() ? 'This reconciliation period is approved and locked.' : 'No eligible system records are available for this direction.');
+        emptyBank.textContent = @json($activePeriod?->isApproved() ? 'This reconciliation period is approved and locked.' : 'No imported LANDBANK transactions are available for this direction.');
         emptySystem.classList.toggle('hidden', systems.length > 0); emptyBank.classList.toggle('hidden', banks.length > 0); updateBoardState();
     };
     let boardFilter = 'needs';
     const setBoardTab = (tab) => { boardType = tab.dataset.boardTab; board.querySelectorAll('[data-board-tab]').forEach((item) => { const active = item === tab; item.setAttribute('aria-selected', active ? 'true' : 'false'); item.classList.toggle('bg-blue-600', active); item.classList.toggle('text-white', active); item.classList.toggle('shadow-sm', active); item.classList.toggle('bg-white', !active); item.classList.toggle('text-slate-600', !active); item.classList.toggle('text-blue-700', !active); }); renderBoard(); };
     board.querySelectorAll('[data-board-tab]').forEach((tab) => tab.addEventListener('click', () => setBoardTab(tab)));
-    board.querySelectorAll('[data-board-filter]').forEach((filter) => filter.addEventListener('click', () => { boardFilter = filter.dataset.boardFilter; board.querySelectorAll('[data-board-filter]').forEach((item) => { const active = item === filter; item.classList.toggle('bg-blue-50', active); item.classList.toggle('text-blue-700', active); item.classList.toggle('text-slate-600', !active); }); renderBoard(); }));
+    board.querySelectorAll('[data-board-filter]').forEach((filter) => filter.addEventListener('click', () => { boardFilter = filter.dataset.boardFilter; boardPage.bank = 1; boardPage.system = 1; board.querySelectorAll('[data-board-filter]').forEach((item) => { const active = item === filter; item.classList.toggle('bg-blue-50', active); item.classList.toggle('text-blue-700', active); item.classList.toggle('text-slate-600', !active); }); renderBoard(); }));
+    board.querySelectorAll('[data-board-tab]').forEach((tab) => tab.addEventListener('click', () => { boardPage.bank = 1; boardPage.system = 1; renderBoard(); }));
+    bankPrevious.addEventListener('click', () => { if (boardPage.bank > 1) { boardPage.bank--; renderBoard(); } });
+    bankNext.addEventListener('click', () => { boardPage.bank++; renderBoard(); });
+    systemPrevious.addEventListener('click', () => { if (boardPage.system > 1) { boardPage.system--; renderBoard(); } });
+    systemNext.addEventListener('click', () => { boardPage.system++; renderBoard(); });
     board.querySelector('[data-board-clear]').addEventListener('click', async () => { const bank = boardBanks.find((item) => String(item.id) === [...selected.bank][0]); if (!bank) return; const form = document.createElement('form'); form.method = 'POST'; form.action = boardType === 'deposit' ? bank.matchUrl : bank.outgoingFinalizeUrl; form.hidden = true; const token = document.querySelector('input[name="_token"]')?.value; [[' _token', token], ['bank_ledger_entry_id', bank.id], ['withdrawal_id', bank.id]].forEach(([name, value]) => { if (name.trim() !== ' _token' || token) { const input = document.createElement('input'); input.type = 'hidden'; input.name = name.trim(); input.value = value ?? ''; form.append(input); } });
         if (boardType === 'deposit') { const input = document.createElement('input'); input.type = 'hidden'; input.name = 'contribution_id'; input.value = [...selected.system][0]; form.append(input); } else { selected.system.forEach((id) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = 'disbursement_ids[]'; input.value = id; form.append(input); }); }
         document.body.append(form);
@@ -1420,7 +1737,7 @@ if (board) {
     const systemHeaderRow = board.querySelector('[data-board-system-body]')?.closest('table')?.querySelector('thead tr');
     if (systemHeaderRow) { const discrepancyHeader = document.createElement('th'); discrepancyHeader.className = 'px-4 py-3'; discrepancyHeader.textContent = 'Discrepancy Status'; systemHeaderRow.append(discrepancyHeader); }
     const decorateSystemDiscrepancyRows = () => {
-        const visibleSystems = boardSystems[boardType].filter((item) => inPeriod(item.date) && (boardFilter === 'all' || (boardFilter === 'matched' ? item.status === 'matched' : item.status !== 'matched')));
+        const visibleSystems = boardSystems[boardType].filter((item) => systemInPeriod(item) && (boardFilter === 'all' || (boardFilter === 'matched' ? item.status === 'matched' : item.status !== 'matched')));
         [...systemBody.children].forEach((row, index) => {
             if (row.dataset.discrepancyDecorated) return;
             row.dataset.discrepancyDecorated = 'true';
@@ -1460,6 +1777,21 @@ bankFileInput?.addEventListener('change', () => {
     }
     bankFileError.hidden = true;
 });
+</script>
+<script>
+const annex11Dropdowns = [...document.querySelectorAll('[data-annex11-dropdown]')];
+const closeAnnex11Dropdowns = () => annex11Dropdowns.forEach((dropdown) => { dropdown.open = false; });
+document.addEventListener('click', (event) => {
+    if (!event.target?.closest?.('[data-annex11-dropdown]')) closeAnnex11Dropdowns();
+});
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAnnex11Dropdowns();
+});
+annex11Dropdowns.forEach((dropdown) => {
+    dropdown.querySelectorAll('a, [data-annex11-print]').forEach((item) => item.addEventListener('click', () => closeAnnex11Dropdowns()));
+});
+document.querySelectorAll('[data-details-tab]').forEach((tab) => tab.addEventListener('click', closeAnnex11Dropdowns));
+document.querySelector('[data-annex11-print]')?.addEventListener('click', () => window.print());
 </script>
 <style>
 .period-modal-icon,.period-section-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:#2563eb}.period-modal-icon{width:2.25rem;height:2.25rem;border-radius:.75rem;background:#eff6ff;font-size:1.45rem;font-weight:700}.period-section-icon{width:1.75rem;height:1.75rem;border-radius:.5rem;background:#dbeafe;font-size:1rem;font-weight:700}.period-modal-section{position:relative;overflow:visible;border:1px solid #dbeafe;border-radius:.8rem;background:#fff}.period-modal-section.period-dropdown-open{z-index:30}.period-section-heading{display:flex;align-items:center;gap:.65rem;padding:.6rem 1rem;background:linear-gradient(90deg,#eff6ff,#eaf2ff);color:#172554}.period-section-heading h3,.period-next h3{font-size:.95rem;font-weight:700}.period-alert{display:flex;align-items:flex-start;gap:.65rem;border-radius:.7rem;padding:.75rem 1rem;font-size:.875rem;line-height:1.35}.period-alert-info{border:1px solid #93c5fd;background:#eff6ff;color:#1e3a8a}.period-alert-warning{border:1px solid #fcd34d;background:#fffbeb;color:#78350f}.period-alert-icon{font-size:1.15rem;line-height:1;color:#2563eb}.period-alert-warning .period-alert-icon{color:#d97706}.period-money-input{display:flex;align-items:center;overflow:hidden;border:1px solid #cbd5e1;border-radius:.5rem;background:#fff}.period-money-input b{padding-left:.75rem;color:#475569}.period-money-input input{padding-left:.45rem}.period-next{display:flex;align-items:flex-start;gap:.75rem;border-radius:.8rem;background:#eff6ff;padding:1rem;color:#1e3a8a}.period-next ul{margin-top:.2rem;list-style:disc;padding-left:1.1rem;font-size:.8rem;line-height:1.55}@media (max-width:640px){.period-section-heading{padding:.6rem .8rem}.period-modal-section>div:not(.period-section-heading){padding:.8rem}.period-next{padding:.8rem}}

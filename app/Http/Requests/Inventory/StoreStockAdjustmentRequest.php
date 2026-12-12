@@ -23,6 +23,8 @@ class StoreStockAdjustmentRequest extends FormRequest
             'reason' => ['required', Rule::in(array_keys(config('inventory.adjustment_reasons')))],
             'reference_number' => ['nullable', 'string', 'max:100'],
             'remarks' => ['nullable', 'string', 'max:2000'],
+            'expected_return_at' => ['nullable', 'date', 'after_or_equal:today'],
+            'responsible_party' => ['nullable', 'string', 'max:255'],
         ];
     }
 
@@ -33,6 +35,8 @@ class StoreStockAdjustmentRequest extends FormRequest
             'reason' => $this->nullableLower('reason'),
             'reference_number' => $this->nullableTrim('reference_number'),
             'remarks' => $this->nullableTrim('remarks'),
+            'expected_return_at' => $this->nullableTrim('expected_return_at'),
+            'responsible_party' => $this->nullableTrim('responsible_party'),
         ]);
     }
 

@@ -19,11 +19,7 @@
             <div class="rounded-md bg-slate-50 p-3 text-sm">
                 <div class="flex items-center justify-between gap-3">
                     <span class="text-slate-500">Current stock</span>
-                    <span class="font-semibold text-slate-950">{{ number_format((float) $item->current_quantity, 2) }} {{ config('inventory.units.'.$item->unit, $item->unit) }}</span>
-                </div>
-                <div class="mt-2 flex items-center justify-between gap-3">
-                    <span class="text-slate-500">Status</span>
-                    <x-inventory.status-badge :status="$item->stockStatus()" />
+                    <span class="font-semibold text-slate-950">{{ number_format((float) $item->current_quantity / max((float) ($item->base_unit_factor ?? 1), 0.0001), 2) }} {{ config('inventory.units.'.$item->unit, $item->unit) }}</span>
                 </div>
             </div>
 
@@ -65,6 +61,23 @@
                 @if($open)<x-form.error name="reason" />@endif
             </div>
 
+            <div>
+                @if ($item->classification === 'returnable')
+                    <div class="grid gap-4 md:grid-cols-2">
+                        <div>
+                            <x-form.label for="responsible_party_{{ $item->id }}">Responsible person / office / activity</x-form.label>
+                            <input id="responsible_party_{{ $item->id }}" name="responsible_party" value="{{ $open ? old('responsible_party') : '' }}" class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm" maxlength="255">
+                            @if($open)<x-form.error name="responsible_party" />@endif
+                        </div>
+                        <div>
+                            <x-form.label for="expected_return_at_{{ $item->id }}">Expected return date</x-form.label>
+                            <input id="expected_return_at_{{ $item->id }}" type="date" name="expected_return_at" value="{{ $open ? old('expected_return_at') : '' }}" class="mt-1 block w-full rounded-md border-slate-300 px-3 py-2 text-sm">
+                            @if($open)<x-form.error name="expected_return_at" />@endif
+                        </div>
+                    </div>
+                    <p class="mt-2 text-xs text-slate-500">Returnable releases are tracked as loans and remain outstanding until returned.</p>
+                @endif
+            </div>
             <div>
                 <x-form.label for="reference_number_{{ $item->id }}">Reference Number</x-form.label>
                 <input

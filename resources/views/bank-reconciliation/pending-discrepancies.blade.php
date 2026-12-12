@@ -7,7 +7,7 @@
 <div class="space-y-6" data-pending-discrepancies-page>
     <section class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-            <a href="{{ route('bank-reconciliation.index') }}" class="inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:text-blue-900">&larr; Back to Bank Reconciliation</a>
+            <a href="{{ route('bank-reconciliation.reconciliation') }}" class="inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:text-blue-900">&larr; Back to Bank Reconciliation</a>
             <h2 class="mt-3 text-xl font-bold tracking-tight text-slate-950">Pending Discrepancies</h2>
             <p class="mt-1 text-sm text-slate-500">Review discrepancy reports independently from reconciliation period approvals.</p>
         </div>

@@ -2,7 +2,6 @@
 
 @section('title', 'In-Kind Inventory')
 @section('page-title', 'In-Kind Inventory')
-@section('page-subtitle', 'Track donated goods, reserve levels, and stock movement.')
 
 @section('content')
     @if ($errors->any())
@@ -10,6 +9,16 @@
     @endif
 
     <div class="space-y-6" data-inventory-live>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end" aria-label="Inventory actions">
+            <a href="{{ route('inventory.movements') }}" class="ui-button ui-button--secondary inline-flex w-full items-center justify-center sm:w-auto">Movement History</a>
+            @can('stockOut', App\Models\InventoryItem::class)
+                <a href="{{ route('inventory.stock-out') }}" class="ui-button ui-button--primary inline-flex w-full items-center justify-center gap-2 sm:w-auto">
+                    <x-icon name="cube" class="h-4 w-4" />
+                    Request Stock Out
+                </a>
+            @endcan
+        </div>
+
         <form method="GET" action="{{ route('inventory.index') }}" id="inventory-filter-form" class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <input type="hidden" name="sort" value="{{ $filters['sort'] ?? 'updated_desc' }}">
             <div class="min-w-0 lg:max-w-sm lg:flex-1">
@@ -32,19 +41,34 @@
                 <select id="inventory-filter-category" name="category" aria-label="Category" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
                     <option value="">All Categories</option>
                     @foreach ($filterCategories as $category)
-                        @php($filterCategoryLabel = ['food' => 'Food', 'medical_supplies' => 'Medicine', 'water_beverages' => 'Water'][$category->key] ?? $category->label)
-                        <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $filterCategoryLabel }}</option>
+                        <option value="{{ $category->key }}" @selected(($filters['category'] ?? null) === $category->key)>{{ $category->label }}</option>
                     @endforeach
                 </select>
 
-                @can('create', App\Models\InventoryCategory::class)
+                <select name="subcategory_id" aria-label="Subcategory" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
+                    <option value="">All Subcategories</option>
+                    @foreach ($filterSubcategories as $subcategory)<option value="{{ $subcategory->id }}" @selected((string)($filters['subcategory_id'] ?? '') === (string)$subcategory->id)>{{ $subcategory->label }}</option>@endforeach
+                </select>
+                <select name="classification" aria-label="Item classification" class="ui-control ui-select--compact h-10 w-44 py-2" data-inventory-autosubmit>
+                    <option value="">All Item Types</option><option value="returnable" @selected(($filters['classification'] ?? '') === 'returnable')>Returnable</option><option value="non_returnable" @selected(($filters['classification'] ?? '') === 'non_returnable')>Non-Returnable</option>
+                </select>
+                @can('viewAny', App\Models\InventoryCategory::class)
                     <a href="{{ route('inventory.categories.index') }}" class="ui-button ui-button--secondary w-auto">
-                        Manage Categories &amp; Units
+                        Categories &amp; Units
                     </a>
                 @endcan
 
             </div>
         </form>
+
+        <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Inventory summary">
+            @foreach ([['Total Items', $inventorySummary['items'], []], ['Available Stock', number_format((float) $inventorySummary['available'], 2), []], ['Low Stock', $inventorySummary['low'], ['stock_status' => 'low_stock']], ['Out of Stock', $inventorySummary['empty'], ['stock_status' => 'out_of_stock']], ['Returnable Items', $inventorySummary['returnable'], ['classification' => 'returnable']]] as [$label, $value, $filter])
+                <a href="{{ route('inventory.index', $filter) }}" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-violet-300">
+                    <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ $label }}</div>
+                    <div class="mt-2 text-2xl font-bold text-slate-900">{{ $value }}</div>
+                </a>
+            @endforeach
+        </section>
 
         <x-inventory.live-updates />
         <div data-inventory-results>

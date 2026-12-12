@@ -60,7 +60,7 @@
     @can('updateSecuritySettings', \App\Models\SecurityActivityEvent::class)
     <div class="mt-3 flex items-center justify-end gap-2">
         {{-- Edit button opens a small details-based panel --}}
-        <details class="relative min-w-0 flex-1" @if(old('_modal') === 'edit-'.$user->id && $errors->any()) open @endif>
+        <details class="relative min-w-0 flex-1" data-account-actions @if(old('_modal') === 'edit-'.$user->id && $errors->any()) open @endif>
             <summary class="rounded bg-slate-100 px-2 py-1 text-xs font-semibold">Edit</summary>
             <form method="POST" action="{{ route('system-security.users.update', $user) }}" class="mt-2 w-full rounded border border-slate-100 bg-white p-3 shadow-lg">
                 @csrf

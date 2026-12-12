@@ -80,6 +80,8 @@ class FinancialLedgerReportBuilder
             ]),
             'wire_sources' => $this->wireSourceBreakdown($contributions),
             'ledger' => $this->sortLedger($this->ledgerRows($contributions, $disbursements), $sort),
+            'receipts' => $this->ledgerRows($contributions, collect())->filter(fn (array $row) => $row['entry_type'] === 'Contribution')->values(),
+            'disbursements' => $this->ledgerRows(collect(), $disbursements)->values(),
         ];
     }
 

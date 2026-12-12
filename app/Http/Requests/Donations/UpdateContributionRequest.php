@@ -15,17 +15,16 @@ class UpdateContributionRequest extends FormRequest
         $user = $this->user();
         $contribution = $this->route('contribution');
 
-        if (! $user || ! $user->can('update', $contribution)) {
+        if (! $user || ! $contribution) {
             return false;
         }
 
-        // Staff may correct their own editable records, but verification and
-        // rejection are independent review decisions reserved for Admins.
-        if ($user->hasRole('admin') && in_array($this->input('status'), ['verified', 'rejected'], true)) {
-            return (int) $contribution->created_by !== (int) $user->id;
+        if ($this->input('status') === 'rejected') {
+            return $user->can('reject', $contribution);
         }
 
-        return ! in_array($this->input('status'), ['verified', 'rejected'], true);
+        return $user->can('update', $contribution)
+            && ! in_array($this->input('status'), ['verified', 'rejected'], true);
     }
 
     public function rules(): array

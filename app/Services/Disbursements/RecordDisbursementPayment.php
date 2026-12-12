@@ -41,10 +41,22 @@ class RecordDisbursementPayment
                 'payment_date' => $data['payment_date'],
                 'amount' => $data['amount'],
                 'payment_method' => $data['payment_method'],
+                'instrument_type' => $data['payment_method'] === 'check' ? ($data['instrument_type'] ?? null) : null,
+                'maturity_date' => $data['payment_method'] === 'check' && ($data['instrument_type'] ?? null) === 'pdc' ? ($data['maturity_date'] ?? null) : null,
                 'reference_number' => $data['reference_number'] ?? null,
                 'released_by' => $releaser->id,
                 'released_at' => now(),
             ]);
+
+            if (($data['supporting_document'] ?? null) !== null) {
+                $document = $data['supporting_document'];
+                $payment->forceFill([
+                    'supporting_document_path' => $document->store('disbursements/payments/'.$payment->id, 'local'),
+                    'supporting_document_original_name' => $document->getClientOriginalName(),
+                    'supporting_document_mime_type' => $document->getMimeType(),
+                    'supporting_document_size' => $document->getSize(),
+                ])->save();
+            }
 
             $disbursement->forceFill([
                 'payment_status' => 'disbursed',

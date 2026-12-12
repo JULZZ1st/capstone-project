@@ -37,6 +37,14 @@ const positionCustomSelectMenu = (wrapper) => {
     if (! trigger || ! menu) return;
 
     const rect = trigger.getBoundingClientRect();
+    const configuredMaxHeight = Number.parseFloat(getComputedStyle(menu).maxHeight);
+    const fitToViewport = (availableHeight) => {
+        const maxHeight = Number.isFinite(configuredMaxHeight)
+            ? Math.min(configuredMaxHeight, availableHeight)
+            : availableHeight;
+
+        return `${Math.max(120, maxHeight)}px`;
+    };
     const dialog = wrapper.closest('dialog');
     const dialogStyle = dialog ? getComputedStyle(dialog) : null;
     const dialogEstablishesFixedContainingBlock = dialogStyle && (
@@ -55,7 +63,7 @@ const positionCustomSelectMenu = (wrapper) => {
         menu.style.left = `${Math.round((rect.left - dialogRect.left) / scaleX)}px`;
         menu.style.top = `${Math.round((rect.bottom - dialogRect.top + 4) / scaleY)}px`;
         menu.style.width = `${Math.round(rect.width / scaleX)}px`;
-        menu.style.maxHeight = `${Math.max(120, (window.innerHeight - rect.bottom - 16) / scaleY)}px`;
+        menu.style.maxHeight = fitToViewport((window.innerHeight - rect.bottom - 16) / scaleY);
 
         return;
     }
@@ -63,7 +71,7 @@ const positionCustomSelectMenu = (wrapper) => {
     menu.style.left = `${Math.round(rect.left)}px`;
     menu.style.top = `${Math.round(rect.bottom + 4)}px`;
     menu.style.width = `${Math.round(rect.width)}px`;
-    menu.style.maxHeight = `${Math.max(120, window.innerHeight - rect.bottom - 16)}px`;
+    menu.style.maxHeight = fitToViewport(window.innerHeight - rect.bottom - 16);
 };
 
 const refreshCustomSelect = (select) => {
@@ -81,12 +89,18 @@ const refreshCustomSelect = (select) => {
     const selectedLabel = selected?.value || selected?.hasAttribute('data-none-province')
         ? selected.textContent.trim()
         : (select.dataset.customSelectEmptyLabel || placeholder);
-    value.textContent = selected ? selectedLabel : placeholder;
+    if (value.matches('input')) {
+        value.value = selected ? selectedLabel : '';
+        value.placeholder = placeholder;
+    } else {
+        value.textContent = selected ? selectedLabel : placeholder;
+    }
     trigger.disabled = select.disabled;
     trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     trigger.setAttribute('aria-invalid', select.getAttribute('aria-invalid') === 'true' ? 'true' : 'false');
-    trigger.id = `${select.id}-trigger`;
-    menu.id = `${select.id}-menu`;
+    const publicId = wrapper.dataset.customSelectId || select.id.replace(/-native$/, '');
+    trigger.id = publicId;
+    menu.id = `${publicId}-menu`;
     menu.dataset.customSelectOwner = select.id;
     trigger.setAttribute('aria-controls', menu.id);
     menu.setAttribute('aria-labelledby', trigger.id);
@@ -119,7 +133,7 @@ const refreshCustomSelect = (select) => {
     empty.classList.toggle('hidden', optionsContainer.children.length > 0);
 };
 
-const openCustomSelect = (wrapper) => {
+const openCustomSelect = (wrapper, clearSearch = true) => {
     const trigger = wrapper.querySelector('[data-custom-select-trigger]');
     const menu = customSelectMenu(wrapper);
     const search = wrapper.querySelector('[data-custom-select-search]');
@@ -137,7 +151,7 @@ const openCustomSelect = (wrapper) => {
     refreshCustomSelect(wrapper.querySelector('[data-custom-select-native]'));
 
     if (search) {
-        search.value = '';
+        if (clearSearch) search.value = '';
         search.focus();
     } else {
         menu.querySelector('[data-custom-select-option][aria-selected="true"]')?.focus();
@@ -159,6 +173,7 @@ const closeCustomSelect = (wrapper, restoreFocus = false) => {
     menu.style.maxHeight = '';
     trigger.setAttribute('aria-expanded', 'false');
     trigger.querySelector('[data-custom-select-chevron]')?.classList.remove('rotate-180');
+    refreshCustomSelect(wrapper.querySelector('[data-custom-select-native]'));
     if (restoreFocus) trigger.focus();
 };
 
@@ -179,7 +194,29 @@ const filterCustomSelectOptions = (wrapper, query) => {
 
 document.querySelectorAll('[data-custom-select-native]').forEach(refreshCustomSelect);
 
+const syncFundRequestType = (select) => {
+    const form = select.closest('[data-fund-request-form-scroll]');
+    const categorySelect = form?.querySelector('[data-emergency-category-select]');
+    const categoryField = categorySelect?.closest('[data-emergency-category-field]');
+
+    if (! categorySelect || ! categoryField) return;
+
+    const isEmergency = select.value === 'emergency';
+    categoryField.hidden = ! isEmergency;
+    categorySelect.disabled = ! isEmergency;
+    categorySelect.required = isEmergency;
+
+    if (! isEmergency) categorySelect.value = '';
+    refreshCustomSelect(categorySelect);
+};
+
+document.querySelectorAll('[data-request-type-select]').forEach(syncFundRequestType);
+
 document.addEventListener('change', (event) => {
+    if (event.target.matches('[data-request-type-select]')) {
+        syncFundRequestType(event.target);
+    }
+
     if (event.target.matches('[data-custom-select-native]')) {
         refreshCustomSelect(event.target);
     }
@@ -198,7 +235,7 @@ document.addEventListener('click', (event) => {
 
     if (trigger) {
         const parent = trigger.closest('[data-custom-select]');
-        if (parent?.hasAttribute('data-custom-select-open')) {
+        if (parent?.hasAttribute('data-custom-select-open') && ! parent.hasAttribute('data-custom-select-combobox')) {
             closeCustomSelect(parent);
         } else if (parent) {
             openCustomSelect(parent);
@@ -221,7 +258,11 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('input', (event) => {
     const search = event.target.closest('[data-custom-select-search]');
-    if (search) filterCustomSelectOptions(customSelectWrapperForTarget(search), search.value);
+    const wrapper = search && customSelectWrapperForTarget(search);
+
+    if (! search || ! wrapper) return;
+    if (! wrapper.hasAttribute('data-custom-select-open')) openCustomSelect(wrapper, false);
+    filterCustomSelectOptions(wrapper, search.value);
 });
 
 document.addEventListener('keydown', (event) => {
@@ -288,6 +329,14 @@ window.addEventListener('resize', () => {
 const submitDonationFilters = (form) => {
     if (form) form.requestSubmit();
 };
+
+document.addEventListener('input', (event) => {
+    const input = event.target.closest('#fund-request-search');
+
+    if (! input || input.value.trim() !== '') return;
+
+    input.form?.requestSubmit();
+});
 
 document.addEventListener('input', (event) => {
     const input = event.target.closest('[data-donation-live-search]');
@@ -428,6 +477,12 @@ document.addEventListener('click', (event) => {
     const match = inlineConfirm.match(/confirm\(['"]([^'"]+)['"]\)/);
     const message = target.dataset.confirmMessage || match?.[1];
     if (!message) return;
+
+    const exportMenu = target.closest('[data-report-export-menu]');
+    if (exportMenu instanceof HTMLDetailsElement) {
+        exportMenu.removeAttribute('open');
+        exportMenu.open = false;
+    }
 
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -642,7 +697,7 @@ const populateLocationSelect = (select, items, placeholderText, extraOption = nu
 
     if (extraOption) {
         const none = document.createElement('option');
-        none.value = '';
+        none.value = '__none_province__';
         none.dataset.noneProvince = 'true';
         none.textContent = extraOption;
         select.appendChild(none);
@@ -810,9 +865,9 @@ const setDonorWizardStep = (wizard, stepIndex) => {
     wizard.dataset.currentWizardStep = String(currentIndex);
 };
 
-const invalidDonorWizardField = (step) => Array.from(step.querySelectorAll('input, select, textarea'))
+const invalidDonorWizardField = (step, includeHidden = false) => Array.from(step.querySelectorAll('input, select, textarea'))
     .find((field) => ! field.disabled
-        && ! field.closest('[data-wizard-step]')?.hidden
+        && (includeHidden || ! field.closest('[data-wizard-step]')?.hidden)
         && ! field.checkValidity());
 
 const donorWizardFieldLabel = (field) => {
@@ -893,9 +948,14 @@ document.addEventListener('submit', (event) => {
         return;
     }
 
+    const province = form.querySelector('[data-address-province]');
+    if (province?.selectedOptions[0]?.hasAttribute('data-none-province')) {
+        province.value = '';
+    }
+
     const wizard = form.querySelector('[data-donor-form]');
     const steps = donorWizardSteps(wizard);
-    const invalidIndex = steps.findIndex((step) => invalidDonorWizardField(step));
+    const invalidIndex = steps.findIndex((step) => invalidDonorWizardField(step, true));
 
     if (invalidIndex !== -1) {
         event.preventDefault();
@@ -1169,6 +1229,30 @@ const updateReferenceRequirement = (form) => {
     }
 };
 
+const updateChequeInstrumentFields = (form) => {
+    if (!form) return;
+    const method = form.querySelector('[data-payment-method]')?.value;
+    const instrument = form.querySelector('[data-cheque-instrument]');
+    const instrumentField = form.querySelector('[data-cheque-instrument-field]') || instrument?.closest('[data-payment-method-field]');
+    const maturity = form.querySelector('[data-cheque-maturity]');
+    const maturityField = form.querySelector('[data-cheque-maturity-field]');
+    const isCheck = method === 'check';
+    const isPdc = isCheck && instrument?.value === 'pdc';
+    if (instrumentField) instrumentField.hidden = !isCheck;
+    if (instrument) {
+        instrument.disabled = !isCheck;
+        instrument.required = isCheck;
+        if (!isCheck) instrument.value = '';
+    }
+    if (maturityField) maturityField.hidden = !isPdc;
+    if (maturity) {
+        maturity.disabled = !isPdc;
+        maturity.required = isPdc;
+        if (!isPdc) maturity.value = '';
+        maturity.min = form.querySelector('[name="check_date"], [name="payment_date"]')?.value || '';
+    }
+};
+
 const updateCashPurposeFields = (form) => {
     const isCash = form.querySelector('[data-contribution-type]')?.value === 'cash';
     const purpose = form.querySelector('[data-donation-purpose]')?.value;
@@ -1198,11 +1282,8 @@ const updateCashDocumentRequirements = (form) => {
     const isCash = form.querySelector('[data-contribution-type]')?.value === 'cash';
 
     const amount = Number.parseFloat(cashSection.querySelector('[name="amount"]')?.value || '0');
-    const deedExceptionSection = cashSection.querySelector('[data-deed-exception-section]');
-    const deedDeclined = cashSection.querySelector('[name="deed_declined"]')?.checked === true;
-    const deedExceptionReasonField = cashSection.querySelector('[data-deed-exception-reason]');
-    const deedExceptionReason = cashSection.querySelector('[name="deed_decline_reason"]');
-    const deedRequired = isCash && amount >= 5000 && ! deedDeclined;
+    const donorId = cashSection.querySelector('[name="donor_id"]')?.value;
+    const deedRequired = isCash && Boolean(donorId) && amount >= 5000;
     const additionalDocumentsSection = cashSection.querySelector('[data-additional-cash-documents]');
     const additionalDocumentsVisible = isCash && amount >= 5000;
 
@@ -1210,28 +1291,21 @@ const updateCashDocumentRequirements = (form) => {
     additionalDocumentsSection?.querySelectorAll('input, textarea, select').forEach((field) => {
         field.disabled = ! additionalDocumentsVisible;
     });
-    if (deedExceptionSection) deedExceptionSection.hidden = amount < 5000;
-    if (deedExceptionReasonField) deedExceptionReasonField.hidden = ! deedDeclined || amount < 5000;
-    if (deedExceptionReason) {
-        deedExceptionReason.disabled = ! isCash || amount < 5000 || ! deedDeclined;
-        deedExceptionReason.required = isCash && amount >= 5000 && deedDeclined;
-        if (amount < 5000 || ! deedDeclined) deedExceptionReason.value = '';
-    }
-
     cashSection.querySelectorAll('[data-conditional-document]').forEach((input) => {
-        input.disabled = ! additionalDocumentsVisible;
-        input.required = additionalDocumentsVisible && (input.name === 'certificate_of_acceptance' || deedRequired);
-        const field = input.closest('div');
-        field?.querySelector('[data-document-required-indicator]')?.classList.toggle('hidden', input.name === 'deed_of_donation' && ! deedRequired);
-        field?.querySelector('[data-document-optional-indicator]')?.classList.toggle('hidden', input.name === 'deed_of_donation' && deedRequired);
-        const help = field?.querySelector('[data-document-help]');
-        if (help && ! input.files?.length) {
-            help.textContent = input.name === 'certificate_of_acceptance'
-                ? 'Required. PDF, JPG, JPEG, or PNG up to 10MB.'
-                : deedRequired
-                    ? 'Required at PHP 5,000 or above unless the donor exception is recorded.'
-                    : 'Optional below PHP 5,000. PDF, JPG, JPEG, or PNG up to 10MB.';
+        const isDeed = input.name === 'deed_of_donation';
+        const required = isDeed ? deedRequired : additionalDocumentsVisible;
+        const field = isDeed
+            ? cashSection.querySelector('[data-deed-document-field]')
+            : input.closest('div');
+        if (isDeed && field && ! deedRequired && input.files?.length) {
+            input.value = '';
+            input.dispatchEvent(new Event('change', { bubbles: true }));
         }
+        if (isDeed && field) field.hidden = ! deedRequired;
+        input.disabled = ! required;
+        input.required = required;
+        const help = field?.querySelector('[data-document-help]');
+        if (help && ! isDeed) help.textContent = 'Required at PHP 5,000 or above. PDF, JPG, JPEG, or PNG up to 10MB.';
     });
 };
 
@@ -1302,7 +1376,7 @@ const updateInventorySubcategorySelect = (form, preserveSelection = true) => {
 
 const ICON_PENCIL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="M15.2 4.3 19.7 8.8" /><path d="M5 19l.9-3.8L15.5 5.6a1.8 1.8 0 0 1 2.5 0l1.4 1.4a1.8 1.8 0 0 1 0 2.5L9.8 19.1 5 19Z" /></svg>';
 const ICON_TRASH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="M4.5 7h15" /><path d="M9 7V4.8c0-.4.3-.8.8-.8h4.4c.5 0 .8.4.8.8V7" /><path d="M6.5 7l.7 12c0 .8.7 1.5 1.5 1.5h6.6c.8 0 1.5-.7 1.5-1.5L18 7" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>';
-const ITEM_FIELDS = ['name', 'category', 'category_description', 'quantity', 'unit', 'condition', 'expiration_date', 'brand', 'model', 'serial_number', 'estimated_value'];
+const ITEM_FIELDS = ['category', 'category_description', 'subcategory', 'brand', 'name', 'product_description', 'quantity', 'unit', 'base_unit', 'conversion_factor', 'equivalent_quantity', 'condition', 'expiration_date', 'model', 'serial_number', 'estimated_unit_value', 'estimated_value'];
 
 const inKindItemsState = new WeakMap();
 
@@ -1322,13 +1396,21 @@ const getItemsState = (container) => {
 const itemModalRow = () => document.querySelector('#add-item-dialog [data-item-row]');
 
 const itemLabelFor = (container, kind, key, customValue) => {
-    if (key === 'others') return customValue ? `Other — ${customValue}` : 'Other';
     if (! key) return '—';
     try {
         const labels = JSON.parse(container.dataset[kind] || '{}');
         return labels[key] || key;
     } catch {
         return key;
+    }
+};
+
+const itemSubcategoryLabelFor = (container, category, subcategory) => {
+    if (! subcategory) return '';
+    try {
+        return JSON.parse(container.dataset.subcategories || '{}')?.[category]?.[subcategory] || subcategory;
+    } catch {
+        return subcategory;
     }
 };
 
@@ -1356,17 +1438,34 @@ const renderItemsTable = (container) => {
     state.items.forEach((item, index) => {
         const row = document.createElement('tr');
 
-        [
-            item.name || '—',
-            itemLabelFor(container, 'categories', item.category, item.category_description),
-            item.quantity || '—',
-            itemLabelFor(container, 'units', item.unit),
+        const cells = [
+            `${item.brand ? `${item.brand} · ` : ''}${item.name || '—'}${item.product_description ? ` — ${item.product_description}` : ''}`,
+            `${itemLabelFor(container, 'categories', item.category)}${itemSubcategoryLabelFor(container, item.category, item.subcategory) ? ` · ${itemSubcategoryLabelFor(container, item.category, item.subcategory)}` : ''}`,
+            `${item.quantity || '—'} ${itemLabelFor(container, 'units', item.unit)}`,
+            `${item.equivalent_quantity || '—'} ${itemLabelFor(container, 'units', item.base_unit)}`,
             itemLabelFor(container, 'conditions', item.condition),
             formatEstimatedValue(item.estimated_value),
-        ].forEach((text, cellIndex) => {
+        ];
+        cells.forEach((text, cellIndex) => {
             const td = document.createElement('td');
             td.className = cellIndex === 0 ? 'px-3 py-2 font-medium text-slate-800' : 'px-3 py-2 text-slate-600';
             td.textContent = text;
+            if (cellIndex === 0 && item.brand) {
+                td.replaceChildren();
+                const brand = document.createElement('span');
+                brand.className = 'block text-xs font-normal text-slate-500';
+                brand.textContent = item.brand;
+                const name = document.createElement('span');
+                name.className = 'block';
+                name.textContent = item.name || '—';
+                td.append(brand, name);
+                if (item.product_description) {
+                    const description = document.createElement('span');
+                    description.className = 'block text-xs font-normal text-slate-500';
+                    description.textContent = item.product_description;
+                    td.append(description);
+                }
+            }
             row.append(td);
         });
 
@@ -1399,6 +1498,67 @@ const renderItemHiddenInputs = (container) => {
     });
 };
 
+const donationSubcategories = (row, category) => {
+    try {
+        return JSON.parse(row.dataset.subcategories || '{}')?.[category] || [];
+    } catch {
+        return [];
+    }
+};
+
+const updateDonationSubcategorySelect = (row, preserveSelection = false, selected = null) => {
+    const category = row.querySelector('[data-item-category]')?.value || '';
+    const subcategory = row.querySelector('[data-item-subcategory]');
+    if (! subcategory) return;
+
+    const previous = selected ?? (preserveSelection ? subcategory.value : '');
+    const options = donationSubcategories(row, category);
+    subcategory.replaceChildren(new Option(category ? 'Select subcategory (optional)' : 'Select category first', ''));
+    options.forEach((option) => subcategory.append(new Option(option.label, option.id, false, option.id === previous)));
+    subcategory.disabled = ! category || options.length === 0;
+    if (! options.some((option) => option.id === previous)) subcategory.value = '';
+    subcategory.dataset.selectedSubcategory = subcategory.value;
+    refreshCustomSelect(subcategory);
+};
+
+const unitDimension = (row, unit) => {
+    try {
+        return JSON.parse(row.dataset.unitDimensions || '{}')?.[unit] || 'package';
+    } catch {
+        return 'package';
+    }
+};
+
+const suggestedConversionFactor = (row, source, base) => {
+    if (! source || ! base) return '';
+    if (source === base) return '1';
+    if (unitDimension(row, source) !== unitDimension(row, base)) return '';
+    if (source === 'gram' && base === 'kilogram') return '0.001';
+    if (source === 'kilogram' && base === 'gram') return '1000';
+    return '';
+};
+
+const updateDonationItemCalculations = (row) => {
+    const quantity = Number(row.querySelector('[data-item-field="quantity"]')?.value);
+    const factor = Number(row.querySelector('[data-item-field="conversion_factor"]')?.value);
+    const unit = row.querySelector('[data-item-field="unit"]')?.value;
+    const baseUnit = row.querySelector('[data-item-field="base_unit"]')?.value;
+    const equivalent = row.querySelector('[data-item-equivalent]');
+    const total = row.querySelector('[data-item-estimated-total]');
+    const labels = (() => { try { return JSON.parse(row.dataset.unitLabels || '{}'); } catch { return {}; } })();
+
+    if (equivalent) {
+        equivalent.textContent = Number.isFinite(quantity) && quantity > 0 && Number.isFinite(factor) && factor > 0 && baseUnit
+            ? `Equivalent quantity: ${(quantity * factor).toLocaleString(undefined, { maximumFractionDigits: 4 })} ${labels[baseUnit] || baseUnit}`
+            : 'Equivalent quantity: —';
+    }
+    const unitValueField = row.querySelector('[data-item-field="estimated_unit_value"]');
+    const unitValue = Number(unitValueField?.value);
+    if (total) total.value = unitValueField?.value !== '' && Number.isFinite(quantity) && quantity > 0 && Number.isFinite(unitValue) && unitValue >= 0
+        ? `₱${(quantity * unitValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : '';
+};
+
 const itemCategoryGroup = (row, attr) => {
     try {
         return JSON.parse(row.dataset[attr] || '[]');
@@ -1411,14 +1571,12 @@ const updateItemConditionalFields = (row) => {
     const category = row.querySelector('[data-item-category]')?.value || '';
     const quantity = Number(row.querySelector('[data-item-field="quantity"]')?.value);
 
-    const descriptionWrapper = row.querySelector('[data-item-category-description]');
-    const descriptionInput = descriptionWrapper?.querySelector('[data-item-field="category_description"]');
-    const isOther = category === 'others';
-
-    if (descriptionWrapper && descriptionInput) {
-        descriptionWrapper.hidden = ! isOther;
-        descriptionInput.disabled = ! isOther;
-        if (! isOther) descriptionInput.value = '';
+    const categoryDescriptionWrapper = row.querySelector('[data-item-category-description]');
+    const categoryDescription = categoryDescriptionWrapper?.querySelector('[data-item-field="category_description"]');
+    if (categoryDescriptionWrapper && categoryDescription) {
+        categoryDescriptionWrapper.hidden = category !== 'others';
+        categoryDescription.disabled = category !== 'others';
+        if (category !== 'others') categoryDescription.value = '';
     }
 
     const expirationWrapper = row.querySelector('[data-item-expiration]');
@@ -1437,12 +1595,10 @@ const updateItemConditionalFields = (row) => {
     if (equipmentWrapper) {
         equipmentWrapper.hidden = ! showsEquipment;
 
-        const brand = equipmentWrapper.querySelector('[data-item-field="brand"]');
         const model = equipmentWrapper.querySelector('[data-item-field="model"]');
         const serial = equipmentWrapper.querySelector('[data-item-field="serial_number"]');
-        const serialHint = equipmentWrapper.querySelector('[data-item-serial-hint]');
 
-        [brand, model].forEach((field) => {
+        [model].forEach((field) => {
             if (! field) return;
             field.disabled = ! showsEquipment;
             if (! showsEquipment) field.value = '';
@@ -1452,24 +1608,32 @@ const updateItemConditionalFields = (row) => {
             const allowsSerial = showsEquipment && quantity === 1;
             serial.disabled = ! allowsSerial;
             if (! allowsSerial) serial.value = '';
-            if (serialHint) serialHint.hidden = ! (showsEquipment && quantity !== 1);
         }
     }
+    updateDonationItemCalculations(row);
 };
 
 const resetItemModalFields = (row) => {
     row.querySelectorAll('input[data-item-field]').forEach((field) => { field.value = ''; });
+    row.querySelectorAll('textarea[data-item-field]').forEach((field) => { field.value = ''; });
 
-    const category = row.querySelector('[data-item-category]');
-    const unit = row.querySelector('[data-item-field="unit"]');
-    const condition = row.querySelector('[data-item-field="condition"]');
+    const selects = [
+        row.querySelector('[data-item-category]'),
+        row.querySelector('[data-item-subcategory]'),
+        row.querySelector('[data-item-field="unit"]'),
+        row.querySelector('[data-item-field="base_unit"]'),
+        row.querySelector('[data-item-field="condition"]'),
+    ];
 
-    [category, unit, condition].forEach((select) => {
+    selects.forEach((select) => {
         if (! select) return;
         select.selectedIndex = 0;
         refreshCustomSelect(select);
     });
 
+    const factor = row.querySelector('[data-item-field="conversion_factor"]');
+    if (factor) factor.value = '';
+    updateDonationSubcategorySelect(row);
     updateItemConditionalFields(row);
 };
 
@@ -1480,26 +1644,41 @@ const populateItemModalFields = (row, item) => {
     };
 
     set('[data-item-field="name"]', item.name);
+    set('[data-item-field="product_description"]', item.product_description);
     set('[data-item-field="category_description"]', item.category_description);
     set('[data-item-field="quantity"]', item.quantity);
     set('[data-item-field="expiration_date"]', item.expiration_date);
     set('[data-item-field="brand"]', item.brand);
     set('[data-item-field="model"]', item.model);
     set('[data-item-field="serial_number"]', item.serial_number);
-    set('[data-item-field="estimated_value"]', item.estimated_value);
+    set('[data-item-field="conversion_factor"]', item.conversion_factor ?? 1);
+    set('[data-item-field="estimated_unit_value"]', item.estimated_unit_value);
 
     const category = row.querySelector('[data-item-category]');
+    const subcategory = row.querySelector('[data-item-subcategory]');
     const unit = row.querySelector('[data-item-field="unit"]');
+    const baseUnit = row.querySelector('[data-item-field="base_unit"]');
     const condition = row.querySelector('[data-item-field="condition"]');
 
     if (category) {
         category.value = item.category || '';
         refreshCustomSelect(category);
     }
+    updateDonationSubcategorySelect(row, true, item.subcategory);
+
+    if (subcategory) {
+        subcategory.value = item.subcategory || '';
+        refreshCustomSelect(subcategory);
+    }
 
     if (unit) {
         unit.value = item.unit || '';
         refreshCustomSelect(unit);
+    }
+
+    if (baseUnit) {
+        baseUnit.value = item.base_unit || item.unit || '';
+        refreshCustomSelect(baseUnit);
     }
 
     if (condition) {
@@ -1539,37 +1718,57 @@ const openAddItemModal = (container, index = null) => {
 
 const collectItemModalValues = (row) => {
     const value = (selector) => row.querySelector(selector)?.value?.trim() ?? '';
+    const quantity = Number(value('[data-item-field="quantity"]'));
+    const conversionFactor = Number(value('[data-item-field="conversion_factor"]'));
+    const estimatedUnitValue = value('[data-item-field="estimated_unit_value"]');
 
     return {
         name: value('[data-item-field="name"]'),
         category: value('[data-item-category]'),
         category_description: value('[data-item-field="category_description"]'),
+        subcategory: value('[data-item-subcategory]'),
+        product_description: value('[data-item-field="product_description"]'),
         quantity: value('[data-item-field="quantity"]'),
         unit: value('[data-item-field="unit"]'),
+        base_unit: value('[data-item-field="base_unit"]'),
+        conversion_factor: value('[data-item-field="conversion_factor"]'),
+        equivalent_quantity: Number.isFinite(quantity * conversionFactor) ? (quantity * conversionFactor).toFixed(4) : '',
         condition: value('[data-item-field="condition"]'),
         expiration_date: value('[data-item-field="expiration_date"]'),
         brand: value('[data-item-field="brand"]'),
         model: value('[data-item-field="model"]'),
         serial_number: value('[data-item-field="serial_number"]'),
-        estimated_value: value('[data-item-field="estimated_value"]'),
+        estimated_unit_value: estimatedUnitValue,
+        estimated_value: estimatedUnitValue !== '' && Number.isFinite(quantity * Number(estimatedUnitValue))
+            ? (quantity * Number(estimatedUnitValue)).toFixed(2)
+            : '',
     };
 };
 
 const validateItemModalValues = (container, row, values, excludeIndex) => {
     if (! values.name) return 'Item name is required.';
     if (! values.category) return 'Category is required.';
-    if (values.category === 'others' && ! values.category_description) return 'Specify a category.';
+    if (values.category === 'others' && ! values.category_description) return 'Specify the other category.';
     if (! values.quantity || Number(values.quantity) <= 0) return 'Enter a valid quantity greater than 0.';
     if (! values.unit) return 'Unit is required.';
+    if (! values.base_unit) return 'Select a base unit for inventory tracking.';
+    if (! values.conversion_factor || Number(values.conversion_factor) <= 0) return 'Enter a valid conversion factor greater than 0.';
+    const sourceDimension = unitDimension(row, values.unit);
+    const baseDimension = unitDimension(row, values.base_unit);
+    if (sourceDimension !== 'package' && baseDimension !== 'package' && sourceDimension !== baseDimension) {
+        return 'Choose units that measure the same kind of quantity.';
+    }
     if (! values.condition) return 'Condition is required.';
-    if (values.estimated_value && Number(values.estimated_value) < 0) return 'Estimated value cannot be negative.';
+    if (values.estimated_unit_value && Number(values.estimated_unit_value) < 0) return 'Estimated unit value cannot be negative.';
 
     const state = getItemsState(container);
     const normalizedName = values.name.toLowerCase();
     const duplicate = state.items.some((item, index) => index !== excludeIndex
         && (item.name || '').toLowerCase() === normalizedName
         && item.category === values.category
-        && (item.category_description || '') === (values.category_description || ''));
+        && item.subcategory === values.subcategory
+        && (item.brand || '').toLowerCase() === values.brand.toLowerCase()
+        && item.base_unit === values.base_unit);
 
     return duplicate ? 'An item with this name and category has already been added.' : null;
 };
@@ -1625,9 +1824,11 @@ document.querySelectorAll('[data-contribution-form]').forEach((form) => {
     updateContributionTabs(form);
     updateContributionSections(form);
     updateReferenceRequirement(form);
+    updateChequeInstrumentFields(form);
     updateCashPurposeFields(form);
     updateCashDocumentRequirements(form);
 });
+document.querySelectorAll('[data-cheque-payment-form]').forEach(updateChequeInstrumentFields);
 
 document.querySelectorAll('[data-evidence-uploader]').forEach(initializeEvidenceUploader);
 
@@ -1714,7 +1915,13 @@ document.addEventListener('change', (event) => {
     }
 
     if (event.target.matches('[data-payment-method]')) {
-        updateReferenceRequirement(event.target.closest('[data-contribution-form]'));
+        const form = event.target.closest('[data-contribution-form]') || event.target.closest('[data-cheque-payment-form]');
+        updateReferenceRequirement(form);
+        updateChequeInstrumentFields(form);
+    }
+
+    if (event.target.matches('[data-cheque-instrument], [name="check_date"], [name="payment_date"]')) {
+        updateChequeInstrumentFields(event.target.closest('[data-contribution-form]') || event.target.closest('[data-cheque-payment-form]'));
     }
 
     if (event.target.matches('[data-donation-purpose], [name="certificate_requested"]')) {
@@ -1727,13 +1934,40 @@ document.addEventListener('change', (event) => {
         updateCashDocumentRequirements(event.target.closest('[data-contribution-form]'));
     }
 
-    if (event.target.matches('[name="deed_declined"]')) {
+    if (event.target.matches('[name="donor_id"]')) {
         updateCashDocumentRequirements(event.target.closest('[data-contribution-form]'));
     }
 
-    if (event.target.matches('[data-item-category]') || event.target.matches('[data-item-field="quantity"]')) {
+    if (event.target.matches('[data-item-category]')) {
         const row = event.target.closest('[data-item-row]');
-        if (row) updateItemConditionalFields(row);
+        if (row) {
+            updateDonationSubcategorySelect(row, false);
+            updateItemConditionalFields(row);
+        }
+    }
+
+    if (event.target.matches('[data-item-subcategory]')) {
+        event.target.dataset.selectedSubcategory = event.target.value;
+    }
+
+    if (event.target.matches('[data-item-field="unit"]')) {
+        const row = event.target.closest('[data-item-row]');
+        const baseUnit = row?.querySelector('[data-item-field="base_unit"]');
+        const factor = row?.querySelector('[data-item-field="conversion_factor"]');
+        if (row && baseUnit) {
+            baseUnit.value = event.target.value;
+            refreshCustomSelect(baseUnit);
+            if (factor) factor.value = suggestedConversionFactor(row, event.target.value, event.target.value);
+            updateDonationItemCalculations(row);
+        }
+    }
+
+    if (event.target.matches('[data-item-field="base_unit"]')) {
+        const row = event.target.closest('[data-item-row]');
+        const sourceUnit = row?.querySelector('[data-item-field="unit"]')?.value;
+        const factor = row?.querySelector('[data-item-field="conversion_factor"]');
+        if (row && factor) factor.value = suggestedConversionFactor(row, sourceUnit, event.target.value);
+        if (row) updateDonationItemCalculations(row);
     }
 
     if (event.target.matches('[data-inventory-category]')) {
@@ -1744,6 +1978,12 @@ document.addEventListener('change', (event) => {
         event.target.dataset.selectedSubcategory = event.target.value;
         updateInventorySubcategorySelect(event.target.closest('[data-inventory-item-form]'));
     }
+});
+
+document.addEventListener('input', (event) => {
+    if (! event.target.matches('[data-item-field="quantity"], [data-item-field="conversion_factor"], [data-item-field="estimated_unit_value"]')) return;
+    const row = event.target.closest('[data-item-row]');
+    if (row) updateDonationItemCalculations(row);
 });
 
 document.addEventListener('click', (event) => {
@@ -2115,19 +2355,10 @@ document.querySelectorAll('[data-inventory-reference-tabs]').forEach((tabs) => {
 });
 
 {
-    const search = document.querySelector('[data-staff-account-search]');
-    let timer = null;
-    search?.addEventListener('input', () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => search.form?.requestSubmit(), 350);
-    });
-
     document.querySelectorAll('[data-staff-account-filter]').forEach((filter) => {
         filter.addEventListener('change', () => filter.form?.requestSubmit());
     });
 }
-
-
 
 const reportScrollKey = 'report-generator-scroll-top';
 const reportMain = document.querySelector('.app-shell__main:has(.report-page)');

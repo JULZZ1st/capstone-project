@@ -27,25 +27,42 @@
         <div class="grid gap-4 sm:grid-cols-2">
             <div>
                 <label for="{{ $formId }}-amount" class="block text-sm font-medium text-slate-700">Amount Requested (₱) <span class="text-red-600">*</span></label>
-                <input id="{{ $formId }}-amount" name="amount" type="number" step="0.01" min="0.01" value="{{ $fieldValue('amount') }}" required class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <input id="{{ $formId }}-amount" name="amount" type="number" step="0.01" min="0.01" value="{{ $fieldValue('amount') }}" required class="mt-1.5 block h-11 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                 @if($useOld)<x-form.error name="amount" :id="$formId.'-amount-error'" />@endif
             </div>
             <div>
                 <label for="{{ $formId }}-requested-date" class="block text-sm font-medium text-slate-700">Date of Request <span class="text-red-600">*</span></label>
-                <input id="{{ $formId }}-requested-date" name="requested_date" type="date" value="{{ $fieldValue('requested_date') }}" required class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <input id="{{ $formId }}-requested-date" name="requested_date" type="date" value="{{ $fieldValue('requested_date') }}" @unless(str_starts_with($formId, 'edit-')) min="{{ now()->toDateString() }}" @endunless required class="mt-1.5 block h-11 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                 @if($useOld)<x-form.error name="requested_date" :id="$formId.'-requested_date-error'" />@endif
             </div>
             <div class="sm:col-span-2">
                 <label for="{{ $formId }}-recipient" class="block text-sm font-medium text-slate-700">Who will receive the payment? <span class="text-red-600">*</span></label>
-                <input id="{{ $formId }}-recipient" name="recipient" type="text" value="{{ $fieldValue('recipient') }}" required placeholder="Enter person or supplier name" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <input id="{{ $formId }}-recipient" name="recipient" type="text" value="{{ $fieldValue('recipient') }}" required placeholder="Enter person or supplier name" class="mt-1.5 block h-11 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                 @if($useOld)<x-form.error name="recipient" :id="$formId.'-recipient-error'" />@endif
             </div>
             <div class="sm:col-span-2">
                 <label for="{{ $formId }}-payee-address" class="block text-sm font-medium text-slate-700">Recipient's Address <span class="text-red-600">*</span></label>
-                <input id="{{ $formId }}-payee-address" name="payee_address" type="text" value="{{ $fieldValue('payee_address') }}" required placeholder="Enter the recipient's complete address" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <input id="{{ $formId }}-payee-address" name="payee_address" type="text" value="{{ $fieldValue('payee_address') }}" required placeholder="Enter the recipient's complete address" class="mt-1.5 block h-11 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                 @if($useOld)<x-form.error name="payee_address" :id="$formId.'-payee_address-error'" />@endif
             </div>
             <div class="sm:col-span-2">
+                <label for="{{ $formId }}-request-type" class="block text-sm font-medium text-slate-700">Request Type <span class="text-red-600">*</span></label>
+                <x-form.custom-select id="{{ $formId }}-request-type" name="request_type" placeholder="Select request type" required data-request-type-select>
+                    <option value="emergency" @selected($fieldValue('request_type', 'non_emergency') === 'emergency')>Emergency</option>
+                    <option value="non_emergency" @selected($fieldValue('request_type', 'non_emergency') === 'non_emergency')>Non-Emergency</option>
+                </x-form.custom-select>
+                @if($useOld)<x-form.error name="request_type" :id="$formId.'-request-type-error'" />@endif
+            </div>
+            <div class="sm:col-span-2">
+                <label for="{{ $formId }}-expense-category" class="block text-sm font-medium text-slate-700">Expense Category <span class="text-red-600">*</span></label>
+                <x-form.custom-select id="{{ $formId }}-expense-category" name="expense_category" placeholder="Select expense category" required>
+                    @foreach (\App\Http\Requests\Disbursements\StoreDisbursementRequest::EXPENSE_CATEGORIES as $category)
+                        <option value="{{ $category }}" @selected($fieldValue('expense_category', 'other') === $category)>{{ str_replace('_', ' ', ucfirst($category)) }}</option>
+                    @endforeach
+                </x-form.custom-select>
+                @if($useOld)<x-form.error name="expense_category" :id="$formId.'-expense-category-error'" />@endif
+            </div>
+            <div class="sm:col-span-2" data-emergency-category-field>
                 <label for="{{ $formId }}-emergency-category" class="block text-sm font-medium text-slate-700">Emergency Category <span class="text-red-600">*</span></label>
                 <x-form.custom-select id="{{ $formId }}-emergency-category" name="emergency_category" placeholder="" required data-emergency-category-select>
                     @foreach (\App\Http\Requests\Disbursements\StoreDisbursementRequest::EMERGENCY_CATEGORIES as $category)
@@ -55,18 +72,18 @@
                 <x-form.error name="emergency_category" />
             </div>
             <div class="sm:col-span-2">
-                <label for="{{ $formId }}-purpose" class="block text-sm font-medium text-slate-700">Purpose / Description of Emergency <span class="text-red-600">*</span></label>
-                <textarea id="{{ $formId }}-purpose" name="purpose" rows="3" required placeholder="e.g. Purchase of relief goods for affected families" class="mt-1.5 block w-full resize-y rounded-lg border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">{{ $fieldValue('purpose') }}</textarea>
+                <label for="{{ $formId }}-purpose" class="block text-sm font-medium text-slate-700">Purpose / Description <span class="text-red-600">*</span></label>
+                <textarea id="{{ $formId }}-purpose" name="purpose" rows="3" required placeholder="e.g. Purchase of relief goods for affected families" class="mt-1.5 block w-full resize-y rounded-lg border-2 border-slate-400 bg-white px-3 py-2.5 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">{{ $fieldValue('purpose') }}</textarea>
                 @if($useOld)<x-form.error name="purpose" :id="$formId.'-purpose-error'" />@endif
             </div>
             <div>
                 <label for="{{ $formId }}-payee-tin" class="block text-sm font-medium text-slate-700">Recipient's TIN <span class="font-normal text-slate-500">(Optional)</span></label>
-                <input id="{{ $formId }}-payee-tin" name="payee_tin" type="text" value="{{ $fieldValue('payee_tin') }}" placeholder="Enter TIN if available" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <input id="{{ $formId }}-payee-tin" name="payee_tin" type="text" value="{{ $fieldValue('payee_tin') }}" placeholder="Enter TIN if available" class="mt-1.5 block h-11 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                 @if($useOld)<x-form.error name="payee_tin" :id="$formId.'-payee_tin-error'" />@endif
             </div>
             <div>
                 <label for="{{ $formId }}-obr-number" class="block text-sm font-medium text-slate-700">Obligation Request No. (ObR) <span class="font-normal text-slate-500">(Optional)</span></label>
-                <input id="{{ $formId }}-obr-number" name="obr_number" type="text" value="{{ $fieldValue('obr_number') }}" placeholder="Enter ObR number if available" class="mt-1.5 block h-11 w-full rounded-lg border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                <input id="{{ $formId }}-obr-number" name="obr_number" type="text" value="{{ $fieldValue('obr_number') }}" placeholder="Enter ObR number if available" class="mt-1.5 block h-11 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
                 @if($useOld)<x-form.error name="obr_number" :id="$formId.'-obr_number-error'" />@endif
             </div>
         </div>
@@ -92,7 +109,7 @@
         <div class="grid gap-4 sm:grid-cols-2">
             <div>
                 <label for="{{ $formId }}-notes" class="block text-sm font-medium text-slate-700">Notes / Remarks <span class="font-normal text-slate-500">(Optional)</span></label>
-                <textarea id="{{ $formId }}-notes" name="notes" rows="3" placeholder="Enter other relevant information" class="mt-1.5 block w-full resize-y rounded-lg border-slate-300 bg-white px-3 py-2.5 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">{{ $fieldValue('notes') }}</textarea>
+                <textarea id="{{ $formId }}-notes" name="notes" rows="3" placeholder="Enter other relevant information" class="mt-1.5 block w-full resize-y rounded-lg border-2 border-slate-400 bg-white px-3 py-2.5 text-sm shadow-sm transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20">{{ $fieldValue('notes') }}</textarea>
                 @if($useOld)<x-form.error name="notes" :id="$formId.'-notes-error'" />@endif
             </div>
         </div>

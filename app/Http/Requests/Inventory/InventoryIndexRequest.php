@@ -23,6 +23,9 @@ class InventoryIndexRequest extends FormRequest
             'search' => ['nullable', 'string', 'max:255'],
             'category' => ['nullable', Rule::in(array_keys(InventoryCategory::options()))],
             'status' => ['nullable', Rule::in(array_keys(config('inventory.item_statuses')))],
+            'stock_status' => ['nullable', Rule::in(['low_stock', 'out_of_stock'])],
+            'classification' => ['nullable', Rule::in(['returnable', 'non_returnable'])],
+            'subcategory_id' => ['nullable', 'integer', 'exists:inventory_subcategories,id'],
             'sort' => ['nullable', Rule::in(['updated_desc', 'updated_asc'])],
         ];
     }
@@ -33,6 +36,9 @@ class InventoryIndexRequest extends FormRequest
             'search' => $this->nullableTrim('search'),
             'category' => $this->nullableLower('category'),
             'status' => $this->nullableLower('status'),
+            'stock_status' => $this->nullableLower('stock_status'),
+            'classification' => $this->nullableLower('classification'),
+            'subcategory_id' => $this->nullableTrim('subcategory_id'),
             'sort' => $this->nullableLower('sort'),
         ]);
     }

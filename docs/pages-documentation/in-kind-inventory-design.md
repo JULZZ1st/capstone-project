@@ -99,3 +99,9 @@ No route exists for archiving or auditing an item (see Known Limitations) and no
 ## Files
 
 `app/Http/Controllers/Inventory{,Category,Subcategory,Unit,StockAdjustment}Controller.php`, `app/Services/Inventory/{CreateInventoryItem,AdjustInventoryStock,ManageInventoryReferenceItem,ResolveInventoryClassification}.php`, `app/Models/Inventory{Item,StockMovement,Category,Subcategory,Unit}.php`, `app/Policies/Inventory{Item,Category,Unit}Policy.php`, `resources/views/inventory/*`
+
+## Current merged-branch RBAC clarification
+
+This clarification supersedes the older role rows and limitations above, which describe the pre-merge authorization model.
+
+The merged implementation is Staff-managed for operational inventory and reference-data mutations. Admin can view Inventory and Categories & Units pages but is read-only there. Staff can create and update inventory items, adjust stock, and manage categories, subcategories, and units; mutation routes and policies enforce the Staff role. Inventory archiving is not available and its policy ability is denied until a reviewed archive workflow exists.

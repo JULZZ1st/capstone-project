@@ -19,17 +19,13 @@ class ContributionPolicy
 
     public function create(User $user): bool
     {
-        return $this->active($user) && $user->hasRole(['admin', 'staff']);
+        return $this->active($user) && $user->hasRole('staff');
     }
 
     public function update(User $user, Contribution $contribution): bool
     {
         if ($contribution->isVoided()) {
             return false;
-        }
-
-        if ($user->hasRole('admin')) {
-            return $this->sameWorkspace($user, $contribution);
         }
 
         return $contribution->isEditable()
@@ -40,12 +36,30 @@ class ContributionPolicy
 
     public function verify(User $user, Contribution $contribution): bool
     {
-        return $contribution->isCash()
-            && ! $contribution->isVoided()
+        return ! $contribution->isVoided()
+            && (($contribution->isCash() && $contribution->status === 'pending')
+                || ($contribution->isInKind() && $contribution->status === 'received'))
+            && $this->sameWorkspace($user, $contribution)
+            && $user->hasRole('admin')
+            && (int) $contribution->created_by !== (int) $user->id;
+    }
+
+    public function reject(User $user, Contribution $contribution): bool
+    {
+        return ! $contribution->isVoided()
+            && $contribution->isCash()
             && $contribution->status === 'pending'
             && $this->sameWorkspace($user, $contribution)
             && $user->hasRole('admin')
             && (int) $contribution->created_by !== (int) $user->id;
+    }
+
+    public function postInventory(User $user, Contribution $contribution): bool
+    {
+        return $contribution->isInKind()
+            && $contribution->status === 'verified'
+            && $this->sameWorkspace($user, $contribution)
+            && $user->hasRole('staff');
     }
 
     public function uploadDeed(User $user, Contribution $contribution): bool
@@ -54,8 +68,8 @@ class ContributionPolicy
             && $contribution->status === 'pending'
             && ! $contribution->isVoided()
             && $this->sameWorkspace($user, $contribution)
-            && ($user->hasRole('admin')
-                || ($user->hasRole('staff') && (int) $contribution->created_by === (int) $user->id));
+            && $user->hasRole('staff')
+            && (int) $contribution->created_by === (int) $user->id;
     }
 
     public function requestDocuments(User $user, Contribution $contribution): bool

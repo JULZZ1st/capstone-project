@@ -206,6 +206,19 @@
 		@apply min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm;
 		min-width: 8rem;
 	}
+	.report-filter-select--transaction-type {
+		min-width: 11.5rem;
+		padding-right: 2.5rem;
+	}
+	.report-filter-form--cheque { gap: 8px !important; flex-wrap: nowrap !important; }
+	.report-filter-form--cheque > div { flex-shrink: 0; }
+	.report-filter-select--cheque-control { flex: 0 0 auto; font-size: 0.75rem; padding-right: 2.25rem; }
+	.report-filter-select--cheque-period { min-width: 6.875rem; width: 6.875rem; }
+	.report-filter-select--cheque-month { min-width: 6.875rem; width: 6.875rem; }
+	.report-filter-select--cheque-year { min-width: 5rem; width: 5rem; }
+	.report-filter-select--cheque-status { min-width: 7.5rem; width: 7.5rem; }
+	.report-filter-select--cheque-instrument { min-width: 11.5rem; width: 11.5rem; }
+	.report-filter-select--cheque-direction { min-width: 7.5rem; width: 7.5rem; }
 	.report-filter-select option {
 		padding: 0.5rem 0.75rem;
 		line-height: 1.5;
@@ -242,6 +255,38 @@
     .data-table__empty { @apply sticky left-4 flex min-h-48 max-w-full flex-col items-center justify-center px-4 py-8 text-center; width: calc(var(--table-viewport-width, 100%) - 2rem); }
     .data-table__hint { @apply flex items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-2 text-xs leading-5 text-slate-500; }
     .data-table__footer { @apply border-t border-slate-200 px-4 py-3 sm:px-5; }
+
+    .staff-admin-toolbar .ui-button { @apply inline-flex items-center justify-center gap-2; }
+    .staff-admin-filters select {
+        @apply flex h-10 w-full items-center py-0 leading-5;
+        box-sizing: border-box;
+    }
+    .staff-filter-select {
+        line-height: 1.25rem;
+        padding-top: 0;
+        padding-bottom: 0;
+    }
+    .staff-accounts-table .data-table__table { table-layout: fixed; }
+    .staff-accounts-table .data-table__table th:nth-child(1),
+    .staff-accounts-table .data-table__table td:nth-child(1) { width: 28%; }
+    .staff-accounts-table .data-table__table th:nth-child(2),
+    .staff-accounts-table .data-table__table td:nth-child(2) { width: 30%; }
+    .staff-accounts-table .data-table__table th:nth-child(3),
+    .staff-accounts-table .data-table__table td:nth-child(3) { width: 13%; }
+    .staff-accounts-table .data-table__table th:nth-child(4),
+    .staff-accounts-table .data-table__table td:nth-child(4) { width: 15%; }
+    .staff-accounts-table .data-table__table th:nth-child(5),
+    .staff-accounts-table .data-table__table td:nth-child(5) { width: 14%; }
+    .staff-column--center { text-align: center !important; }
+    .staff-column--center .data-table__actions { justify-content: center; }
+    .staff-accounts-table .ui-status-badge { min-height: 1.75rem; justify-content: center; padding: 0.375rem 0.625rem; line-height: 1rem; }
+    .security-filter-bar .security-action-filter { flex: 0 0 10rem; width: 10rem; }
+    .security-filter-bar .security-search-field { min-width: 0; flex: 1 1 auto; }
+
+    @media (max-width: 639px) {
+        .security-filter-bar .security-action-filter,
+        .security-filter-bar .security-search-field { flex-basis: auto; width: 100%; }
+    }
 
     /* Donations keeps its header outside the only vertical scroll owner. */
     body:has(.donations-page) .app-shell__main { overflow-y: hidden; }
@@ -284,10 +329,11 @@
 
     /* Report Generator tables use one scroll surface. Keeping the header and body in the same
        table prevents column drift on narrow screens and avoids nested horizontal scrollbars. */
+    body:has(.report-page) .app-shell__main { overflow-y: auto; }
     .report-table { @apply flex min-h-0 flex-col overflow-hidden; }
     .report-table .data-table__scroll {
         overflow: auto;
-        max-height: max(14rem, calc(100dvh - var(--report-table-offset, 25rem)));
+        max-height: max(14rem, calc(100dvh - var(--report-table-offset, 25rem))) !important;
         overscroll-behavior: contain;
         scrollbar-gutter: stable;
     }
@@ -295,6 +341,20 @@
     .report-table .data-table__table thead { display: table-header-group; }
     .report-table .data-table__table tbody { display: table-row-group; }
     .report-table .data-table__table tbody tr { display: table-row; }
+    .report-table .data-table__table thead th { position: sticky; top: 0; z-index: 10; }
+
+    .report-table--donor-summary .data-table__table th,
+    .report-table--donor-summary .data-table__table td { box-sizing: border-box; }
+    .report-table--donor-summary .data-table__table th:nth-child(1),
+    .report-table--donor-summary .data-table__table td:nth-child(1),
+    .report-table--donor-summary .data-table__table th:nth-child(2),
+    .report-table--donor-summary .data-table__table td:nth-child(2),
+    .report-table--donor-summary .data-table__table th:nth-child(7),
+    .report-table--donor-summary .data-table__table td:nth-child(7) { text-align: left; }
+    .report-table--donor-summary .data-table__table th:nth-child(3),
+    .report-table--donor-summary .data-table__table td:nth-child(3) { text-align: center; }
+    .report-table--donor-summary .data-table__table th:nth-child(n+4):nth-child(-n+6),
+    .report-table--donor-summary .data-table__table td:nth-child(n+4):nth-child(-n+6) { text-align: right; }
     .report-table--donor-summary .data-table__table th:nth-child(1),
     .report-table--donor-summary .data-table__table td:nth-child(1) { width: 18%; }
     .report-table--donor-summary .data-table__table th:nth-child(2),
@@ -373,9 +433,9 @@
 }
 
 .login-form .ui-button--primary {
-	background-color: #4b00e8;
+	background-color: #1d4ed8;
 }
 
 .login-form .ui-button--primary:hover {
-	background-color: #3d00bf;
+	background-color: #1e40af;
 }

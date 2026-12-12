@@ -134,6 +134,26 @@
                     @endcan
                 @endif
 
+                @if ($disbursement->signed_voucher_status === 'missing')
+                    <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
+                        <p class="font-semibold">Additional documents are required before approval.</p>
+                        <p class="mt-1">{{ $disbursement->signed_voucher_request_reason ?: 'Please upload a corrected signed DV.' }}</p>
+                    </div>
+                @endif
+
+                @can('requestDocuments', $disbursement)
+                    <form method="POST" action="{{ route('disbursements.documents.request', $disbursement) }}" class="mt-4 space-y-3 rounded-lg border border-orange-200 bg-orange-50 p-4" data-testid="request-disbursement-documents-form">
+                        @csrf @method('PATCH')
+                        <div>
+                            <label for="missing-document-reason" class="block text-sm font-semibold text-orange-950">Request Missing Documents</label>
+                            <p class="mt-1 text-xs text-orange-800">Explain what must be corrected or submitted before this request can be approved.</p>
+                            <textarea id="missing-document-reason" name="reason" rows="3" maxlength="2000" required class="mt-2 block w-full rounded-lg border-orange-300 bg-white text-sm" placeholder="Example: Upload a clearer signed DV showing the Treasurer certification."></textarea>
+                            <x-form.error name="reason" />
+                        </div>
+                        <button type="submit" class="inline-flex items-center justify-center rounded-lg bg-orange-700 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-800">Request Documents</button>
+                    </form>
+                @endcan
+
                 @can('uploadSignedVoucher', $disbursement)
                     <form method="POST" action="{{ route('disbursements.signed-voucher.upload', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4" data-testid="signed-voucher-upload-form">
                         @csrf
@@ -184,6 +204,10 @@
                 <div>
                     <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt>
                     <dd class="mt-1 text-sm font-medium text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></dd>
+                </div>
+                <div>
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Expense Category</dt>
+                    <dd class="mt-1 text-sm font-medium text-slate-950">{{ str_replace('_', ' ', ucfirst($disbursement->expense_category ?: 'other')) }}</dd>
                 </div>
                 <div>
                     <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Payee Address</dt>
@@ -238,7 +262,7 @@
                             <p class="text-sm font-semibold text-slate-900"><x-format.currency :value="$disbursement->remainingBalance()" prefix="PHP " /> of <x-format.currency :value="$disbursement->amount" prefix="PHP " /></p>
                         </div>
                         @can('recordPayment', $disbursement)
-                            <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" class="mt-4 space-y-4" data-testid="record-payment-form">
+                            <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-4" data-testid="record-payment-form" data-cheque-payment-form>
                                 @csrf
                                 <p class="text-xs text-slate-500">The current workflow records one full payment only. Partial payments are not supported.</p>
                                 <div class="grid gap-4 sm:grid-cols-3">
@@ -254,18 +278,39 @@
                                     </div>
                                     <div>
                                         <label for="payment_method" class="block text-sm font-medium text-slate-700">Payment Method</label>
-                                        <select id="payment_method" name="payment_method" required class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
+                                        <select id="payment_method" name="payment_method" data-payment-method required class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
                                             <option value="cash" @selected(old('payment_method') === 'cash')>Cash</option>
                                             <option value="check" @selected(old('payment_method') === 'check')>Check</option>
                                             <option value="bank_transfer" @selected(old('payment_method') === 'bank_transfer')>Bank Transfer</option>
                                         </select>
                                         <x-form.error name="payment_method" />
                                     </div>
+                                    <div data-cheque-instrument-field hidden>
+                                        <label for="payment_instrument_type" class="block text-sm font-medium text-slate-700">Instrument Type</label>
+                                        <select id="payment_instrument_type" name="instrument_type" data-cheque-instrument class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" disabled>
+                                            <option value="">Select instrument type</option>
+                                            <option value="regular_cheque" @selected(old('instrument_type') === 'regular_cheque')>Regular Cheque</option>
+                                            <option value="pdc" @selected(old('instrument_type') === 'pdc')>Post-Dated Cheque (PDC)</option>
+                                        </select>
+                                        <x-form.error name="instrument_type" />
+                                    </div>
+                                    <div data-cheque-maturity-field hidden>
+                                        <label for="payment_maturity_date" class="block text-sm font-medium text-slate-700">Maturity Date</label>
+                                        <input id="payment_maturity_date" name="maturity_date" data-cheque-maturity type="date" value="{{ old('maturity_date') }}" class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" disabled>
+                                        <p class="mt-1 text-xs text-slate-500">A PDC cannot be deposited or cleared before its maturity date.</p>
+                                        <x-form.error name="maturity_date" />
+                                    </div>
                                 </div>
                                 <div>
                                     <label for="payment_reference" class="block text-sm font-medium text-slate-700">Payment / Check Reference <span class="font-normal text-slate-500">(required for Check or Bank Transfer)</span></label>
                                     <input id="payment_reference" name="reference_number" type="text" value="{{ old('reference_number') }}" class="mt-1 block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200">
                                     <x-form.error name="reference_number" />
+                                </div>
+                                <div>
+                                    <label for="payment_supporting_document" class="block text-sm font-medium text-slate-700">Withdrawal Slip / Receipt <span class="font-normal text-slate-500">(optional)</span></label>
+                                    <input id="payment_supporting_document" name="supporting_document" type="file" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                                    <p class="mt-1 text-xs text-slate-500">PDF, JPG, JPEG, or PNG up to 10 MB.</p>
+                                    <x-form.error name="supporting_document" />
                                 </div>
                                 @if(count(config('bank_reconciliation.bank_accounts', [])) > 1)
                                     <div>

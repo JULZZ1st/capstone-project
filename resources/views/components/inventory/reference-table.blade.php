@@ -1,12 +1,14 @@
-@props(['title', 'items', 'storeRoute', 'updateRouteName', 'deleteRouteName', 'deactivateRouteName', 'reactivateRouteName', 'dialogId', 'panelId'])
+@props(['title', 'items', 'storeRoute', 'updateRouteName', 'deleteRouteName', 'deactivateRouteName', 'reactivateRouteName', 'dialogId', 'panelId', 'showLifecycleActions' => true])
 
 <section id="{{ $panelId }}" role="tabpanel" data-reference-panel="{{ Illuminate\Support\Str::lower($title) }}" @hidden($title !== 'Categories') class="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-    <div class="mb-3 flex justify-end">
-        <x-button type="button" class="w-auto px-3 py-2" data-dialog-open="{{ $dialogId }}-create">
-            <x-icon name="plus" class="h-4 w-4" />
-            Add {{ Illuminate\Support\Str::singular($title) }}
-        </x-button>
-    </div>
+    @can('create', App\Models\InventoryCategory::class)
+        <div class="mb-3 flex justify-end">
+            <x-button type="button" class="w-auto px-3 py-2" data-dialog-open="{{ $dialogId }}-create">
+                <x-icon name="plus" class="h-4 w-4" />
+                Add {{ Illuminate\Support\Str::singular($title) }}
+            </x-button>
+        </div>
+    @endcan
 
     @if ($items->isEmpty())
         <x-dashboard.empty-state :message="'No '.Illuminate\Support\Str::lower($title).' recorded yet.'" />
@@ -16,7 +18,9 @@
 <x-slot:head>
                         <x-data-table.heading>Name</x-data-table.heading>
                         <x-data-table.heading>Status</x-data-table.heading>
-                        <x-data-table.heading align="right">Actions</x-data-table.heading>
+                        @if (auth()->user()->can('update', $items->first()) || auth()->user()->can('delete', $items->first()))
+                            <x-data-table.heading align="right">Actions</x-data-table.heading>
+                        @endif
                     </x-slot:head>
 
                     @foreach ($items as $item)
@@ -36,23 +40,31 @@
                                     {{ $item->is_active ? 'Active' : 'Retired' }}
                                 </span>
                             </td>
-                            <td class="px-3 py-2 text-right">
-                                <div class="flex justify-end gap-2">
-                                    <button type="button" class="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50" data-dialog-open="{{ $dialogId }}-edit-{{ $item->id }}">Edit</button>
+                            @if (auth()->user()->can('update', $item) || auth()->user()->can('delete', $item))
+                                <td class="px-3 py-2 text-right">
+                                    <div class="flex justify-end gap-2">
+                                        @can('update', $item)
+                                            <button type="button" class="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50" data-dialog-open="{{ $dialogId }}-edit-{{ $item->id }}">Edit</button>
+                                        @endcan
 
-                                    @if ($item->is_active && $inUse)
-                                        <button type="button" class="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50" data-dialog-open="{{ $dialogId }}-deactivate-{{ $item->id }}">Deactivate</button>
-                                    @endif
+                                        @can('update', $item)
+                                            @if ($showLifecycleActions && $item->is_active && $inUse)
+                                                <button type="button" class="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50" data-dialog-open="{{ $dialogId }}-deactivate-{{ $item->id }}">Deactivate</button>
+                                            @endif
 
-                                    @if (! $item->is_active)
-                                        <button type="button" class="rounded-md border border-emerald-300 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50" data-dialog-open="{{ $dialogId }}-reactivate-{{ $item->id }}">Reactivate</button>
-                                    @endif
+                                            @if ($showLifecycleActions && ! $item->is_active)
+                                                <button type="button" class="rounded-md border border-emerald-300 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50" data-dialog-open="{{ $dialogId }}-reactivate-{{ $item->id }}">Reactivate</button>
+                                            @endif
+                                        @endcan
 
-                                    @if (! $inUse)
-                                        <button type="button" class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50" data-dialog-open="{{ $dialogId }}-delete-{{ $item->id }}">Delete</button>
-                                    @endif
-                                </div>
-                            </td>
+                                        @can('delete', $item)
+                                            @if (! $inUse || ! $showLifecycleActions)
+                                                <button type="button" class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50" data-dialog-open="{{ $dialogId }}-delete-{{ $item->id }}">Delete</button>
+                                            @endif
+                                        @endcan
+                                    </div>
+                                </td>
+                            @endif
                         </tr>
 
                     @endforeach
@@ -62,26 +74,30 @@
     @endif
 </section>
 
-<x-inventory.reference-form-modal
-    :dialog-id="$dialogId.'-create'"
-    :action="$storeRoute"
-    method="POST"
-    :item="null"
-    :title="'Add '.Illuminate\Support\Str::singular($title)"
-/>
+@can('create', App\Models\InventoryCategory::class)
+    <x-inventory.reference-form-modal
+        :dialog-id="$dialogId.'-create'"
+        :action="$storeRoute"
+        method="POST"
+        :item="null"
+        :title="'Add '.Illuminate\Support\Str::singular($title)"
+    />
+@endcan
 
 @foreach ($items as $item)
     @php($inUse = $item->inventory_item_count > 0 || ($item->subcategory_count ?? 0) > 0)
 
-    <x-inventory.reference-form-modal
-        :dialog-id="$dialogId.'-edit-'.$item->id"
-        :action="route($updateRouteName, $item)"
-        method="PATCH"
-        :item="$item"
-        :title="'Edit '.Illuminate\Support\Str::singular($title)"
-    />
+    @can('update', $item)
+        <x-inventory.reference-form-modal
+            :dialog-id="$dialogId.'-edit-'.$item->id"
+            :action="route($updateRouteName, $item)"
+            method="PATCH"
+            :item="$item"
+            :title="'Edit '.Illuminate\Support\Str::singular($title)"
+        />
+    @endcan
 
-    @if ($item->is_active && $inUse)
+    @if (auth()->user()->can('update', $item) && $showLifecycleActions && $item->is_active && $inUse)
         <x-inventory.confirm-action-dialog
             :dialog-id="$dialogId.'-deactivate-'.$item->id"
             :action="route($deactivateRouteName, $item)"
@@ -97,7 +113,7 @@
         </x-inventory.confirm-action-dialog>
     @endif
 
-    @if (! $item->is_active)
+    @if (auth()->user()->can('update', $item) && $showLifecycleActions && ! $item->is_active)
         <x-inventory.confirm-action-dialog
             :dialog-id="$dialogId.'-reactivate-'.$item->id"
             :action="route($reactivateRouteName, $item)"
@@ -109,7 +125,7 @@
         </x-inventory.confirm-action-dialog>
     @endif
 
-    @if (! $inUse)
+    @if (auth()->user()->can('delete', $item) && (! $inUse || ! $showLifecycleActions))
         <x-inventory.confirm-action-dialog
             :dialog-id="$dialogId.'-delete-'.$item->id"
             :action="route($deleteRouteName, $item)"
@@ -118,7 +134,7 @@
             confirm-label="Delete"
             confirm-variant="danger"
         >
-            <p>Deleting <strong>{{ $item->label }}</strong> permanently removes it. It is not used by any inventory items, so this cannot be undone.</p>
+            <p>Deleting <strong>{{ $item->label }}</strong> permanently removes it. @if ($inUse) This action will be rejected while the {{ Illuminate\Support\Str::singular($title) }} is still in use or has subcategories. @else This cannot be undone. @endif</p>
         </x-inventory.confirm-action-dialog>
     @endif
 @endforeach

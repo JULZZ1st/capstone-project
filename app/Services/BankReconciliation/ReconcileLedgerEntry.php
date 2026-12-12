@@ -42,6 +42,12 @@ class ReconcileLedgerEntry
                 throw ValidationException::withMessages(['contribution_id' => 'Only deposits with an exact contribution amount can be reconciled.']);
             }
 
+            if ($contribution->instrument_type === 'pdc'
+                && $contribution->maturity_date !== null
+                && $entry->transaction_date->lt($contribution->maturity_date)) {
+                throw ValidationException::withMessages(['contribution_id' => 'A Post-Dated Cheque cannot be cleared before its maturity date.']);
+            }
+
             $reconciliationDate = $contribution->reconciliationDate();
             if ($reconciliationDate?->gt($entry->transaction_date->endOfDay())) {
                 throw ValidationException::withMessages(['contribution_id' => 'A bank deposit cannot be matched to a future-dated contribution.']);

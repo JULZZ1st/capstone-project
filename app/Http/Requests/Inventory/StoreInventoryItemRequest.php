@@ -24,6 +24,10 @@ class StoreInventoryItemRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'brand_name' => ['nullable', 'string', 'max:255'],
+            'classification' => ['required', Rule::in(['returnable', 'non_returnable'])],
+            'base_unit_factor' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+            'base_unit' => ['required', Rule::in(array_keys(InventoryUnit::options()))],
             'category' => ['required', Rule::in([...array_keys(InventoryCategory::options()), '__other__'])],
             'custom_category' => ['required_if:category,__other__', 'nullable', 'string', 'max:255'],
             'subcategory_selection' => ['nullable', 'string', 'max:100'],
@@ -71,6 +75,10 @@ class StoreInventoryItemRequest extends FormRequest
     {
         $this->merge([
             'name' => $this->nullableTrim('name'),
+            'brand_name' => $this->nullableTrim('brand_name'),
+            'classification' => $this->nullableLower('classification') ?? 'non_returnable',
+            'base_unit_factor' => $this->input('base_unit_factor', 1),
+            'base_unit' => $this->nullableTrim('base_unit') ?? $this->nullableLower('unit'),
             'category' => $this->nullableLower('category'),
             'subcategory_selection' => $this->nullableTrim('subcategory_selection'),
             'custom_category' => $this->nullableTrim('custom_category'),

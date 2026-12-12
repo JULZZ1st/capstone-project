@@ -51,3 +51,6 @@ What you see:
 ## A note on pages and scripts you will never see
 
 A few extra files exist in the project but are never actually wired up: a second, duplicate "log a donation" pop-up form; a donor-directory pop-up (along with real, working search/filter JavaScript written for it) that no page ever displays; and a donor "card" and "history summary" component meant to show a donor's giving totals, which were built but never included anywhere. None of these will appear while using the app normally.
+### Cheque and PDC fields
+
+The cash donation form shows Instrument Type only for cheque payments. Selecting Post-Dated Cheque (PDC) dynamically reveals the required Maturity Date and prevents saving an invalid date. The persisted values are reused by Bank Transactions and Report Generator; legacy records without values remain unclassified.

@@ -17,7 +17,7 @@ The order establishes reference geography, roles, the demo workspace/accounts, a
 
 ## Roles and account relationships
 
-`RoleSeeder` uses `updateOrCreate()` for the two roles defined in `config/auth_defaults.php`: `admin` and `staff`.
+`RoleSeeder` uses `updateOrCreate()` for the two roles defined in `config/auth_defaults.php`: `admin` and `staff`. Staff combines the operational Treasurer and Bookkeeper responsibilities.
 
 Users reference a role through `users.role_id`. Workspace access is a separate many-to-many relationship through `workspace_memberships`, which references the user, workspace, and membership role. User-level security permissions are held through `security_permission_user` and reference `security_permissions`.
 

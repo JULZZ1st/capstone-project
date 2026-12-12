@@ -49,14 +49,163 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('Medical assistance payout')
             ->assertDontSee('Relief food pack procurement');
 
-        $this->get(route('disbursements.index', ['search' => '2450.75']))
+        $this->get(route('disbursements.index', ['search' => 'Maria Santos']))
             ->assertOk()
-            ->assertSee('Juan Dela Cruz');
+            ->assertSee('Relief food pack procurement')
+            ->assertDontSee('Medical assistance payout');
+
+        $this->get(route('disbursements.index', ['search' => 'Medical assistance payout']))
+            ->assertOk()
+            ->assertDontSee('Juan Dela Cruz')
+            ->assertSee('No fund requests found');
 
         $this->get(route('disbursements.index', ['status' => 'approved']))
             ->assertOk()
             ->assertSee('Relief food pack procurement')
             ->assertDontSee('Medical assistance payout');
+    }
+
+    public function test_fund_requests_can_be_segregated_into_emergency_and_non_emergency_types(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)->post(route('disbursements.store'), [
+            'amount' => 1500,
+            'purpose' => 'Purchase of emergency food packs',
+            'request_type' => 'emergency',
+            'emergency_category' => 'Flood',
+            'recipient' => 'Relief Supplier',
+            'payee_address' => 'Barangay Poblacion',
+            'requested_date' => '2026-12-05',
+        ])->assertRedirect(route('disbursements.index'));
+
+        $this->actingAs($requester)->post(route('disbursements.store'), [
+            'amount' => 3000,
+            'purpose' => 'Purchase of office filing cabinets',
+            'request_type' => 'non_emergency',
+            'recipient' => 'Office Supplier',
+            'payee_address' => 'Barangay Poblacion',
+            'requested_date' => '2026-12-05',
+        ])->assertRedirect(route('disbursements.index'));
+
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'emergency',
+            'emergency_category' => 'Flood',
+        ]);
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'non_emergency',
+            'emergency_category' => null,
+        ]);
+
+        $this->get(route('disbursements.index', ['request_type' => 'non_emergency']))
+            ->assertOk()
+            ->assertSee('Purchase of office filing cabinets')
+            ->assertDontSee('Purchase of emergency food packs');
+    }
+
+    public function test_emergency_requests_require_an_emergency_category(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)
+            ->post(route('disbursements.store'), [
+                'amount' => 1500,
+                'purpose' => 'Emergency supplies',
+                'request_type' => 'emergency',
+                'recipient' => 'Relief Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
+            ])
+            ->assertSessionHasErrors('emergency_category');
+
+        $this->assertDatabaseCount('cash_disbursements', 0);
+    }
+
+    public function test_admin_cannot_create_or_see_create_fund_request_action(): void
+    {
+        $admin = $this->userWithRole('admin');
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.index'))
+            ->assertOk()
+            ->assertDontSee('Create Fund Request');
+
+        $this->actingAs($admin)
+            ->get(route('disbursements.create'))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->post(route('disbursements.store'), [
+                'amount' => 1500,
+                'purpose' => 'Office supplies',
+                'request_type' => 'non_emergency',
+                'expense_category' => 'office_supplies',
+                'recipient' => 'Office Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('cash_disbursements', [
+            'purpose' => 'Office supplies',
+        ]);
+    }
+
+    public function test_missing_documents_can_be_requested_with_a_reason(): void
+    {
+        $requester = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $disbursement = $this->pendingDisbursement($requester);
+        $disbursement->update(['dv_number' => '2026-12-0001']);
+        $voucher = $this->signedVoucher($requester, $disbursement);
+
+        $this->actingAs($admin)
+            ->patch(route('disbursements.documents.request', $disbursement), [
+                'reason' => 'Upload a clearer signed DV showing the Treasurer certification.',
+            ])
+            ->assertRedirect(route('disbursements.show', $disbursement));
+
+        $this->assertDatabaseHas('disbursement_vouchers', [
+            'id' => $voucher->id,
+            'review_status' => 'missing',
+            'review_reason' => 'Upload a clearer signed DV showing the Treasurer certification.',
+        ]);
+        $this->assertDatabaseHas('cash_disbursements', [
+            'id' => $disbursement->id,
+            'signed_voucher_status' => 'missing',
+            'signed_voucher_request_reason' => 'Upload a clearer signed DV showing the Treasurer certification.',
+            'signed_voucher_requested_by' => $admin->id,
+        ]);
+        $this->assertDatabaseHas('security_activity_events', [
+            'action' => 'disbursement_documents_requested',
+            'actor_id' => $admin->id,
+        ]);
+
+        $this->actingAs($requester)
+            ->get(route('disbursements.show', $disbursement))
+            ->assertSee('Additional documents are required before approval.')
+            ->assertSee('Upload a clearer signed DV showing the Treasurer certification.');
+    }
+
+    public function test_new_requests_default_to_non_emergency_and_other_category(): void
+    {
+        $requester = $this->userWithRole('staff');
+
+        $this->actingAs($requester)
+            ->post(route('disbursements.store'), [
+                'amount' => 1500,
+                'purpose' => 'Office filing cabinets',
+                'recipient' => 'Office Supplier',
+                'payee_address' => 'Barangay Poblacion',
+                'requested_date' => '2026-12-05',
+            ])
+            ->assertRedirect(route('disbursements.index'));
+
+        $this->assertDatabaseHas('cash_disbursements', [
+            'request_type' => 'non_emergency',
+            'expense_category' => 'other',
+            'emergency_category' => null,
+        ]);
     }
 
     public function test_existing_staff_permission_assignments_are_preserved_when_defaults_are_updated(): void
@@ -851,7 +1000,7 @@ class DisbursementWorkflowTest extends TestCase
             ->post(route('disbursements.payment.store', $disbursement), [
                 'payment_date' => '2026-10-31', 'amount' => 1250, 'payment_method' => 'cash',
             ])
-            ->assertForbidden();
+            ->assertRedirect();
         $this->assertDatabaseCount('cash_disbursement_payments', 1);
     }
 
@@ -885,16 +1034,17 @@ class DisbursementWorkflowTest extends TestCase
         }
 
         $this->actingAs($requester)
-            ->get(route('bank-reconciliation.index', ['tab' => 'outgoing']))
+            ->get(route('bank-reconciliation.withdrawals'))
             ->assertOk()
             ->assertDontSee('Already paid cash request')
             ->assertSee('Already paid bank request');
     }
 
-    public function test_pending_unreconciled_contribution_can_be_voided_and_audited(): void
+    public function test_only_admin_can_void_pending_unreconciled_contributions_and_action_is_audited(): void
     {
         $admin = $this->userWithRole('admin');
         $creator = $this->userWithRole('staff');
+        $staff = $this->userWithRole('staff');
         $donor = Donor::query()->create([
             'donor_type' => 'individual', 'full_name' => 'Test Donor', 'address' => 'Test Address',
             'contact_number' => '09170000000', 'email' => 'void-test@example.com', 'status' => 'active',
@@ -904,7 +1054,13 @@ class DisbursementWorkflowTest extends TestCase
             'amount' => 500, 'payment_method' => 'cash', 'received_at' => now(),
         ]);
 
-        $this->actingAs($admin)->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])->assertRedirect();
+        $this->actingAs($admin)
+            ->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])
+            ->assertRedirect();
+
+        $this->actingAs($staff)
+            ->patch(route('contributions.void', $contribution), ['void_reason' => 'Duplicate entry'])
+            ->assertForbidden();
 
         $this->assertDatabaseHas('contributions', ['id' => $contribution->id, 'status' => 'cancelled', 'voided_by' => $admin->id, 'void_reason' => 'Duplicate entry']);
         $this->assertDatabaseHas('security_activity_events', ['action' => 'contribution_voided', 'actor_id' => $admin->id]);

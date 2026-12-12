@@ -22,6 +22,7 @@ class AddressReferenceSeedingTest extends TestCase
         $this->assertDatabaseHas('regions', ['name' => 'Region VII (Central Visayas)']);
         $this->assertDatabaseHas('provinces', ['name' => 'Cebu']);
         $this->assertTrue(City::query()->where('name', 'City of Cebu')->whereNull('province_code')->exists());
+        $this->assertFalse(City::query()->where('name', 'City of Cebu')->where('province_code', '702200000')->exists());
         $this->assertGreaterThan(0, DB::table('barangays')->count());
         $this->assertModelExists($customRegion);
 

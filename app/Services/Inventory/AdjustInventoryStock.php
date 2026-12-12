@@ -7,12 +7,45 @@ use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class AdjustInventoryStock
 {
+    /**
+     * Record a single release for each selected item in one atomic transaction.
+     *
+     * @param  array<int, array{inventory_item_id: int|string, quantity: int|float|string}>  $lines
+     * @return array<int, InventoryItem>
+     */
+    public function handleStockOutMany(array $lines, array $data, User $user): array
+    {
+        Gate::forUser($user)->authorize('stockOut', InventoryItem::class);
+
+        return DB::transaction(function () use ($lines, $data, $user): array {
+            $updatedItems = [];
+
+            foreach ($lines as $line) {
+                $item = InventoryItem::query()
+                    ->whereKey($line['inventory_item_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $updatedItems[] = $this->handle($item, [
+                    ...$data,
+                    'movement_type' => 'stock_out',
+                    'quantity' => $line['quantity'],
+                ], $user);
+            }
+
+            return $updatedItems;
+        });
+    }
+
     public function handle(InventoryItem $inventoryItem, array $data, User $user): InventoryItem
     {
+        Gate::forUser($user)->authorize('adjustStock', $inventoryItem);
+
         return DB::transaction(function () use ($inventoryItem, $data, $user) {
             $item = InventoryItem::query()
                 ->whereKey($inventoryItem->id)
@@ -25,14 +58,21 @@ class AdjustInventoryStock
                 ]);
             }
 
+            Gate::forUser($user)->authorize('adjustStock', $item);
+
             $quantity = (string) $data['quantity'];
+            $baseQuantity = bcmul($quantity, (string) ($item->base_unit_factor ?: 1), 4);
             $quantityBefore = $item->current_quantity;
+            $returnableLoan = $data['movement_type'] === 'stock_out' && $item->classification === 'returnable';
+            if ($returnableLoan && (blank($data['expected_return_at'] ?? null) || blank($data['responsible_party'] ?? null))) {
+                throw ValidationException::withMessages(['expected_return_at' => 'Returnable releases require a responsible party and expected return date.']);
+            }
             $quantityAfter = match ($data['movement_type']) {
-                'stock_in', 'adjustment' => bcadd($quantityBefore, $quantity, 2),
-                'stock_out' => bcsub($quantityBefore, $quantity, 2),
+                'stock_in', 'adjustment' => bcadd($quantityBefore, $baseQuantity, 4),
+                'stock_out' => bcsub($quantityBefore, $baseQuantity, 4),
             };
 
-            if (bccomp($quantityAfter, '0', 2) < 0) {
+            if (bccomp($quantityAfter, '0', 4) < 0) {
                 throw ValidationException::withMessages([
                     'quantity' => 'Stock out cannot reduce current stock below zero.',
                 ]);
@@ -47,6 +87,11 @@ class AdjustInventoryStock
                 'reason' => $data['reason'],
                 'reference_number' => Arr::get($data, 'reference_number'),
                 'remarks' => Arr::get($data, 'remarks'),
+                'transaction_reference' => 'MOV-'.strtoupper(substr((string) \Illuminate\Support\Str::uuid(), 0, 12)),
+                'batch_number' => $item->batch_number,
+                'expected_return_at' => Arr::get($data, 'expected_return_at'),
+                'responsible_party' => Arr::get($data, 'responsible_party'),
+                'processed_at' => now(),
             ]);
 
             $item->forceFill([

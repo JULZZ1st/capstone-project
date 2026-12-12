@@ -20,9 +20,21 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
+use App\Models\InventoryStockMovement;
 
 class InventoryController extends Controller
 {
+    public function movements(): View
+    {
+        Gate::authorize('viewAny', InventoryItem::class);
+        $query = InventoryStockMovement::query()->with(['inventoryItem:id,sku,name,category,unit,base_unit', 'creator:id,name,first_name,last_name'])
+            ->latest('created_at')->latest('id');
+
+        return view('inventory.movements', [
+            'movements' => $query->paginate(30),
+        ]);
+    }
+
     public function index(InventoryIndexRequest $request): View|JsonResponse
     {
         $filters = $request->validated();
@@ -32,11 +44,16 @@ class InventoryController extends Controller
             ->select([
                 'id',
                 'workspace_id',
+                'sku',
+                'brand_name',
                 'name',
                 'category',
                 'inventory_subcategory_id',
                 'description',
                 'unit',
+                'base_unit',
+                'base_unit_factor',
+                'classification',
                 'current_quantity',
                 'minimum_reserve_quantity',
                 'estimated_unit_value',
@@ -52,6 +69,10 @@ class InventoryController extends Controller
             ->search($filters['search'] ?? null)
             ->category($filters['category'] ?? null)
             ->status($filters['status'] ?? null)
+            ->when(($filters['stock_status'] ?? null) === 'low_stock', fn ($q) => $q->lowStock())
+            ->when(($filters['stock_status'] ?? null) === 'out_of_stock', fn ($q) => $q->outOfStock())
+            ->when(isset($filters['classification']), fn ($q) => $q->where('classification', $filters['classification']))
+            ->when(isset($filters['subcategory_id']), fn ($q) => $q->where('inventory_subcategory_id', $filters['subcategory_id']))
             ->orderByRaw(
                 'CASE
                     WHEN expires_at < ? AND current_quantity > 0 THEN 4
@@ -78,12 +99,17 @@ class InventoryController extends Controller
             'filters' => $filters,
             'filterCategories' => InventoryCategory::query()
                 ->active()
-                ->where(fn ($query) => $query
-                    ->whereIn('key', ['food', 'medical_supplies', 'water_beverages', 'other'])
-                    ->orWhereNotIn('key', array_keys(config('inventory.categories'))))
                 ->orderBy('label')
                 ->get(),
             ...$this->referenceData(),
+            'inventorySummary' => [
+                'items' => InventoryItem::query()->count(),
+                'available' => InventoryItem::query()->sum('current_quantity'),
+                'low' => InventoryItem::query()->lowStock()->count(),
+                'empty' => InventoryItem::query()->outOfStock()->count(),
+                'returnable' => InventoryItem::query()->where('classification', 'returnable')->count(),
+            ],
+            'filterSubcategories' => \App\Models\InventorySubcategory::query()->active()->orderBy('label')->get(['id','label']),
         ]);
     }
 
@@ -104,6 +130,7 @@ class InventoryController extends Controller
                     ->where(fn ($query) => $query->where('is_active', true)
                         ->when($item?->inventory_subcategory_id, fn ($query) => $query->orWhere('id', $item->inventory_subcategory_id)))
                     ->orderBy('label')])
+                ->orderByRaw('CASE WHEN inventory_categories.key = "other" THEN 1 ELSE 0 END')
                 ->orderBy('label')
                 ->get(),
             'units' => InventoryUnit::query()

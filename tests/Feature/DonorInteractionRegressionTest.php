@@ -17,7 +17,7 @@ class DonorInteractionRegressionTest extends TestCase
 
     public function test_directory_creation_returns_to_the_donor_page_linked_from_the_portal(): void
     {
-        $response = $this->actingAs($this->admin())->from(route('donors.index'))->post(route('donors.store'), [
+        $response = $this->actingAs($this->staff())->from(route('donors.index'))->post(route('donors.store'), [
             '_modal' => 'create',
             'donor_type' => 'individual', 'first_name' => 'Maria', 'last_name' => 'Santos',
             'contact_number' => '09170000123',
@@ -40,7 +40,7 @@ class DonorInteractionRegressionTest extends TestCase
 
     public function test_directory_validation_reopens_the_donor_form_with_submitted_values(): void
     {
-        $this->actingAs($this->admin())->from(route('donors.index'))->post(route('donors.store'), [
+        $this->actingAs($this->staff())->from(route('donors.index'))->post(route('donors.store'), [
             '_modal' => 'create',
             'donor_type' => 'individual', 'first_name' => 'Maria',
             'contact_number' => '09170000123',
@@ -58,7 +58,7 @@ class DonorInteractionRegressionTest extends TestCase
     public function test_duplicate_directory_creation_returns_to_the_same_form_for_review(): void
     {
         $donor = $this->donor();
-        $this->actingAs($this->admin())->from(route('donors.index'))->post(route('donors.store'), [
+        $this->actingAs($this->staff())->from(route('donors.index'))->post(route('donors.store'), [
             '_modal' => 'create',
             'donor_type' => 'individual', 'first_name' => $donor->first_name, 'last_name' => $donor->last_name,
             'contact_number' => $donor->contact_number,
@@ -72,7 +72,7 @@ class DonorInteractionRegressionTest extends TestCase
     {
         $donor = $this->donor();
 
-        $this->actingAs($this->admin())->deleteJson(route('donors.destroy', $donor))
+        $this->actingAs($this->staff())->deleteJson(route('donors.destroy', $donor))
             ->assertOk()
             ->assertJsonPath('id', $donor->id);
         $this->assertModelMissing($donor);
@@ -131,7 +131,10 @@ class DonorInteractionRegressionTest extends TestCase
         City::query()->create(['code' => '723000000', 'name' => 'City of Toledo', 'region_code' => $region->code, 'province_code' => '722000000']);
         $xpath = $this->page('donors.index');
 
-        $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@data-none-province]')->length);
+        $noneProvince = $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@data-none-province]')->item(0);
+        $this->assertNotNull($noneProvince);
+        $this->assertSame('__none_province__', $noneProvince->getAttribute('value'));
+        $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="province"]/option[@selected]')->length);
         $this->assertSame($region->code, $xpath->evaluate('string(//dialog[@id="create-donor-modal"]//input[@name="region"]/@data-code)'));
         $this->assertSame(1, $xpath->query('//dialog[@id="create-donor-modal"]//select[@name="city_municipality"]/option[@data-independent-city and @value="City of Cebu"]')->length);
         $cityOptions = [];
@@ -145,6 +148,20 @@ class DonorInteractionRegressionTest extends TestCase
         $this->assertLessThan($cebuIndex, $toledoIndex);
         $this->getJson(route('locations.cities', ['region_code' => $region->code]))
             ->assertOk()->assertJsonFragment(['name' => 'City of Cebu']);
+    }
+
+    public function test_donor_wizard_final_submit_validates_hidden_steps(): void
+    {
+        $script = file_get_contents(resource_path('js/app.js'));
+
+        $this->assertStringContainsString(
+            'const invalidDonorWizardField = (step, includeHidden = false)',
+            $script,
+        );
+        $this->assertStringContainsString(
+            'steps.findIndex((step) => invalidDonorWizardField(step, true))',
+            $script,
+        );
     }
 
     public function test_donor_forms_have_unique_field_ids_on_directory_and_donation_entry_pages(): void
@@ -204,7 +221,7 @@ class DonorInteractionRegressionTest extends TestCase
 
     private function page(string $route, array $query = []): \DOMXPath
     {
-        $response = $this->actingAs($this->admin())->get(route($route, $query))->assertOk();
+        $response = $this->actingAs($this->staff())->get(route($route, $query))->assertOk();
         $document = new \DOMDocument();
         $document->loadHTML('<?xml encoding="utf-8" ?>'.$response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
 
@@ -219,9 +236,9 @@ class DonorInteractionRegressionTest extends TestCase
         return $field;
     }
 
-    private function admin(): User
+    private function staff(): User
     {
-        $role = Role::query()->firstOrCreate(['name' => Role::ADMIN], config('auth_defaults.roles.admin'));
+        $role = Role::query()->firstOrCreate(['name' => Role::STAFF], config('auth_defaults.roles.staff'));
 
         return User::factory()->create(['role_id' => $role->id]);
     }

@@ -1,6 +1,19 @@
+@props(['categories' => collect(), 'units' => collect()])
+
 @php
-    $categoryLabels = collect(config('donations.item_main_categories'));
-    $unitLabels = collect(config('donations.units'));
+    $categoryLabels = $categories->pluck('label', 'key');
+    $activeCategoryKeys = $categoryLabels->keys()->all();
+    foreach (config('donations.item_main_categories', []) as $key => $label) {
+        $target = config("inventory.contribution_category_map.{$key}", $key);
+        if (in_array($target, $activeCategoryKeys, true) && ! $categoryLabels->has($key)) $categoryLabels->put($key, $label);
+    }
+    $subcategoryLabels = $categories->mapWithKeys(fn ($category) => [
+        $category->key => $category->subcategories->pluck('label', 'key'),
+    ]);
+    foreach (config('inventory.contribution_category_map', []) as $alias => $inventoryKey) {
+        if (isset($subcategoryLabels[$inventoryKey])) $subcategoryLabels[$alias] = $subcategoryLabels[$inventoryKey];
+    }
+    $unitLabels = $units->pluck('label', 'key');
     $conditionLabels = collect(config('donations.item_conditions'));
 @endphp
 
@@ -9,6 +22,7 @@
     data-items-table
     data-old-items='@json(old('items', []))'
     data-categories='@json($categoryLabels)'
+    data-subcategories='@json($subcategoryLabels)'
     data-units='@json($unitLabels)'
     data-conditions='@json($conditionLabels)'
 >
@@ -35,12 +49,12 @@
         <table class="min-w-full divide-y divide-slate-200 text-sm">
             <thead class="bg-slate-50">
                 <tr>
-                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Item</th>
-                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Category</th>
-                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Quantity</th>
-                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Unit</th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Brand / Item</th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Parent / Subcategory</th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Received</th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Equivalent</th>
                     <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Condition</th>
-                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Est. Total Value (PHP)</th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Est. Total Value</th>
                     <th scope="col" class="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Actions</th>
                 </tr>
             </thead>

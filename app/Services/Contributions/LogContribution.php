@@ -10,6 +10,7 @@ use App\Services\Inventory\PostContributionToInventory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 use Throwable;
 
@@ -21,6 +22,7 @@ class LogContribution
 
     public function handle(array $data, User $user): Contribution
     {
+        Gate::forUser($user)->authorize('create', Contribution::class);
         $storedPaths = [];
 
         try {
@@ -37,6 +39,8 @@ class LogContribution
                     'purpose_type' => $type === 'cash' ? 'general' : null,
                     'purpose_name' => null,
                     'payment_method' => $type === 'cash' ? $data['payment_method'] : null,
+                    'instrument_type' => $type === 'cash' && ($data['payment_method'] ?? null) === 'check' ? ($data['instrument_type'] ?? null) : null,
+                    'maturity_date' => $type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ($data['instrument_type'] ?? null) === 'pdc' ? ($data['maturity_date'] ?? null) : null,
                     'payment_method_name' => $type === 'cash' && ($data['payment_method'] ?? null) === 'other'
                         ? ($data['payment_method_name'] ?? null)
                         : null,
@@ -104,15 +108,20 @@ class LogContribution
                             'name' => $item['name'],
                             'category' => $item['category'],
                             'category_description' => Arr::get($item, 'category_description'),
-                            'subcategory' => null,
+                            'subcategory' => Arr::get($item, 'subcategory'),
+                            'product_description' => Arr::get($item, 'product_description'),
                             'quantity' => $item['quantity'],
                             'unit' => $item['unit'],
+                            'base_unit' => Arr::get($item, 'base_unit', $item['unit']),
+                            'conversion_factor' => Arr::get($item, 'conversion_factor', 1),
+                            'equivalent_quantity' => Arr::get($item, 'equivalent_quantity'),
                             'condition' => $item['condition'],
                             'expiration_date' => Arr::get($item, 'expiration_date'),
                             'brand' => Arr::get($item, 'brand'),
                             'model' => Arr::get($item, 'model'),
                             'serial_number' => Arr::get($item, 'serial_number'),
                             'estimated_value' => Arr::get($item, 'estimated_value'),
+                            'estimated_unit_value' => Arr::get($item, 'estimated_unit_value'),
                             'notes' => Arr::get($item, 'notes'),
                         ])->all()
                     );
@@ -130,6 +139,9 @@ class LogContribution
 
                 if ($type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ! empty($data['check_photo'])) {
                     $this->storeDocument($contribution, $data['check_photo'], 'check_photo', $user, $storedPaths);
+                }
+                if ($type === 'cash' && ($data['payment_method'] ?? null) === 'check' && ! empty($data['check_supporting_document'])) {
+                    $this->storeDocument($contribution, $data['check_supporting_document'], 'check_supporting_document', $user, $storedPaths);
                 }
 
                 foreach ([

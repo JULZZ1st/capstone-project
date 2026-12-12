@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Role;
+use App\Models\BankLedgerEntry;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use App\Services\BankReconciliation\ImportBankStatement;
@@ -29,6 +30,40 @@ class BankStatementImportRegressionTest extends TestCase
         $this->import("statement_id,description,amount,transaction_date, AMOUNT \nbad,Deposit,100,2026-09-05,200\n")
             ->assertSessionHasErrors('statement');
         $this->assertDatabaseCount('bank_ledger_entries', 0);
+    }
+
+    public function test_duplicate_import_results_are_visible_and_audited_without_changing_balances(): void
+    {
+        $role = Role::query()->firstOrCreate(['name' => 'staff'], config('auth_defaults.roles.staff'));
+        $staff = User::factory()->create(['role_id' => $role->id]);
+        $this->actingAs($staff);
+        BankLedgerEntry::query()->create([
+            'workspace_id' => app(\App\Support\Workspaces\WorkspaceContext::class)->requireId(),
+            'bank_account' => config('bank_reconciliation.bank_accounts.0'),
+            'statement_id' => 'existing-deposit',
+            'description' => 'Existing deposit',
+            'reference_number' => 'DEP-001',
+            'amount' => 5000,
+            'transaction_date' => '2026-09-05',
+            'transaction_type' => 'deposit',
+            'status' => 'unmatched',
+        ]);
+
+        $response = $this->post(route('bank-reconciliation.import'), [
+            'statement' => UploadedFile::fake()->createWithContent('statement.csv',
+                "statement_id,description,reference_number,amount,transaction_date,transaction_type\n".
+                "duplicate-1,Duplicate deposit,DEP-001,5000,2026-09-05,deposit\n".
+                "new-1,New deposit,NEW-001,2000,2026-09-06,deposit\n"),
+        ]);
+
+        $response->assertRedirect(route('bank-reconciliation.reconciliation'))
+            ->assertSessionHasErrors('statement')
+            ->assertSessionHas('bank_import_results.duplicates_detected', 1)
+            ->assertSessionHas('bank_import_results.records_imported', 0);
+        $this->assertDatabaseMissing('bank_ledger_entries', ['statement_id' => 'new-1']);
+        $this->assertDatabaseHas('security_activity_events', [
+            'action' => 'bank_statement_import_rejected_duplicates',
+        ]);
     }
 
     public function test_csv_utf8_bom_does_not_hide_the_statement_id_header(): void

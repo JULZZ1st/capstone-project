@@ -1,23 +1,21 @@
 @props(['filters', 'actions'])
 
-<form method="GET" action="{{ route('system-security.index') }}" data-activity-filter-form {{ $attributes->merge(['class' => 'flex flex-col gap-2 sm:flex-row sm:items-center']) }}>
+<form method="GET" action="{{ route('system-security.index') }}" data-activity-filter-form {{ $attributes->merge(['class' => 'security-filter-bar flex min-w-0 flex-col gap-3 sm:w-[28rem] sm:flex-row sm:items-center']) }}>
     @foreach (request()->only(['staff_search', 'staff_role', 'staff_status']) as $name => $value)
         <input type="hidden" name="{{ $name }}" value="{{ $value }}">
     @endforeach
-    <div class="w-full sm:w-48">
-        <x-system-security.filter-dropdown :actions="$actions" :selected="$filters['action'] ?? null" />
+    <x-system-security.filter-dropdown :actions="$actions" :selected="$filters['action'] ?? null" />
+    <div class="security-search-field relative min-w-0 flex-1">
+        <x-icon name="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+            type="search"
+            name="search"
+            value="{{ $filters['search'] ?? '' }}"
+            placeholder="Search logs details..."
+            aria-label="Search security activity"
+            class="block h-10 w-full rounded-lg border-slate-300 py-0 pl-9 pr-3 text-sm leading-5 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
+        >
     </div>
-    <input
-        type="search"
-        name="search"
-        value="{{ $filters['search'] ?? '' }}"
-        placeholder="Search logs details..."
-        aria-label="Search activity log details"
-        class="h-10 w-full rounded-lg border-slate-300 px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:w-64"
-    >
-    <button type="submit" class="ui-button ui-button--primary h-10 min-h-10 shrink-0 px-4 py-2 text-xs">
-        Search
-    </button>
     <button
         type="button"
         data-activity-clear

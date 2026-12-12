@@ -66,6 +66,7 @@ class InventoryReportBuilder
         $inKindReceived = ContributionItem::query()
             ->whereHas('contribution', fn ($query) => $query
                 ->where('type', 'in_kind')
+                ->where('status', 'verified')
                 ->whereBetween('received_at', [$periodStart, $periodEnd]))
             ->sum('quantity');
 

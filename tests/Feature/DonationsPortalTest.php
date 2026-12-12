@@ -83,7 +83,7 @@ class DonationsPortalTest extends TestCase
         $this->assertTrue(Schema::hasColumn('cash_disbursements', 'supporting_reference'));
     }
 
-    public function test_donations_portal_retains_live_search_without_extra_filter_controls(): void
+    public function test_donations_portal_shows_live_search_and_donation_type_filter(): void
     {
         $response = $this->actingAs(User::factory()->create())->get(route('donations.index'));
 
@@ -91,10 +91,15 @@ class DonationsPortalTest extends TestCase
             ->assertSee('Search donations')
             ->assertDontSee('All types')
             ->assertDontSee('All statuses')
-            ->assertDontSee('aria-label="Date from"', false)
-            ->assertDontSee('aria-label="Date to"', false)
             ->assertSee('data-donation-live-search', false)
-            ->assertDontSee('data-donation-live-filter', false)
+            ->assertSee('aria-label="Donation type"', false)
+            ->assertSee('aria-label="Date from"', false)
+            ->assertSee('aria-label="Date to"', false)
+            ->assertSee('aria-label="Donor"', false)
+            ->assertSee('All Donations')
+            ->assertSee('Monetary Donations')
+            ->assertSee('Non-Monetary Donations')
+            ->assertSee('data-donation-live-filter', false)
             ->assertDontSee('Cash starts as Pending')
             ->assertDontSee('Reset filters')
             ->assertDontSee('Campaign')
@@ -103,27 +108,104 @@ class DonationsPortalTest extends TestCase
             ->assertDontSee('<<div', false);
     }
 
+    public function test_donation_type_filter_combines_with_search_and_is_kept_in_pagination(): void
+    {
+        $user = User::factory()->create();
+        $donor = $this->donor(['full_name' => 'Type Filter Donor']);
+        $cash = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $user->id, 'type' => 'cash', 'status' => 'pending',
+            'amount' => 200, 'payment_method' => 'cash', 'receipt_number' => 'TYPE-SEARCH-CASH', 'received_at' => now(),
+        ]);
+        $inKind = $this->inKindContribution($donor, [
+            'receipt_number' => 'TYPE-SEARCH-KIND', 'notes' => 'type-search-keyword',
+        ]);
+
+        $this->actingAs($user)->get(route('donations.index', ['search' => 'type-search-keyword', 'type' => 'in_kind']))
+            ->assertOk()
+            ->assertSee($inKind->receipt_number)
+            ->assertDontSee($cash->receipt_number)
+            ->assertSee('selected', false);
+
+        $this->actingAs($user)->get(route('donations.index', ['search' => 'type-search-keyword', 'type' => 'cash']))
+            ->assertOk()
+            ->assertDontSee($cash->receipt_number)
+            ->assertDontSee($inKind->receipt_number);
+
+        $paginationUser = User::factory()->create();
+        for ($index = 1; $index <= 12; $index++) {
+            Contribution::query()->create([
+                'donor_id' => $donor->id, 'created_by' => $paginationUser->id, 'type' => 'cash', 'status' => 'pending',
+                'amount' => 10, 'payment_method' => 'cash', 'received_at' => now()->addSeconds($index),
+            ]);
+        }
+
+        $page = $this->actingAs($paginationUser)->get(route('donations.index', ['type' => 'cash']))->assertOk();
+        $page->assertSee('type=cash&amp;page=2', false);
+    }
+
+    public function test_portal_totals_keep_verified_in_kind_estimates_separate_from_cash(): void
+    {
+        $user = User::factory()->create();
+        $donor = $this->donor();
+        $verifiedCash = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $user->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 5000, 'payment_method' => 'cash', 'received_at' => now(),
+        ]);
+        $inKind = $this->inKindContribution($donor, ['status' => 'verified']);
+        $inKind->items()->create([
+            'name' => 'Rice', 'category' => 'food', 'quantity' => 10, 'unit' => 'sack', 'condition' => 'new', 'estimated_value' => 5000,
+        ]);
+
+        $this->actingAs($user)->get(route('donations.index'))
+            ->assertOk()
+            ->assertSee('Actual Monetary Contributions')
+            ->assertSee('Estimated In-Kind Value')
+            ->assertSee('Informational valuation only; excluded from cash totals.')
+            ->assertSee('Non-Monetary');
+    }
+
+    public function test_financial_ledger_excludes_verified_in_kind_estimates(): void
+    {
+        $user = User::factory()->create();
+        $donor = $this->donor();
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $user->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 5000, 'payment_method' => 'cash', 'received_at' => now(),
+        ]);
+        $inKind = $this->inKindContribution($donor, ['status' => 'verified']);
+        $inKind->items()->create([
+            'name' => 'Rice', 'category' => 'food', 'quantity' => 10, 'unit' => 'sack', 'condition' => 'new', 'estimated_value' => 5000,
+        ]);
+
+        $report = app(\App\Services\Reports\FinancialLedgerReportBuilder::class)->build(now()->year, now()->month);
+
+        $this->assertSame(5000.0, $report['summary']['verified_total']);
+        $this->assertCount(1, $report['ledger']);
+    }
+
     public function test_donations_portal_can_filter_only_pending_cash_for_verification(): void
     {
         $user = User::factory()->create();
         $donor = $this->donor();
 
-        Contribution::query()->create([
+        $pendingCash = Contribution::query()->create([
             'donor_id' => $donor->id,
             'created_by' => $user->id,
             'type' => 'cash',
             'status' => 'pending',
             'amount' => 125,
             'payment_method' => 'cash',
+            'receipt_number' => 'FILTER-PENDING-CASH',
             'received_at' => now(),
         ]);
-        Contribution::query()->create([
+        $verifiedCash = Contribution::query()->create([
             'donor_id' => $donor->id,
             'created_by' => $user->id,
             'type' => 'cash',
             'status' => 'verified',
             'amount' => 350,
             'payment_method' => 'cash',
+            'receipt_number' => 'FILTER-VERIFIED-CASH',
             'received_at' => now(),
         ]);
         Contribution::query()->create([
@@ -140,8 +222,8 @@ class DonationsPortalTest extends TestCase
         ]));
 
         $response->assertOk()
-            ->assertSee('125.00')
-            ->assertDontSee('350.00');
+            ->assertSee($pendingCash->receipt_number)
+            ->assertDontSee($verifiedCash->receipt_number);
     }
 
     public function test_donation_portal_filters_in_kind_contributions_by_date_donor_item_and_category(): void
@@ -212,7 +294,7 @@ class DonationsPortalTest extends TestCase
 
         $this->actingAs($user)->get(route('donations.index'))
             ->assertOk()
-            ->assertSee(route('donations.create'), false)
+            ->assertSee(route('donations.type-selection'), false)
             ->assertSee(route('donors.index', ['from' => 'donations']), false)
             ->assertDontSee('log-contribution-dialog');
 
@@ -231,6 +313,37 @@ class DonationsPortalTest extends TestCase
         $this->actingAs($user)->get(route('donors.index', ['from' => 'donations']))
             ->assertOk()
             ->assertSee('Back to Donations Portal');
+    }
+
+    public function test_add_donation_opens_a_type_picker_and_reuses_each_existing_form(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get(route('donations.index'))
+            ->assertOk()
+            ->assertSee(route('donations.type-selection'), false);
+
+        $this->actingAs($user)->get(route('donations.type-selection'))
+            ->assertOk()
+            ->assertSee('MONETARY DONATION')
+            ->assertSee('NON-MONETARY DONATION')
+            ->assertSee('Select Monetary Donation')
+            ->assertSee('Select Non-Monetary Donation')
+            ->assertSee(route('donations.create.type', 'cash'), false)
+            ->assertSee(route('donations.create.type', 'in_kind'), false)
+            ->assertSee(route('donations.index'), false);
+
+        $this->actingAs($user)->get(route('donations.create.type', 'cash'))
+            ->assertOk()
+            ->assertSee('name="donation_type" value="cash"', false)
+            ->assertSee('data-contribution-section="cash"', false)
+            ->assertSee('Back to Donation Type Selection');
+
+        $this->actingAs($user)->get(route('donations.create.type', 'in_kind'))
+            ->assertOk()
+            ->assertSee('name="donation_type" value="in_kind"', false)
+            ->assertSee('data-contribution-section="in_kind"', false)
+            ->assertSee('Back to Donation Type Selection');
     }
 
     public function test_anonymous_cash_and_in_kind_donations_reuse_one_system_donor(): void
@@ -257,7 +370,7 @@ class DonationsPortalTest extends TestCase
         $this->assertSame(1, Donor::query()->where('full_name', 'Anonymous')->count());
         $inKind = Contribution::query()->where('type', 'in_kind')->firstOrFail();
         $item = ContributionItem::query()->where('contribution_id', $inKind->id)->firstOrFail();
-        $this->assertDatabaseHas('inventory_stock_movements', ['contribution_item_id' => $item->id]);
+        $this->assertDatabaseMissing('inventory_stock_movements', ['contribution_item_id' => $item->id]);
     }
 
     public function test_system_anonymous_placeholder_is_hidden_from_donor_management_and_selectors(): void
@@ -297,6 +410,32 @@ class DonationsPortalTest extends TestCase
             ->assertOk()
             ->assertSee('data-custom-select-empty-label="Anonymous donation"', false)
             ->assertSee('<option value="">Anonymous donation</option>', false);
+    }
+
+    public function test_donor_select_is_a_single_searchable_combobox(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('donations.create'))
+            ->assertOk()
+            ->assertSee('data-custom-select-combobox', false)
+            ->assertSee('id="cash_donor_id"', false)
+            ->assertSee('role="combobox"', false)
+            ->assertDontSee('id="cash_donor_id-search"', false);
+    }
+
+    public function test_add_item_category_uses_the_custom_trigger_as_the_only_labeled_control(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('donations.create'))
+            ->assertOk()
+            ->assertSee('for="item_modal_category"', false)
+            ->assertSee('id="item_modal_category"', false)
+            ->assertSee('id="item_modal_category-native"', false)
+            ->assertSee('class="sr-only pointer-events-none"', false);
     }
 
     public function test_admin_can_approve_a_pending_cash_contribution_from_donations_portal(): void
@@ -408,6 +547,7 @@ class DonationsPortalTest extends TestCase
             'payment_method' => 'check',
             ...$this->cashDocuments(12500),
             'check_number' => 'CHK-1001',
+            'instrument_type' => 'regular_cheque',
             'bank_name' => 'LANDBANK',
             'check_date' => now()->toDateString(),
             'check_photo' => UploadedFile::fake()->createWithContent(

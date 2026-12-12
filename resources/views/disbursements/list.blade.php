@@ -2,7 +2,6 @@
 
 @section('title', 'Fund Requests')
 @section('page-title', 'Fund Requests')
-@section('page-subtitle', 'Track requests from submission through approval and payment.')
 
 @section('content')
     <div class="space-y-4">
@@ -10,7 +9,7 @@
             <div class="min-w-0 lg:max-w-sm lg:flex-1">
                 <div class="relative">
                     <x-icon name="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input id="fund-request-search" name="search" type="search" value="{{ $fundRequestSearch }}" placeholder="Search fund requests" autocomplete="off" aria-label="Search fund requests" class="ui-control block h-10 w-full border-2 border-slate-300 bg-white py-2 pl-9 pr-3 shadow-sm transition placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20">
+                    <input id="fund-request-search" name="search" type="search" value="{{ $fundRequestSearch }}" placeholder="Search Recipient / Payee" autocomplete="off" aria-label="Search Recipient / Payee" class="ui-control block h-10 w-full border-2 border-slate-300 bg-white py-2 pl-9 pr-3 shadow-sm transition placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20">
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -20,6 +19,11 @@
                     <option value="approved" @selected($fundRequestStatus === 'approved')>Approved</option>
                     <option value="rejected" @selected($fundRequestStatus === 'rejected')>Rejected</option>
                     <option value="cancelled" @selected($fundRequestStatus === 'cancelled')>Cancelled</option>
+                </select>
+                <select id="fund-request-type" name="request_type" aria-label="Request type" onchange="this.form.submit()" class="ui-control ui-select--compact h-10 w-44 py-2">
+                    <option value="">All request types</option>
+                    <option value="emergency" @selected($fundRequestType === 'emergency')>Emergency</option>
+                    <option value="non_emergency" @selected($fundRequestType === 'non_emergency')>Non-Emergency</option>
                 </select>
                 @can('create', \App\Models\CashDisbursement::class)
                     <a href="{{ route('disbursements.create') }}" class="ui-button ui-button--primary w-auto whitespace-nowrap">Create Fund Request</a>

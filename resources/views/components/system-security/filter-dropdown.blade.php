@@ -7,6 +7,7 @@
     label="Filter activity by action"
     compact
     data-security-action-filter
+    aria-label="Filter security activity by action"
 >
     <option value="" @selected(blank($selected))>All Actions</option>
     @foreach ($actions as $value => $label)

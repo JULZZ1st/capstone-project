@@ -128,7 +128,7 @@ class DonorGivingSummaryReportTest extends TestCase
         return Contribution::query()->create(array_merge([
             'donor_id' => $donor->id,
             'type' => 'cash',
-            'status' => 'received',
+            'status' => 'verified',
             'amount' => 1000,
             'payment_method' => 'cash',
             'reference_number' => 'REF-'.random_int(100000, 999999),
@@ -141,7 +141,7 @@ class DonorGivingSummaryReportTest extends TestCase
         return Contribution::query()->create(array_merge([
             'donor_id' => $donor->id,
             'type' => 'in_kind',
-            'status' => 'received',
+            'status' => 'verified',
             'amount' => null,
             'received_at' => now(),
         ], $overrides));

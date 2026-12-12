@@ -27,6 +27,7 @@ class BankLedgerEntry extends Model
         'payment_method',
         'status',
         'matched_contribution_id',
+        'cashbook_bank_deposit_id',
         'matched_by',
         'matched_at',
         'reconciled_by',
@@ -34,6 +35,14 @@ class BankLedgerEntry extends Model
         'notes',
         'discrepancy_amount',
         'discrepancy_reason',
+        'supporting_document_path',
+        'supporting_document_original_name',
+        'supporting_document_mime_type',
+        'supporting_document_size',
+        'supporting_document_path',
+        'supporting_document_original_name',
+        'supporting_document_mime_type',
+        'supporting_document_size',
     ];
 
     protected function casts(): array
@@ -50,6 +59,11 @@ class BankLedgerEntry extends Model
     public function matchedContribution(): BelongsTo
     {
         return $this->belongsTo(Contribution::class, 'matched_contribution_id');
+    }
+
+    public function cashbookBankDeposit(): BelongsTo
+    {
+        return $this->belongsTo(CashbookBankDeposit::class);
     }
 
     public function matcher(): BelongsTo

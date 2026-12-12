@@ -60,6 +60,14 @@ class CreateReconciliationDiscrepancyRequest extends FormRequest
                 $validator->errors()->add('type', 'Choose a discrepancy reason that matches this record.');
             }
 
+            if ($this->filled('bank_ledger_entry_id')) {
+                $entry = BankLedgerEntry::query()->find($this->integer('bank_ledger_entry_id'));
+                $bankCharge = $entry && in_array(strtolower((string) $entry->payment_method), ['bank_charge', 'bank_fee', 'service_charge'], true);
+                if ($bankCharge && $type !== 'bank_charge') {
+                    $validator->errors()->add('type', 'This bank transaction is identified as a service charge or fee and must use Bank Service Charge / Fee.');
+                }
+            }
+
             if ($type !== 'other' && $this->filled('custom_type')) {
                 $validator->errors()->add('custom_type', 'Specify a custom type only when Others is selected.');
             }

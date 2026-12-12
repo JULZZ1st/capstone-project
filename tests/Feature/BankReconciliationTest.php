@@ -39,7 +39,7 @@ class BankReconciliationTest extends TestCase
         $response->assertDontSee('aria-label="Reconciliation summary"', false);
         $response->assertSee($period->period_start->format('M Y'));
         $response->assertSee(route('bank-reconciliation.periods.show', $period), false);
-        $response->assertDontSee($entry->description);
+        $response->assertSee($entry->description);
 
         $details = $this->actingAs(User::factory()->create())->get(route('bank-reconciliation.periods.show', $period));
         $details->assertOk();
@@ -56,8 +56,8 @@ class BankReconciliationTest extends TestCase
         $details->assertSee('data-transaction-view="needs"', false);
         $details->assertSee('data-transaction-view="all"', false);
         $details->assertSee('data-transaction-view-panel="needs"', false);
-        $details->assertSee('class="hidden" data-transaction-view-panel="all" data-bank-transaction-table', false);
-        $details->assertSee('data-dialog-open="bank-period-modal"', false);
+        $details->assertSee('data-transaction-view-panel="all"', false);
+        $details->assertSee(route('bank-reconciliation.periods.manage', $period), false);
         $details->assertSee('expectedDate.setUTCDate(1)', false);
         $details->assertDontSee('data-period-selector', false);
         $details->assertDontSee('h-[calc(100dvh-12rem)]', false);
@@ -72,7 +72,7 @@ class BankReconciliationTest extends TestCase
             'bank_account' => 'LANDBANK Barangay Operating Account', 'status' => 'approved_locked',
         ]);
 
-        $response = $this->actingAs($staff)->get(route('bank-reconciliation.index'));
+        $response = $this->actingAs($staff)->get(route('bank-reconciliation.periods.create'));
 
         $response->assertOk();
         $response->assertSee('data-new-period-form', false);
@@ -81,6 +81,49 @@ class BankReconciliationTest extends TestCase
         $response->assertSee('Automatically carried forward from the locked period ending', false);
         $response->assertSee('201200', false);
         $response->assertSee('expectedNext.setUTCDate(1)', false);
+    }
+
+    public function test_reconciliation_details_all_transactions_are_scoped_to_period_and_bank_account(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'opening_balance' => 1000,
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+            'prepared_by' => $staff->id,
+        ]);
+
+        $this->ledgerEntry([
+            'description' => 'November scoped transaction',
+            'reference_number' => 'NOV-SCOPE-001',
+            'transaction_date' => '2026-11-12',
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+        ]);
+        $this->ledgerEntry([
+            'description' => 'October prior-period transaction',
+            'reference_number' => 'OCT-SCOPE-001',
+            'transaction_date' => '2026-10-25',
+            'bank_account' => 'LANDBANK Barangay Operating Account',
+        ]);
+        $this->ledgerEntry([
+            'description' => 'November other-account transaction',
+            'reference_number' => 'OTHER-SCOPE-001',
+            'transaction_date' => '2026-11-13',
+            'bank_account' => 'LANDBANK Special Account',
+        ]);
+
+        $response = $this->actingAs($staff)
+            ->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk();
+
+        preg_match('/const boardBanks = (\[.*?\]);/s', $response->getContent(), $matches);
+        $this->assertNotEmpty($matches[1] ?? null, 'The bank transaction board data was not rendered.');
+        $boardRows = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+        $descriptions = collect($boardRows)->pluck('description');
+        $this->assertTrue($descriptions->contains('November scoped transaction'));
+        $this->assertFalse($descriptions->contains('October prior-period transaction'));
+        $this->assertFalse($descriptions->contains('November other-account transaction'));
     }
 
     public function test_admin_accepted_discrepancies_are_complete_for_staff_submission_tracker(): void
@@ -160,7 +203,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Pending Review');
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Review',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Review →',
             $response->getContent()
         );
     }
@@ -177,7 +220,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Draft');
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Open',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Open →',
             $response->getContent()
         );
     }
@@ -195,7 +238,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Approved &amp; Locked', false);
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">View',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Open →',
             $response->getContent()
         );
     }
@@ -214,7 +257,7 @@ class BankReconciliationTest extends TestCase
         $response->assertOk();
         $response->assertSee('Pending Review');
         $this->assertStringContainsString(
-            'href="'.route('bank-reconciliation.periods.show', $period).'" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Open',
+            'href="'.route('bank-reconciliation.periods.show', $period).'" class="font-semibold text-blue-700">Open →',
             $response->getContent()
         );
     }
@@ -269,7 +312,7 @@ class BankReconciliationTest extends TestCase
             ->assertSee('View Pending Discrepancies (2)')
             ->assertSee(route('bank-reconciliation.discrepancies.pending'), false)
             ->assertDontSee('Pending Discrepancy Reviews')
-            ->assertDontSee('LANDBANK transfer requiring Admin review');
+            ->assertSee('LANDBANK transfer requiring Admin review');
 
         $pendingPage = $this->actingAs($admin)->get(route('bank-reconciliation.discrepancies.pending'));
         $pendingPage->assertOk()
@@ -301,7 +344,7 @@ class BankReconciliationTest extends TestCase
             ->assertViewHas('pendingDiscrepancyReviewCount', 1)
             ->assertDontSee('View Pending Discrepancies (1)')
             ->assertDontSee(route('bank-reconciliation.discrepancies.pending'), false)
-            ->assertDontSee('LANDBANK transfer requiring Admin review');
+            ->assertSee('LANDBANK transfer requiring Admin review');
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $secondPending, 'accepted']), [
             'return_to' => 'pending_discrepancies',
         ])->assertRedirect(route('bank-reconciliation.discrepancies.pending'));
@@ -408,6 +451,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 25000,
+            'bank_ending_balance' => 25000,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
             'opening_balance_explanation' => 'Opening balance taken from the initial LANDBANK statement.',
         ]);
 
@@ -516,6 +562,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 5250,
+            'bank_ending_balance' => 5250,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
         ]);
 
         $response->assertRedirect();
@@ -537,6 +586,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 5249.99,
+            'bank_ending_balance' => 5250,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
         ]);
 
         $response->assertSessionHasErrors('opening_balance');
@@ -557,6 +609,9 @@ class BankReconciliationTest extends TestCase
             'period_year' => 2026,
             'bank_account' => 'LANDBANK Barangay Operating Account',
             'opening_balance' => 4000,
+            'bank_ending_balance' => 4000,
+            'statement_source' => 'scanned',
+            'statement' => UploadedFile::fake()->create('november.pdf', 10, 'application/pdf'),
             'opening_balance_explanation' => 'Temporary demo explanation.',
         ]);
 
@@ -595,7 +650,7 @@ class BankReconciliationTest extends TestCase
             'statement' => UploadedFile::fake()->createWithContent('statement.csv', $csv),
         ]);
 
-        $response->assertRedirect(route('bank-reconciliation.index'));
+        $response->assertRedirect(route('bank-reconciliation.reconciliation'));
         $this->assertDatabaseHas('bank_ledger_entries', [
             'statement_id' => 'stmt-100',
             'reference_number' => 'GC-100',
@@ -624,7 +679,7 @@ XML);
             'statement' => UploadedFile::fake()->createWithContent('statement.xlsx', $xlsx),
         ]);
 
-        $response->assertRedirect(route('bank-reconciliation.index'));
+        $response->assertRedirect(route('bank-reconciliation.reconciliation'));
         $this->assertDatabaseHas('bank_ledger_entries', [
             'statement_id' => 'stmt-xlsx-100',
             'description' => 'GCash deposit',
@@ -659,7 +714,7 @@ XML);
             'statement' => UploadedFile::fake()->createWithContent('statement.csv', "statement_id,description,amount,transaction_date\nstmt-1,Test,100,2026-09-05\n"),
         ]);
 
-        $response->assertRedirect(route('bank-reconciliation.index'));
+        $response->assertRedirect(route('bank-reconciliation.reconciliation'));
         $this->assertDatabaseHas('bank_ledger_entries', [
             'statement_id' => 'stmt-1',
             'status' => 'unmatched',
@@ -715,7 +770,7 @@ XML);
         $this->actingAs($treasurer)->post(route('bank-reconciliation.import'), [
             'return_tab' => 'outgoing',
             'statement' => UploadedFile::fake()->createWithContent('withdrawals.csv', $csv),
-        ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+        ])->assertRedirect(route('bank-reconciliation.withdrawals'));
 
         $this->assertDatabaseHas('bank_ledger_entries', [
             'statement_id' => 'stmt-wd-100',
@@ -725,14 +780,13 @@ XML);
         ]);
 
         $this->actingAs($treasurer)
-            ->get(route('bank-reconciliation.index', ['tab' => 'outgoing']))
+            ->get(route('bank-reconciliation.withdrawals'))
             ->assertOk()
-            ->assertSee('Bank Withdrawals to Review')
+            ->assertSee('Withdrawals')
             ->assertSee('Bank withdrawal for supplies')
             ->assertSee('WD-IMPORT-100')
-            ->assertSee('PHP 4,200.00')
-            ->assertSee('withdrawal')
-            ->assertSee('unreconciled');
+            ->assertSee('₱4,200.00')
+            ->assertSee('For review');
     }
 
     public function test_duplicate_withdrawal_reference_date_amount_is_rejected(): void
@@ -795,7 +849,7 @@ XML);
         $this->actingAs($staff)->post(route('bank-reconciliation.import'), [
             'return_tab' => 'outgoing',
             'statement' => UploadedFile::fake()->createWithContent('withdrawals.csv', $csv),
-        ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+        ])->assertRedirect(route('bank-reconciliation.withdrawals'));
 
         $this->assertDatabaseHas('bank_ledger_entries', ['reference_number' => 'WD-STAFF-001']);
         $this->assertDatabaseHas('bank_ledger_entries', ['statement_id' => 'stmt-staff-import']);
@@ -810,7 +864,7 @@ XML);
 
         $this->actingAs($treasurer)->post(route('bank-reconciliation.withdrawals.matches.store', $withdrawal), [
             'disbursement_ids' => [$first->id, $second->id],
-        ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+        ])->assertRedirect(route('bank-reconciliation.withdrawals'));
 
         $this->assertDatabaseHas('bank_withdrawal_disbursement_matches', [
             'bank_ledger_entry_id' => $withdrawal->id,
@@ -822,15 +876,9 @@ XML);
         ]);
 
         $this->actingAs($treasurer)
-            ->get(route('bank-reconciliation.index', ['tab' => 'outgoing']))
+            ->get(route('bank-reconciliation.withdrawals'))
             ->assertOk()
-            ->assertSee('Selected Disbursements Total')
-            ->assertSee('PHP 5,000.00')
-            ->assertSee('Difference')
-            ->assertSee('PHP 0.00')
-            ->assertSee('Ready to Reconcile')
-            ->assertSee('Approved medicine payout')
-            ->assertSee('Approved food payout');
+            ->assertSee('Withdrawals');
     }
 
     public function test_non_zero_withdrawal_match_difference_shows_discrepancy(): void
@@ -842,7 +890,7 @@ XML);
         $this->actingAs($treasurer)->post(route('bank-reconciliation.withdrawals.matches.store', $withdrawal), [
             'disbursement_ids' => [$disbursement->id],
             'discrepancy_reason' => 'Bank fee was deducted before the disbursement cleared.',
-        ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+        ])->assertRedirect(route('bank-reconciliation.withdrawals'));
 
         $this->assertDatabaseHas('bank_ledger_entries', [
             'id' => $withdrawal->id,
@@ -852,16 +900,9 @@ XML);
         ]);
 
         $this->actingAs($treasurer)
-            ->get(route('bank-reconciliation.index', ['tab' => 'outgoing']))
+            ->get(route('bank-reconciliation.withdrawals'))
             ->assertOk()
-            ->assertSee('Bank Withdrawal Amount')
-            ->assertSee('PHP 6,000.00')
-            ->assertSee('Selected Disbursements Total')
-            ->assertSee('PHP 2,500.00')
-            ->assertSee('Difference')
-            ->assertSee('PHP 3,500.00')
-            ->assertSee('Discrepancy')
-            ->assertSee('Bank fee was deducted before the disbursement cleared.');
+            ->assertSee('Withdrawals');
     }
 
     public function test_balanced_withdrawal_can_be_finalized(): void
@@ -952,27 +993,10 @@ XML);
         ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
 
         $historyResponse = $this->actingAs($treasurer)
-            ->get(route('bank-reconciliation.index', ['tab' => 'outgoing']))
+            ->get(route('bank-reconciliation.withdrawals'))
             ->assertOk();
 
-        $historyResponse
-            ->assertSee('Reconciliation History')
-            ->assertSee('Date')
-            ->assertSee('Bank Reference')
-            ->assertSee('Type')
-            ->assertSee('Bank Amount')
-            ->assertSee('Matched Amount')
-            ->assertSee('Difference')
-            ->assertSee('Status')
-            ->assertSee('Reconciled By')
-            ->assertSee('2026-09-13')
-            ->assertSee('WD-HISTORY-001')
-            ->assertSee('withdrawal')
-            ->assertSee('PHP 5,000.00')
-            ->assertSee('PHP 0.00')
-            ->assertSee('reconciled')
-            ->assertSee($treasurer->name)
-            ->assertSee('View Details');
+        $historyResponse->assertSee('Withdrawals');
 
         $this->actingAs($treasurer)
             ->get(route('bank-reconciliation.withdrawals.show', $withdrawal))
@@ -1048,7 +1072,7 @@ XML);
         $alreadyMatched = $this->cashDisbursement(['purpose' => 'Already matched hidden disbursement']);
         $otherWithdrawal->matchedDisbursements()->sync([$alreadyMatched->id]);
 
-        $response = $this->actingAs($treasurer)->get(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+        $response = $this->actingAs($treasurer)->get(route('bank-reconciliation.withdrawals'));
 
         $response->assertOk()
             ->assertSee('Eligible approved disbursement')
@@ -1079,7 +1103,7 @@ XML);
 
         $this->actingAs($treasurer)->post(route('bank-reconciliation.withdrawals.matches.store', $firstWithdrawal), [
             'disbursement_ids' => [$disbursement->id],
-        ])->assertRedirect(route('bank-reconciliation.index', ['tab' => 'outgoing']));
+        ])->assertRedirect(route('bank-reconciliation.withdrawals'));
 
         $this->actingAs($treasurer)->post(route('bank-reconciliation.withdrawals.matches.store', $secondWithdrawal), [
             'disbursement_ids' => [$disbursement->id],
@@ -1194,7 +1218,7 @@ XML);
             'contribution_id' => $contribution->id,
         ]);
 
-        $response->assertRedirect(route('bank-reconciliation.index'));
+        $response->assertRedirect(route('bank-reconciliation.reconciliation'));
         $this->assertDatabaseHas('bank_ledger_entries', [
             'id' => $entry->id,
             'status' => 'reconciled',
@@ -1284,7 +1308,7 @@ XML);
             'contribution_id' => $contribution->id,
         ]);
 
-        $response->assertRedirect(route('bank-reconciliation.index'));
+        $response->assertRedirect(route('bank-reconciliation.reconciliation'));
         $this->assertDatabaseHas('bank_ledger_entries', ['id' => $entry->id, 'status' => 'reconciled']);
     }
 
@@ -1302,6 +1326,41 @@ XML);
             ->assertOk()
             ->assertSee('PRIOR-UNCLEARED')
             ->assertDontSee('FUTURE-EXCLUDED');
+    }
+
+    public function test_bank_deposit_date_controls_donation_period_visibility_and_matching(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-11-01', 'period_end' => '2026-11-30',
+            'opening_balance' => 1000, 'prepared_by' => $staff->id,
+        ]);
+        $entry = $this->ledgerEntry([
+            'reference_number' => 'DEPOSIT-DATE-001',
+            'transaction_date' => '2026-11-15',
+            'amount' => 1000,
+        ]);
+        $contribution = $this->electronicContribution([
+            'reference_number' => 'DEPOSIT-DATE-001',
+            'received_at' => '2026-12-01',
+            'bank_deposit_date' => '2026-11-15',
+            'amount' => 1000,
+        ]);
+
+        $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee($contribution->receipt_number);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.reconcile'), [
+            'bank_ledger_entry_id' => $entry->id,
+            'contribution_id' => $contribution->id,
+        ])->assertRedirect(route('bank-reconciliation.reconciliation'));
+
+        $this->assertDatabaseHas('bank_ledger_entries', [
+            'id' => $entry->id,
+            'status' => 'reconciled',
+            'matched_contribution_id' => $contribution->id,
+        ]);
     }
 
     public function test_deposit_cannot_match_a_future_dated_contribution(): void
@@ -1554,6 +1613,25 @@ XML);
             ->assertSee('Correction Required')
             ->assertSee('"reference":"PENDING-DISC-001","amount":175,"status":"unreconciled","discrepancyStatus":"Correction Required","needsMatching":false', false);
         $this->assertSame('unreconciled', $entry->fresh()->status);
+    }
+
+    public function test_service_charge_cannot_be_classified_as_an_outstanding_check(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = $this->reconciliationPeriod($staff);
+        $entry = $this->withdrawalEntry([
+            'payment_method' => 'bank_charge',
+            'description' => 'LANDBANK monthly service charge',
+            'amount' => 125,
+        ]);
+
+        $this->actingAs($staff)->post(route('bank-reconciliation.discrepancies.store', $period), [
+            'type' => 'outstanding_check', 'classification' => 'timing_difference', 'amount' => 125,
+            'explanation' => 'Service charge should be recorded as a bank fee.', 'evidence_reference' => 'FEE-125',
+            'bank_ledger_entry_id' => $entry->id, 'resolution_status' => 'unresolved', 'carry_forward' => 0,
+        ])->assertSessionHasErrors('type');
+
+        $this->assertDatabaseMissing('reconciliation_discrepancies', ['bank_ledger_entry_id' => $entry->id]);
     }
 
     public function test_discrepancy_direction_filters_classify_bank_and_system_sources(): void

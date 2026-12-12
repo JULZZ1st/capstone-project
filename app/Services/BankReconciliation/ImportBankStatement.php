@@ -2,8 +2,10 @@
 
 namespace App\Services\BankReconciliation;
 
+use App\Exceptions\DuplicateBankTransactionsException;
 use App\Models\BankLedgerEntry;
 use App\Models\BankReconciliation;
+use App\Models\CashbookBankDeposit;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -30,30 +32,74 @@ class ImportBankStatement
             throw ValidationException::withMessages(['statement' => 'The bank statement contains no data rows.']);
         }
 
+        $preparedRows = [];
+        $duplicates = [];
+        $seenStatementIds = [];
+        $seenFingerprints = [];
+
+        foreach ($rows as $index => $row) {
+            $data = $this->normalize($row, $index + 2);
+            $data['bank_account'] = $period?->bank_account ?? config('bank_reconciliation.bank_accounts.0');
+            $this->periodGuard->assertMutableDate($data['transaction_date']);
+            if ($period !== null && ! Carbon::parse($data['transaction_date'])->betweenIncluded($period->period_start, $period->period_end)) {
+                $rowNumber = $index + 2;
+                throw ValidationException::withMessages([
+                    'statement' => "Transaction on row {$rowNumber} falls outside the selected reconciliation period.",
+                ]);
+            }
+
+            $preparedRows[] = $data;
+            $statementId = (string) $data['statement_id'];
+            $fingerprint = $this->duplicateFingerprint($data);
+            $existingByStatement = BankLedgerEntry::query()->where('statement_id', $statementId)->first();
+            $cashbookDeposit = CashbookBankDeposit::query()
+                ->where('bank_account', $data['bank_account'])
+                ->whereDate('deposit_date', $data['transaction_date'])
+                ->where('amount', (float) $data['amount'])
+                ->where('reference_number', $data['reference_number'])
+                ->first();
+
+            if ($existingByStatement !== null) {
+                $duplicates[] = $this->duplicateDetails($data, 'Statement ID already imported.', $existingByStatement, $index + 2);
+            } elseif (isset($seenStatementIds[$statementId])) {
+                $duplicates[] = $this->duplicateDetails($data, 'Duplicate statement ID in the uploaded statement; matches row '.$seenStatementIds[$statementId].'.', null, $index + 2);
+            } elseif ($cashbookDeposit === null && ($existing = $this->findDuplicateEntry($data)) !== null) {
+                $duplicates[] = $this->duplicateDetails($data, 'Matching transaction already exists with the same type, date, amount, and reference.', $existing, $index + 2);
+            } elseif (isset($seenFingerprints[$fingerprint])) {
+                $duplicates[] = $this->duplicateDetails($data, 'Duplicate transaction in the uploaded statement; matches row '.$seenFingerprints[$fingerprint].'.', null, $index + 2);
+            }
+
+            $seenStatementIds[$statementId] ??= $index + 2;
+            $seenFingerprints[$fingerprint] ??= $index + 2;
+        }
+
+        if ($duplicates !== []) {
+            throw DuplicateBankTransactionsException::make($duplicates, count($preparedRows));
+        }
+
         $created = 0;
 
-        DB::transaction(function () use ($rows, &$created, $user, $period) {
-            foreach ($rows as $index => $row) {
-                $data = $this->normalize($row, $index + 2);
-                $data['bank_account'] = $period?->bank_account ?? config('bank_reconciliation.bank_accounts.0');
-                $this->periodGuard->assertMutableDate($data['transaction_date']);
-                if ($period !== null && ! Carbon::parse($data['transaction_date'])->betweenIncluded($period->period_start, $period->period_end)) {
-                    $rowNumber = $index + 2;
-                    throw ValidationException::withMessages([
-                        'statement' => "Transaction on row {$rowNumber} falls outside the selected reconciliation period.",
-                    ]);
-                }
-
+        DB::transaction(function () use ($preparedRows, &$created, $user, $period) {
+            foreach ($preparedRows as $data) {
                 if (BankLedgerEntry::query()->where('statement_id', $data['statement_id'])->exists()) {
                     throw ValidationException::withMessages([
                         'statement' => "Statement ID {$data['statement_id']} is already imported.",
                     ]);
                 }
 
-                if ($this->isDuplicateEntry($data)) {
-                    throw ValidationException::withMessages([
-                        'statement' => 'A matching bank entry already exists on row '.($index + 2).'.',
-                    ]);
+                $cashbookDeposit = CashbookBankDeposit::query()
+                    ->where('bank_account', $data['bank_account'])
+                    ->whereDate('deposit_date', $data['transaction_date'])
+                    ->where('amount', (float) $data['amount'])
+                    ->where('reference_number', $data['reference_number'])
+                    ->first();
+                if ($cashbookDeposit !== null && ($ledger = $cashbookDeposit->bankLedgerEntry()->lockForUpdate()->first()) !== null) {
+                    $ledger->forceFill([
+                        'statement_id' => $data['statement_id'], 'description' => $data['description'],
+                        'reference_number' => $data['reference_number'], 'payment_method' => $data['payment_method'],
+                    ])->save();
+                    $created++;
+                    continue;
                 }
 
                 BankLedgerEntry::query()->create($data);
@@ -84,6 +130,10 @@ class ImportBankStatement
 
     private function rows(UploadedFile $file): array
     {
+        if (strtolower($file->getClientOriginalExtension()) === 'xls') {
+            throw ValidationException::withMessages(['statement' => 'Legacy .xls files are not supported. Convert the statement to .xlsx or .csv before uploading.']);
+        }
+
         return strtolower($file->getClientOriginalExtension()) === 'xlsx'
             ? $this->xlsxRows($file->getRealPath())
             : $this->csvRows($file->getRealPath());
@@ -294,13 +344,47 @@ class ImportBankStatement
 
     private function isDuplicateEntry(array $data): bool
     {
+        return $this->findDuplicateEntry($data) !== null;
+    }
+
+    private function findDuplicateEntry(array $data): ?BankLedgerEntry
+    {
         $query = BankLedgerEntry::query()
             ->where('transaction_type', $data['transaction_type'])
             ->whereDate('transaction_date', $data['transaction_date'])
             ->where('amount', (float) $data['amount']);
 
         return filled($data['reference_number'])
-            ? $query->where('reference_number', $data['reference_number'])->exists()
-            : $query->where('description', $data['description'])->exists();
+            ? $query->where('reference_number', $data['reference_number'])->first()
+            : $query->where('description', $data['description'])->first();
+    }
+
+    private function duplicateFingerprint(array $data): string
+    {
+        return implode('|', [
+            $data['transaction_type'],
+            $data['transaction_date'],
+            number_format((float) $data['amount'], 2, '.', ''),
+            $data['reference_number'] ?: $data['description'],
+        ]);
+    }
+
+    private function duplicateDetails(array $data, string $reason, ?BankLedgerEntry $existing, int $rowNumber): array
+    {
+        return [
+            'row' => $rowNumber,
+            'transaction_date' => $data['transaction_date'],
+            'reference_number' => $data['reference_number'] ?: $data['statement_id'],
+            'transaction_type' => $data['transaction_type'],
+            'amount' => (float) $data['amount'],
+            'reason' => $reason,
+            'existing_record' => $existing ? [
+                'id' => $existing->id,
+                'statement_id' => $existing->statement_id,
+                'reference_number' => $existing->reference_number,
+                'transaction_date' => $existing->transaction_date?->toDateString(),
+                'description' => $existing->description,
+            ] : null,
+        ];
     }
 }

@@ -14,17 +14,17 @@ class InventoryUnitPolicy
 
     public function create(User $user): bool
     {
-        return $this->active($user) && $user->hasRole('admin');
+        return $this->active($user) && $user->hasRole('staff');
     }
 
     public function update(User $user, InventoryUnit $inventoryUnit): bool
     {
-        return $this->sameWorkspace($user, $inventoryUnit) && $user->hasRole('admin');
+        return $this->sameWorkspace($user, $inventoryUnit) && $user->hasRole('staff');
     }
 
     public function delete(User $user, InventoryUnit $inventoryUnit): bool
     {
-        return $this->sameWorkspace($user, $inventoryUnit) && $user->hasRole('admin');
+        return $this->sameWorkspace($user, $inventoryUnit) && $user->hasRole('staff');
     }
 
     private function active(User $user): bool { return app(\App\Support\Workspaces\WorkspaceAuthorizer::class)->hasActiveWorkspace(); }
