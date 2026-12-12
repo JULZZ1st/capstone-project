@@ -22,8 +22,7 @@ class SystemSecurityAdministrationTest extends TestCase
         $response = $this->actingAs($admin)->get(route('system-security.index'));
 
         $response->assertOk();
-        $response->assertSee('System Administration');
-        $response->assertDontSee('Create and maintain Admin and Staff accounts using fixed role-based access.');
+        $response->assertSee('Staff Account Management');
         $response->assertSee('Create Staff Account');
         $response->assertSee('Security Activity Trail');
         $response->assertSee('Admin and staff accounts', false);
@@ -91,6 +90,39 @@ class SystemSecurityAdministrationTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Reviewed administrative security permissions.');
+    }
+
+    public function test_admin_can_filter_security_activity_events_by_date_range(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $this->seed(SystemSecuritySeeder::class);
+        SecurityActivityEvent::query()->create([
+            'user_id' => $admin->id,
+            'actor_id' => $admin->id,
+            'action' => 'date_range_inside',
+            'summary' => 'Activity inside selected date range.',
+            'ip_address' => '10.0.0.15',
+            'occurred_at' => '2026-01-15 12:00:00',
+        ]);
+        SecurityActivityEvent::query()->create([
+            'user_id' => $admin->id,
+            'actor_id' => $admin->id,
+            'action' => 'date_range_outside',
+            'summary' => 'Activity outside selected date range.',
+            'ip_address' => '10.0.0.15',
+            'occurred_at' => '2026-02-15 12:00:00',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('system-security.index', [
+            'date_from' => '2026-01-01',
+            'date_to' => '2026-01-31',
+        ]));
+
+        $response->assertOk()
+            ->assertSee('Activity inside selected date range.')
+            ->assertDontSee('Activity outside selected date range.')
+            ->assertSee('name="date_from" value="2026-01-01"', false)
+            ->assertSee('name="date_to" value="2026-01-31"', false);
     }
 
     public function test_ajax_activity_filter_returns_only_the_results_partial(): void
@@ -281,7 +313,6 @@ class SystemSecurityAdministrationTest extends TestCase
         )->assertOk()->assertJsonStructure(['html'])->json('html');
         $this->assertStringContainsString($secondSummary, $ajaxPageTwo);
         $this->assertStringNotContainsString($firstSummary, $ajaxPageTwo);
-
     }
 
     public function test_account_action_panels_use_shared_single_open_behavior(): void

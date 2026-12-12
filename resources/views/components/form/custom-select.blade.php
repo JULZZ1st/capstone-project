@@ -24,7 +24,8 @@
 
     @if($combobox)
         <input
-            id="{{ $id }}"
+            id="{{ $id }}-trigger"
+            aria-label="{{ $label ?? $placeholder }}"
             type="text"
             role="combobox"
             autocomplete="off"

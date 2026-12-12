@@ -45,15 +45,19 @@ function fixture(fetchResponse = async () => jsonResponse({ html: 'updated activ
         dispatchEvent() {},
     };
     const search = { name: 'search', value: 'donor', matches: (selector) => selector === '[name="search"]' };
+    const dateFrom = { name: 'date_from', value: '' };
+    const dateTo = { name: 'date_to', value: '' };
     const staffRole = { name: 'staff_role', value: 'staff' };
     const clearButton = { hidden: false };
     const form = {
         action: 'https://barangay.test/system-security',
-        controls: [staffRole, action, search],
+        controls: [staffRole, action, search, dateFrom, dateTo],
         addEventListener: (name, callback) => { formListeners[name] = callback; },
         querySelector: (selector) => ({
             '[name="action"]': action,
             '[name="search"]': search,
+            '[name="date_from"]': dateFrom,
+            '[name="date_to"]': dateTo,
             '[data-activity-clear]': clearButton,
         })[selector] || null,
     };
@@ -119,7 +123,7 @@ function fixture(fetchResponse = async () => jsonResponse({ html: 'updated activ
     initializeSecurityActivityFilters(document, window);
 
     return {
-        action, calls, clearButton, errorMessage, form, formListeners, loading,
+        action, calls, clearButton, dateFrom, dateTo, errorMessage, form, formListeners, loading,
         results, search, staffRole, timers, window, windowListeners, resultListeners,
         logs,
     };
@@ -184,6 +188,21 @@ test('action changes fetch immediately and clear resets only activity filters', 
     assert.equal(f.action.value, '');
     assert.equal(f.search.value, '');
     assert.equal(f.clearButton.hidden, true);
+});
+
+test('date changes fetch activity results with the selected range', async () => {
+    const f = fixture();
+    f.dateFrom.value = '2026-01-01';
+    f.dateTo.value = '2026-01-31';
+
+    f.formListeners.change({
+        target: { matches: (selector) => selector === '[data-security-date-filter]' },
+    });
+    await flush();
+
+    assert.equal(f.calls.length, 1);
+    assert.match(f.calls[0].url, /date_from=2026-01-01/);
+    assert.match(f.calls[0].url, /date_to=2026-01-31/);
 });
 
 test('search input updates results without adding a history entry for each keystroke', async () => {

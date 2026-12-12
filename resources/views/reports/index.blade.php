@@ -167,17 +167,9 @@
                     <div><label for="report-instrument" class="sr-only">Instrument</label><select id="report-instrument" name="instrument" class="report-filter-select report-filter-select--cheque-control report-filter-select--cheque-instrument" data-report-autosubmit><option value="all">All instruments</option><option value="regular_cheque" @selected(request('instrument') === 'regular_cheque')>Regular cheque</option><option value="pdc" @selected(request('instrument') === 'pdc')>Post-dated cheque (PDC)</option></select></div>
                     <div><label for="report-direction" class="sr-only">Direction</label><select id="report-direction" name="direction" class="report-filter-select report-filter-select--cheque-control report-filter-select--cheque-direction" data-report-autosubmit><option value="all">All directions</option><option value="incoming" @selected(request('direction') === 'incoming')>Incoming</option><option value="outgoing" @selected(request('direction') === 'outgoing')>Outgoing</option></select></div>
                 @endif
-                @if ($tab !== 'reconciliation')
-                    <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Search this report" data-report-search></div>
-                    <div><label for="report-sort" class="block text-xs font-semibold text-slate-600">Sort</label><select id="report-sort" name="sort" class="report-filter-select mt-1" data-report-autosubmit>
-                        @if ($tab === 'philanthropy-roster')
-                            <option value="highest" @selected(!$sort || $sort === 'highest')>Highest Giving</option><option value="lowest" @selected($sort === 'lowest')>Lowest Giving</option><option value="most_contributions" @selected($sort === 'most_contributions')>Most Contributions</option><option value="latest" @selected($sort === 'latest')>Latest Donors</option>
-                        @elseif ($tab === 'inventory')
-                            <option value="name_asc" @selected(!$sort || $sort === 'name_asc')>Name A–Z</option><option value="name_desc" @selected($sort === 'name_desc')>Name Z–A</option><option value="highest" @selected($sort === 'highest')>Highest Stock</option><option value="lowest" @selected($sort === 'lowest')>Lowest Stock</option>
-                        @else
-                            <option value="latest" @selected(!$sort || $sort === 'latest')>Newest first</option><option value="oldest" @selected($sort === 'oldest')>Oldest first</option><option value="highest" @selected($sort === 'highest')>Highest amount</option><option value="lowest" @selected($sort === 'lowest')>Lowest amount</option>
-                        @endif
-                    </select></div>
+                @if ($tab === 'philanthropy-roster')
+                    <div class="min-w-48 flex-1"><label for="report-search" class="block text-xs font-semibold text-slate-600">Search Donor</label><input id="report-search" name="search" type="search" value="{{ $search }}" class="report-filter-input mt-1 w-full" placeholder="Name, email, or phone" data-report-search></div>
+                    <div><label for="report-sort" class="block text-xs font-semibold text-slate-600">Sort</label><select id="report-sort" name="sort" class="report-filter-select mt-1" data-report-autosubmit><option value="highest" @selected(!$sort || $sort === 'highest')>Highest Giving</option><option value="lowest" @selected($sort === 'lowest')>Lowest Giving</option><option value="most_contributions" @selected($sort === 'most_contributions')>Most Contributions</option><option value="latest" @selected($sort === 'latest')>Latest Donors</option></select></div>
                 @endif
             </form>
             @if ($reportType === 'cheque-pdc')

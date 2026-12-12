@@ -6,6 +6,8 @@ use App\Models\Role;
 use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class SystemSecurityStaffAccountTest extends TestCase
@@ -145,6 +147,7 @@ class SystemSecurityStaffAccountTest extends TestCase
             'password_confirmation' => $newPassword,
         ])->assertRedirect(route('dashboard', absolute: false));
         $this->assertDatabaseHas('users', ['email' => $email, 'must_change_password' => false]);
+        $this->assertDatabaseHas('users', ['email' => $email, 'temporary_password_encrypted' => null]);
         $this->post(route('logout'));
         $this->post(route('login.store'), [
             'email' => $email,
@@ -162,6 +165,39 @@ class SystemSecurityStaffAccountTest extends TestCase
             ->get(route('system-security.index'))
             ->assertOk()
             ->assertSee('Generated password unavailable', false);
+    }
+
+    public function test_admin_can_reveal_a_recoverable_temporary_password_without_listing_it(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff', ['temporary_password_encrypted' => Crypt::encryptString('Temporary123!'), 'must_change_password' => true, 'password' => Hash::make('Temporary123!')]);
+
+        $this->actingAs($admin)
+            ->get(route('system-security.index'))
+            ->assertOk()
+            ->assertSee('Temporary Password')
+            ->assertDontSee('Temporary123!', false)
+            ->assertDontSee('temporary_password_encrypted', false);
+
+        $this->actingAs($admin)
+            ->get(route('system-security.users.temporary-password', $staff))
+            ->assertOk()
+            ->assertExactJson(['available' => true, 'password' => 'Temporary123!']);
+    }
+
+    public function test_temporary_password_reveal_is_admin_only_and_reports_unavailable_values(): void
+    {
+        $admin = $this->userWithRole('admin');
+        $staff = $this->userWithRole('staff', ['temporary_password_encrypted' => 'invalid-ciphertext', 'must_change_password' => true]);
+
+        $this->actingAs($this->userWithRole('staff'))
+            ->get(route('system-security.users.temporary-password', $staff))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->get(route('system-security.users.temporary-password', $staff))
+            ->assertOk()
+            ->assertExactJson(['available' => false, 'password' => null]);
     }
 
     public function test_staff_cannot_access_user_management(): void
@@ -435,13 +471,13 @@ class SystemSecurityStaffAccountTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $target->id, 'status' => config('auth_defaults.user_status')]);
     }
 
-    private function userWithRole(string $role): User
+    private function userWithRole(string $role, array $attributes = []): User
     {
         $roleModel = Role::query()->firstOrCreate(
             ['name' => $role],
             ['display_name' => ucfirst($role), 'description' => ucfirst($role).' role']
         );
 
-        return User::factory()->create(['role_id' => $roleModel->id]);
+        return User::factory()->create(array_merge(['role_id' => $roleModel->id], $attributes));
     }
 }

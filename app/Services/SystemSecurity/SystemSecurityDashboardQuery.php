@@ -7,6 +7,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Collection;
 
 class SystemSecurityDashboardQuery
@@ -19,6 +20,9 @@ class SystemSecurityDashboardQuery
                 $filters['staff_role'] ?? null,
                 $filters['staff_status'] ?? null,
             ),
+            'createdStaff' => session('created_staff_id')
+                ? User::query()->find(session('created_staff_id'))
+                : null,
             'activityEvents' => $this->activityEvents($filters),
             'actionOptions' => $this->actionOptions(),
             'filters' => $filters,
@@ -31,7 +35,8 @@ class SystemSecurityDashboardQuery
     private function personnel(?string $search, ?string $role, ?string $status): Collection
     {
         return User::query()
-            ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at', 'temporary_password_encrypted'])
+            ->select(['id', 'role_id', 'first_name', 'last_name', 'name', 'email', 'status', 'last_login_at'])
+            ->selectRaw('temporary_password_encrypted IS NOT NULL as has_temporary_password_record')
             ->with([
                 'role:id,name,display_name',
                 'workspaceMemberships' => fn ($query) => $query
@@ -62,7 +67,7 @@ class SystemSecurityDashboardQuery
 
     public function activityEvents(array $filters): LengthAwarePaginator
     {
-        return SecurityActivityEvent::query()
+        $query = SecurityActivityEvent::query()
             ->select(['id', 'user_id', 'actor_id', 'action', 'summary', 'metadata', 'ip_address', 'occurred_at'])
             ->with([
                 'user:id,name,email,role_id',
@@ -72,6 +77,34 @@ class SystemSecurityDashboardQuery
             ])
             ->action($filters['action'] ?? null)
             ->search($filters['search'] ?? null)
+            ->when($filters['date_from'] ?? null, fn ($query, string $date) => $query->whereDate('occurred_at', '>=', $date))
+            ->when($filters['date_to'] ?? null, fn ($query, string $date) => $query->whereDate('occurred_at', '<=', $date));
+
+        // Middleware keeps the generic request audit record. When a business service
+        // recorded the same event, hide only the redundant display row; the records
+        // remain stored and available through the underlying audit table.
+        $genericActions = ['system_action_succeeded', 'system_action_failed'];
+        $driver = DB::connection()->getDriverName();
+        $secondsApart = match ($driver) {
+            'mysql' => "TIMESTAMPDIFF(SECOND, security_activity_events.occurred_at, related_activity.occurred_at)",
+            'pgsql' => "EXTRACT(EPOCH FROM (related_activity.occurred_at - security_activity_events.occurred_at))",
+            default => "(strftime('%s', related_activity.occurred_at) - strftime('%s', security_activity_events.occurred_at))",
+        };
+
+        return $query
+            ->where(function ($query) use ($genericActions, $secondsApart): void {
+                $query->whereNotIn('action', $genericActions)
+                    // Keep explicitly seeded/manual generic audit records visible;
+                    // middleware-generated duplicates always carry request metadata.
+                    ->orWhereNull('metadata')
+                    ->orWhereNotExists(function ($related) use ($genericActions, $secondsApart): void {
+                        $related->select(DB::raw('1'))
+                            ->from('security_activity_events as related_activity')
+                            ->whereColumn('related_activity.actor_id', 'security_activity_events.actor_id')
+                            ->whereNotIn('related_activity.action', $genericActions)
+                            ->whereRaw("ABS({$secondsApart}) <= 5");
+                    });
+            })
             ->latest('occurred_at')
             ->paginate(config('system_security.pagination.activity_events'))
             ->withQueryString();

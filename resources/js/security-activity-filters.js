@@ -49,9 +49,14 @@ export const initializeSecurityActivityFilters = (document, window) => {
         const search = form.querySelector('[name="search"]');
         if (search) search.value = url.searchParams.get('search') || '';
 
+        for (const name of ['date_from', 'date_to']) {
+            const input = form.querySelector(`[name="${name}"]`);
+            if (input) input.value = url.searchParams.get(name) || '';
+        }
+
         const clearButton = form.querySelector('[data-activity-clear]');
         if (clearButton) {
-            clearButton.hidden = !url.searchParams.get('action') && !url.searchParams.get('search');
+            clearButton.hidden = !url.searchParams.get('action') && !url.searchParams.get('search') && !url.searchParams.get('date_from') && !url.searchParams.get('date_to');
         }
     };
 
@@ -212,7 +217,10 @@ export const initializeSecurityActivityFilters = (document, window) => {
     });
 
     form.addEventListener('change', (event) => {
-        if (!event.target.matches('[data-security-action-filter]')) return;
+        if (
+            !event.target.matches('[data-security-action-filter]')
+            && !event.target.matches('[data-security-date-filter]')
+        ) return;
         clearInputTimer();
         liveSearchHistoryEntry = false;
         fetchResults(urlFromForm(), 'push');
@@ -240,6 +248,8 @@ export const initializeSecurityActivityFilters = (document, window) => {
         const url = new URL(window.location.href);
         url.searchParams.delete('action');
         url.searchParams.delete('search');
+        url.searchParams.delete('date_from');
+        url.searchParams.delete('date_to');
         url.searchParams.delete('page');
         fetchResults(url, 'push');
     });

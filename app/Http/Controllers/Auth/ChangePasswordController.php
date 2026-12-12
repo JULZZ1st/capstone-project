@@ -20,6 +20,7 @@ class ChangePasswordController extends Controller
         $request->user()->forceFill([
             'password' => Hash::make($request->validated('password')),
             'must_change_password' => false,
+            'temporary_password_encrypted' => null,
         ])->save();
 
         return redirect()->route('dashboard')->with('status', 'Your password has been changed successfully.');

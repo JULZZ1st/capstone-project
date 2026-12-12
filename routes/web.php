@@ -217,6 +217,9 @@ Route::middleware([
     Route::patch('/system-security/users/{user}/status', [StaffAccountController::class, 'toggleStatus'])
         ->middleware('role:admin')
         ->name('system-security.users.toggle-status');
+    Route::get('/system-security/users/{user}/temporary-password', [StaffAccountController::class, 'temporaryPassword'])
+        ->middleware('role:admin')
+        ->name('system-security.users.temporary-password');
 });
 
 Route::middleware(['auth', 'password.change', 'role:admin'])->group(function () {

@@ -95,7 +95,6 @@
                         @endforeach
                     </div>
                 </section>
-
             @endforeach
         </nav>
 

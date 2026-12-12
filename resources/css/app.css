@@ -354,8 +354,9 @@
         box-shadow: var(--ui-shadow-lg);
     }
 
-    /* Report Generator tables use one scroll surface. Keeping the header and body in the same
-       table prevents column drift on narrow screens and avoids nested horizontal scrollbars. */
+    /* Report Generator: the app main is the page-level vertical scroll owner. The
+       sidebar and top header remain fixed outside it; report tables keep their own
+       horizontal or bounded scrolling where needed. */
     body:has(.report-page) .app-shell__main { overflow-y: auto; }
     .report-table { @apply flex min-h-0 flex-col overflow-hidden; }
     .report-table .data-table__scroll {
