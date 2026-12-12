@@ -10,7 +10,10 @@ use App\Services\SystemSecurity\CreateStaffAccount;
 use App\Services\SystemSecurity\DeactivateStaffAccount;
 use App\Services\SystemSecurity\UpdateStaffAccount;
 use App\Services\SystemSecurity\ToggleStaffAccountStatus;
+use App\Support\Workspaces\WorkspaceAuthorizer;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class StaffAccountController extends Controller
 {
@@ -50,5 +53,19 @@ class StaffAccountController extends Controller
         return redirect()
             ->route('system-security.index')
             ->with('success', sprintf('Staff account %s.', $updated->status === config('auth_defaults.user_status') ? 'reactivated' : 'deactivated'));
+    }
+
+    public function temporaryPassword(Request $request, User $user): JsonResponse
+    {
+        abort_unless(app(WorkspaceAuthorizer::class)->canManageMember($request->user(), $user), 403);
+
+        $password = $user->must_change_password && $user->hasTemporaryPassword()
+            ? $user->temporary_password
+            : null;
+
+        return response()->json([
+            'available' => $password !== null,
+            'password' => $password,
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     }
 }

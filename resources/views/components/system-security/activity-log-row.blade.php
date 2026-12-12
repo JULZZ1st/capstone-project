@@ -20,6 +20,15 @@
             <p class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs italic text-slate-600">
                 {{ $event->summary }}
             </p>
+            @php
+                $recordDetails = collect($event->metadata ?? [])
+                    ->except(['workspace_id', 'route', 'method', 'uri', 'status', 'result'])
+                    ->map(fn ($value, $key) => str($key)->replace('_', ' ')->title().': '.(is_scalar($value) ? $value : json_encode($value)))
+                    ->values();
+            @endphp
+            @if ($recordDetails->isNotEmpty())
+                <p class="mt-2 text-xs text-slate-500"><span class="font-semibold text-slate-600">Affected record:</span> {{ $recordDetails->join(' · ') }}</p>
+            @endif
         </div>
 
         <div class="shrink-0 text-left text-xs text-slate-500 sm:text-right">
