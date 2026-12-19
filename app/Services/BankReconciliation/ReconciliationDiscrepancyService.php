@@ -201,18 +201,46 @@ class ReconciliationDiscrepancyService
                 'occurred_at' => now(),
             ]);
 
-            // Accounting-adjustment amounts are fixed when reported; Admin acceptance of the
-            // explanation is the only resolution requirement, so no further Staff action is needed.
-            // Timing differences are deliberately left unresolved: they only resolve once the bank
-            // transaction actually clears (or legitimately carries forward), which Admin acceptance
-            // alone does not establish.
-            if ($decision === 'accepted' && $discrepancy->classification === 'accounting_adjustment' && $discrepancy->resolution_status === 'unresolved') {
+            // "Accept & Account" is an explicit Admin accounting decision for every discrepancy
+            // type. It must not leave an ineligible carry-forward item, or its linked bank row,
+            // blocking final period approval.
+            if ($decision === 'accepted' && $discrepancy->resolution_status === 'unresolved') {
                 $resolvedAt = now();
+                $resolutionStatus = $discrepancy->classification === 'accounting_adjustment' ? 'resolved' : 'accounted';
                 $discrepancy->update([
-                    'resolution_status' => 'resolved',
+                    'resolution_status' => $resolutionStatus,
                     'resolved_by' => $user->id,
                     'resolved_at' => $resolvedAt,
                 ]);
+
+                $linkedBankEntry = $discrepancy->bankLedgerEntry()->lockForUpdate()->first();
+                if ($linkedBankEntry && in_array($linkedBankEntry->status, ['unmatched', 'unreconciled'], true)) {
+                    $accountingNote = "Accounted through Admin-approved discrepancy #{$discrepancy->id}.";
+                    $linkedBankEntry->forceFill([
+                        // Do not create a contribution/disbursement match or duplicate posting.
+                        'status' => 'reconciled',
+                        'reconciled_by' => $user->id,
+                        'reconciled_at' => $resolvedAt,
+                        'notes' => trim(implode("\n", array_filter([
+                            trim((string) $linkedBankEntry->notes),
+                            $accountingNote,
+                        ]))),
+                    ])->save();
+
+                    SecurityActivityEvent::query()->create([
+                        'actor_id' => $user->id,
+                        'action' => 'bank_reconciliation_entry_accounted',
+                        'summary' => "{$user->name} accounted bank ledger entry #{$linkedBankEntry->id} through discrepancy #{$discrepancy->id}.",
+                        'metadata' => [
+                            'bank_reconciliation_id' => $period->id,
+                            'reconciliation_discrepancy_id' => $discrepancy->id,
+                            'bank_ledger_entry_id' => $linkedBankEntry->id,
+                            'resolution_status' => $resolutionStatus,
+                            'matched_contribution_id' => $linkedBankEntry->matched_contribution_id,
+                        ],
+                        'occurred_at' => $resolvedAt,
+                    ]);
+                }
 
                 SecurityActivityEvent::query()->create([
                     'actor_id' => $user->id,
@@ -224,6 +252,8 @@ class ReconciliationDiscrepancyService
                         'resolved_by' => $user->id,
                         'resolved_at' => $resolvedAt->toIso8601String(),
                         'auto_resolved' => true,
+                        'resolution_status' => $resolutionStatus,
+                        'bank_ledger_entry_id' => $linkedBankEntry?->id,
                     ],
                     'occurred_at' => $resolvedAt,
                 ]);

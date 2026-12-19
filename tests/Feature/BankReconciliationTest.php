@@ -126,6 +126,134 @@ class BankReconciliationTest extends TestCase
         $this->assertFalse($descriptions->contains('November other-account transaction'));
     }
 
+    public function test_transaction_details_actions_are_hidden_for_admins_and_pending_or_resolved_discrepancies(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = $this->reconciliationPeriod($staff);
+        $reportedEntry = $this->ledgerEntry([
+            'description' => 'Reported transaction for modal',
+            'reference_number' => 'MODAL-DISC-001',
+            'transaction_date' => $period->period_start,
+        ]);
+        $openEntry = $this->ledgerEntry([
+            'description' => 'Open transaction for modal',
+            'reference_number' => 'MODAL-OPEN-001',
+            'transaction_date' => $period->period_start,
+        ]);
+        $discrepancy = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'bank_ledger_entry_id' => $reportedEntry->id,
+            'type' => 'unidentified_transaction',
+            'classification' => 'timing_difference',
+            'amount' => $reportedEntry->amount,
+            'explanation' => 'Pending Admin review for modal test.',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+
+        $modalFor = static function (string $content, int $entryId): string {
+            $start = strpos($content, '<dialog id="bank-entry-'.$entryId.'"');
+            $end = $start === false ? false : strpos($content, '</dialog>', $start);
+
+            return $start === false || $end === false ? '' : substr($content, $start, $end - $start + strlen('</dialog>'));
+        };
+
+        $adminResponse = $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period));
+        $adminModal = $modalFor($adminResponse->getContent(), $reportedEntry->id);
+        $this->assertStringNotContainsString('Go to Matching', $adminModal);
+        $this->assertStringNotContainsString('Report Discrepancy', $adminModal);
+        $this->assertStringContainsString('Pending Review', $adminModal);
+        $this->assertStringContainsString('View Discrepancy', $adminModal);
+        $this->assertStringContainsString('Close', $adminModal);
+
+        $staffResponse = $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period));
+        $staffModal = $modalFor($staffResponse->getContent(), $reportedEntry->id);
+        $this->assertStringNotContainsString('Go to Matching', $staffModal);
+        $this->assertStringNotContainsString('Report Discrepancy', $staffModal);
+        $this->assertStringContainsString('View Discrepancy', $staffModal);
+
+        $discrepancy->update(['resolution_status' => 'resolved']);
+        $resolvedResponse = $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period));
+        $resolvedModal = $modalFor($resolvedResponse->getContent(), $reportedEntry->id);
+        $this->assertStringNotContainsString('Go to Matching', $resolvedModal);
+        $this->assertStringNotContainsString('Report Discrepancy', $resolvedModal);
+        $this->assertStringContainsString('Resolved', $resolvedModal);
+
+        $openModal = $modalFor($staffResponse->getContent(), $openEntry->id);
+        $this->assertStringContainsString('Go to Matching', $openModal);
+        $this->assertStringContainsString('Report Discrepancy', $openModal);
+    }
+
+    public function test_needs_matching_hides_records_already_reported_as_discrepancies(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $period = $this->reconciliationPeriod($staff);
+        $reportedBank = $this->ledgerEntry([
+            'description' => 'Reported bank transaction',
+            'reference_number' => 'REPORTED-BANK-001',
+            'amount' => 1000,
+        ]);
+        $openBank = $this->ledgerEntry([
+            'description' => 'Open bank transaction',
+            'reference_number' => 'OPEN-BANK-001',
+            'amount' => 1100,
+        ]);
+        $reportedContribution = $this->electronicContribution([
+            'reference_number' => 'REPORTED-SYSTEM-001',
+            'amount' => 1000,
+        ]);
+        $openContribution = $this->electronicContribution([
+            'reference_number' => 'OPEN-SYSTEM-001',
+            'amount' => 1100,
+        ]);
+
+        ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'bank_ledger_entry_id' => $reportedBank->id,
+            'type' => 'unidentified_transaction',
+            'classification' => 'timing_difference',
+            'amount' => 1000,
+            'explanation' => 'Reported bank discrepancy for filter coverage.',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+        ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'system_record_type' => 'contribution',
+            'system_record_id' => $reportedContribution->id,
+            'type' => 'deposit_in_transit',
+            'classification' => 'timing_difference',
+            'amount' => 1000,
+            'explanation' => 'Reported system discrepancy for filter coverage.',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+
+        $response = $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))->assertOk();
+        preg_match('/const boardBanks = (\[.*?\]);/s', $response->getContent(), $bankMatches);
+        preg_match('/deposit: (\[.*?\]),\s*withdrawal:/s', $response->getContent(), $systemMatches);
+        $banks = collect(json_decode($bankMatches[1] ?? '[]', true, 512, JSON_THROW_ON_ERROR));
+        $systems = collect(json_decode($systemMatches[1] ?? '[]', true, 512, JSON_THROW_ON_ERROR));
+
+        $this->assertFalse($banks->firstWhere('reference', 'REPORTED-BANK-001')['needsMatching'] ?? true);
+        $this->assertTrue($banks->firstWhere('reference', 'OPEN-BANK-001')['needsMatching'] ?? false);
+        $this->assertNotNull($banks->firstWhere('reference', 'REPORTED-BANK-001')['discrepancyStatus'] ?? null);
+        $this->assertFalse($systems->firstWhere('reference', 'REPORTED-SYSTEM-001')['needsMatching'] ?? true);
+        $this->assertTrue($systems->firstWhere('reference', 'OPEN-SYSTEM-001')['needsMatching'] ?? false);
+        $this->assertNotNull($systems->firstWhere('reference', 'REPORTED-SYSTEM-001')['discrepancy']['id'] ?? null);
+
+        $response->assertSee('Needs Matching (2)', false)
+            ->assertSee('Reported bank discrepancy for filter coverage.', false)
+            ->assertSee('Reported system discrepancy for filter coverage.', false)
+            ->assertSee('Discrepancy Reported', false)
+            ->assertSee('const hasDiscrepancy = (item) => Boolean(item.discrepancy || item.discrepancyStatus);', false)
+            ->assertSee("!isMatched(item) && item.needsMatching !== false && !hasDiscrepancy(item)", false);
+    }
+
     public function test_admin_accepted_discrepancies_are_complete_for_staff_submission_tracker(): void
     {
         $staff = $this->userWithRole('staff');
@@ -262,6 +390,141 @@ class BankReconciliationTest extends TestCase
         );
     }
 
+    public function test_admin_can_approve_a_valid_pending_period_from_manage_page(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'opening_balance' => 1000,
+            'bank_ending_balance' => 1000,
+            'prepared_by' => $staff->id,
+        ]);
+        $period->forceFill(['status' => 'ready_for_review', 'submitted_at' => now()])->save();
+        $manageUrl = route('bank-reconciliation.periods.manage', $period);
+
+        $this->actingAs($admin)->get($manageUrl)
+            ->assertOk()
+            ->assertSee('Approve &amp; Lock Period', false)
+            ->assertSee('Reject for Correction')
+            ->assertDontSee('This period is read-only because its current status does not allow changes for your role.');
+
+        $this->actingAs($admin)->from($manageUrl)
+            ->post(route('bank-reconciliation.periods.approve', $period))
+            ->assertRedirect($manageUrl)
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('bank_reconciliations', [
+            'id' => $period->id,
+            'status' => 'approved_locked',
+            'approved_by' => $admin->id,
+            'locked_by' => $admin->id,
+        ]);
+    }
+
+    public function test_manage_page_shows_the_exact_approval_prerequisite_error(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'opening_balance' => 1000,
+            'bank_ending_balance' => 1000,
+            'prepared_by' => $staff->id,
+        ]);
+        $period->forceFill([
+            'status' => 'ready_for_review',
+            'submitted_at' => now(),
+            'statement_source' => 'scanned',
+        ])->save();
+        $manageUrl = route('bank-reconciliation.periods.manage', $period);
+
+        $this->actingAs($admin)->from($manageUrl)
+            ->post(route('bank-reconciliation.periods.approve', $period))
+            ->assertRedirect($manageUrl)
+            ->assertSessionHasErrors('statement');
+
+        $this->actingAs($admin)->get($manageUrl)
+            ->assertOk()
+            ->assertSee('The reconciliation period could not be updated.')
+            ->assertSee('The original bank statement supporting document is required before this period can be approved.')
+            ->assertSee('role="alert"', false);
+        $this->assertDatabaseHas('bank_reconciliations', [
+            'id' => $period->id,
+            'status' => 'ready_for_review',
+        ]);
+    }
+
+    public function test_accept_and_accounted_linked_bank_entry_does_not_block_period_approval(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-10-01',
+            'period_end' => '2026-10-31',
+            'opening_balance' => 10000,
+            'bank_ending_balance' => 10000,
+            'prepared_by' => $staff->id,
+        ]);
+        $entry = $this->withdrawalEntry([
+            'amount' => 1200,
+            'transaction_date' => '2026-10-10',
+        ]);
+        $discrepancy = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'bank_ledger_entry_id' => $entry->id,
+            'type' => 'outstanding_check',
+            'classification' => 'timing_difference',
+            'amount' => 1200,
+            'explanation' => 'The check was issued but not yet shown on the statement.',
+            'evidence_reference' => 'CHECK-APPROVAL-001',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+            'carry_forward' => false,
+        ]);
+        $period->forceFill(['status' => 'ready_for_review', 'submitted_at' => now()])->save();
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']))
+            ->assertRedirect();
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.periods.approve', $period))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('bank_reconciliations', [
+            'id' => $period->id,
+            'status' => 'approved_locked',
+        ]);
+        $this->assertFalse($entry->fresh()->blocksApproval());
+    }
+
+    public function test_staff_sees_the_exact_admin_return_reason_on_reconciliation_details(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-11-01',
+            'period_end' => '2026-11-30',
+            'opening_balance' => 1000,
+            'prepared_by' => $staff->id,
+        ]);
+        $period->forceFill(['status' => 'ready_for_review', 'submitted_at' => now()])->save();
+        $reason = 'Please correct the November ending balance and attach the signed bank statement.';
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.periods.reject', $period), [
+            'reason' => $reason,
+        ])->assertRedirect();
+
+        $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee('Returned for correction by Admin')
+            ->assertSee($reason)
+            ->assertSee('role="alert"', false);
+    }
+
     public function test_admin_overview_separates_pending_discrepancy_reviews_from_period_approvals(): void
     {
         $admin = $this->userWithRole('admin');
@@ -360,6 +623,98 @@ class BankReconciliationTest extends TestCase
             ->assertOk()
             ->assertDontSee('Pending Discrepancy Reviews');
         $this->actingAs($staff)->get(route('bank-reconciliation.discrepancies.pending'))->assertForbidden();
+    }
+
+    public function test_admin_can_accept_a_pending_discrepancy_from_the_report_details_modal(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-09-01',
+            'period_end' => '2026-09-30',
+            'opening_balance' => 10000,
+            'prepared_by' => $staff->id,
+        ]);
+        $discrepancy = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'type' => 'bank_charge',
+            'classification' => 'accounting_adjustment',
+            'amount' => 50,
+            'adjustment_amount' => -50,
+            'explanation' => 'LANDBANK charged a service fee.',
+            'evidence_reference' => 'MODAL-ACCEPT-001',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+
+        $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee('Admin Decision')
+            ->assertSee('Accept &amp; Account', false)
+            ->assertSee('Reject / Return to Staff')
+            ->assertSee(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']), false);
+        $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertDontSee('Accept &amp; Account', false);
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']), [
+            'note' => 'Accepted and accounted in the reconciliation adjustment.',
+        ])->assertRedirect();
+
+        $saved = $discrepancy->fresh();
+        $this->assertSame('accepted', $saved->admin_review_status);
+        $this->assertSame($admin->id, $saved->admin_reviewed_by);
+        $this->assertNotNull($saved->admin_reviewed_at);
+        $this->assertSame('resolved', $saved->resolution_status);
+        $this->assertSame(9950.0, (float) $period->fresh()->adjusted_book_balance);
+        $this->assertDatabaseHas('security_activity_events', [
+            'actor_id' => $admin->id,
+            'action' => 'bank_reconciliation_discrepancy_reviewed',
+        ]);
+    }
+
+    public function test_admin_can_return_a_pending_discrepancy_to_staff_from_the_report_details_modal(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+        $period = $this->reconciliationPeriod($staff);
+        $discrepancy = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'type' => 'unidentified_transaction',
+            'classification' => 'timing_difference',
+            'amount' => 1250,
+            'explanation' => 'Missing supporting transaction evidence.',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+
+        $this->actingAs($admin)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee('Admin Decision')
+            ->assertSee('Reject / Return to Staff');
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'correction_requested']))
+            ->assertSessionHasErrors('note');
+
+        $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'correction_requested']), [
+            'note' => 'Please attach the missing bank advice and revise the explanation.',
+        ])->assertRedirect();
+
+        $saved = $discrepancy->fresh();
+        $this->assertSame('correction_requested', $saved->admin_review_status);
+        $this->assertSame($admin->id, $saved->admin_reviewed_by);
+        $this->assertNotNull($saved->admin_reviewed_at);
+        $this->assertSame('Please attach the missing bank advice and revise the explanation.', $saved->admin_review_note);
+        $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
+            ->assertOk()
+            ->assertSee('Correction Required')
+            ->assertDontSee('Accept &amp; Account', false);
+        $this->assertDatabaseHas('security_activity_events', [
+            'actor_id' => $admin->id,
+            'action' => 'bank_reconciliation_discrepancy_reviewed',
+        ]);
     }
 
     public function test_admin_overview_shows_a_clean_empty_discrepancy_review_state(): void
@@ -1485,7 +1840,7 @@ XML);
         $this->assertSame(-50.0, (float) $period->fresh()->accounting_adjustment);
     }
 
-    public function test_accepting_a_timing_difference_discrepancy_leaves_it_unresolved(): void
+    public function test_accept_and_account_resolves_timing_discrepancy_and_its_linked_bank_entry(): void
     {
         $staff = $this->userWithRole('staff');
         $admin = $this->userWithRole('admin');
@@ -1494,6 +1849,10 @@ XML);
             'period_end' => '2026-09-30',
             'opening_balance' => 10000,
             'prepared_by' => $staff->id,
+        ]);
+        $entry = $this->withdrawalEntry([
+            'amount' => 1200,
+            'transaction_date' => '2026-09-10',
         ]);
 
         $this->actingAs($staff)->post(route('bank-reconciliation.discrepancies.store', $period), [
@@ -1504,34 +1863,39 @@ XML);
             'evidence_reference' => 'CHECK-AUTO-001',
             'resolution_status' => 'unresolved',
             'carry_forward' => 1,
+            'bank_ledger_entry_id' => $entry->id,
         ])->assertRedirect();
         $discrepancy = ReconciliationDiscrepancy::query()->latest('id')->firstOrFail();
 
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $discrepancy, 'accepted']))
             ->assertRedirect();
 
-        // Timing differences only resolve once the bank transaction actually clears (or carries
-        // forward); Admin acceptance of the explanation must not close the loop by itself.
+        // Accept & Account resolves the report and accounts its linked bank movement without
+        // fabricating a contribution or disbursement match.
         $this->assertDatabaseHas('reconciliation_discrepancies', [
             'id' => $discrepancy->id,
             'admin_review_status' => 'accepted',
-            'resolution_status' => 'unresolved',
-            'resolved_by' => null,
+            'resolution_status' => 'accounted',
+            'resolved_by' => $admin->id,
+        ]);
+        $this->assertDatabaseHas('bank_ledger_entries', [
+            'id' => $entry->id,
+            'status' => 'reconciled',
+            'matched_contribution_id' => null,
+            'reconciled_by' => $admin->id,
         ]);
         $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
             ->assertOk()
             ->assertSee('Accepted');
 
-        // But a *documented* timing difference (eligible type + evidence + carry_forward) is not a
-        // blocker once Admin accepts it, even though resolution_status stays unresolved -- Step 3
-        // should read "Complete" and explain that it will carry forward on its own.
+        // The accepted/accounted report no longer blocks the period.
         $saved = $discrepancy->fresh();
         $this->assertFalse($saved->needsFurtherAction());
         $this->assertNull($saved->remainingActionReason());
         $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
             ->assertOk()
             ->assertSee('There are no discrepancies requiring further action.')
-            ->assertSee('properly documented and will carry forward automatically')
+            ->assertSee('Complete:')
             ->assertDontSee('discrepancy(ies) still need further action.');
     }
 
@@ -1557,14 +1921,14 @@ XML);
         $this->actingAs($admin)->post(route('bank-reconciliation.discrepancies.review', [$period, $ineligibleType, 'accepted']))->assertRedirect();
 
         $this->assertNull($missingEvidence->fresh()->remainingActionReason());
-        $this->assertSame('ineligible_type', $ineligibleType->fresh()->remainingActionReason());
-        $this->assertSame('unresolved', $missingEvidence->fresh()->resolution_status);
-        $this->assertSame('unresolved', $ineligibleType->fresh()->resolution_status);
+        $this->assertNull($ineligibleType->fresh()->remainingActionReason());
+        $this->assertSame('accounted', $missingEvidence->fresh()->resolution_status);
+        $this->assertSame('accounted', $ineligibleType->fresh()->resolution_status);
 
         $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
             ->assertOk()
-            ->assertSee('1 discrepancy(ies) still need further action.')
-            ->assertSee('accepted but not an eligible carry-forward type');
+            ->assertSee('There are no discrepancies requiring further action.')
+            ->assertDontSee('accepted but not an eligible carry-forward type');
     }
 
     public function test_unresolved_bank_discrepancy_is_hidden_from_needs_matching_during_review_and_correction(): void
@@ -1831,7 +2195,7 @@ XML);
         ])->assertRedirect();
         $this->actingAs($staff)->get(route('bank-reconciliation.periods.show', $period))
             ->assertSee('Resolved')
-            ->assertSee('"reference":"SYSTEM-UNMATCHED-001","amount":2450,"status":"verified","needsMatching":true', false);
+            ->assertSee('"reference":"SYSTEM-UNMATCHED-001","amount":2450,"status":"verified","needsMatching":false', false);
         $this->assertNull($contribution->fresh()->ledgerEntry);
     }
 

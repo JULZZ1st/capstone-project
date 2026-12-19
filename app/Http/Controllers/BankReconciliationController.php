@@ -352,6 +352,16 @@ class BankReconciliationController extends Controller
         $boardBankTransactions = $activePeriod
             ? BankLedgerEntry::query()
                 ->forBankAccount($activePeriod->bank_account)
+                // System-posted Cashbook and cheque-clearance rows are not
+                // statement rows. They remain in the authoritative ledger and
+                // All Transactions view, but are shown as System Records here.
+                ->where(function ($query) {
+                    $query->whereNull('statement_id')
+                        ->orWhere(function ($query) {
+                            $query->where('statement_id', 'not like', 'CASHBOOK-DEPOSIT-%')
+                                ->where('statement_id', 'not like', 'CHEQUE-CLEARANCE-%');
+                        });
+                })
                 ->where(function ($query) use ($activePeriod) {
                     $query->whereBetween('transaction_date', [$activePeriod->period_start, $activePeriod->period_end])
                         ->orWhereHas('discrepancies', function ($discrepancies) use ($activePeriod) {
@@ -363,8 +373,16 @@ class BankReconciliationController extends Controller
                                 ->whereIn('type', ['outstanding_check', 'deposit_in_transit', 'cash_not_deposited']);
                         });
                 })
-                ->with(['matchedContribution', 'matchedDisbursements', 'discrepancies'])
+                ->with(['matchedContribution.donor', 'cashbookBankDeposit.sourceContribution.donor', 'matchedDisbursements.payment', 'discrepancies'])
                 ->orderBy('transaction_date')
+                ->get()
+            : collect();
+        $boardCashbookDeposits = $activePeriod
+            ? CashbookBankDeposit::query()
+                ->where('bank_account', $activePeriod->bank_account)
+                ->whereBetween('deposit_date', [$activePeriod->period_start, $activePeriod->period_end])
+                ->with(['sourceContribution.donor:id,full_name', 'bankLedgerEntry'])
+                ->orderBy('deposit_date')
                 ->get()
             : collect();
         $boardContributions = Contribution::query()->where('type', 'cash')->whereIn('payment_method', config('donations.electronic_payment_methods'))->where('status', 'verified')->whereNull('voided_at')->with(['donor:id,full_name', 'ledgerEntry'])->when($activePeriod, fn ($query, $period) => $query
@@ -392,7 +410,7 @@ class BankReconciliationController extends Controller
         return view('bank-reconciliation.details', [
             'bankAccounts' => config('bank_reconciliation.bank_accounts', []),
             'latestReconciliationPeriod' => $activePeriod,
-            'statementImported' => $activePeriod !== null && $this->statementAlreadyImported($activePeriod),
+            'statementImported' => $activePeriod !== null && (filled($activePeriod->statement_document_path) || $this->statementAlreadyImported($activePeriod)),
             'reconciliationPeriods' => $reconciliationPeriods,
             'confirmedPeriods' => $confirmedPeriods,
             'ledgerEntries' => $ledgerEntries,
@@ -410,6 +428,7 @@ class BankReconciliationController extends Controller
             'historyAuditEvents' => $historyAuditEvents,
             'boardBankTransactions' => $boardBankTransactions,
             'boardContributions' => $boardContributions,
+            'boardCashbookDeposits' => $boardCashbookDeposits,
             'boardDisbursements' => $boardDisbursements,
             'annex11ExportState' => $activePeriod ? $annex11Policy->state($activePeriod) : null,
         ]);
@@ -816,11 +835,36 @@ class BankReconciliationController extends Controller
         $statementSource = $data['statement_source'] ?? ($statement && strtolower($statement->getClientOriginalExtension()) === 'pdf' ? 'scanned' : null);
         unset($data['opening_balance_explanation'], $data['statement'], $data['statement_source']);
         $period = $periods->create([...$data, 'prepared_by' => $request->user()->id]);
+        $successMessage = 'Reconciliation period created and calculated from current records.';
+        $warningMessage = null;
 
         if ($statement !== null && $statementSource === 'scanned') {
             $path = $statement->store('bank-reconciliations/'.$period->id.'/statements', 'local');
             $period->forceFill(['statement_source' => 'scanned', 'statement_document_path' => $path, 'statement_document_original_name' => $statement->getClientOriginalName(), 'statement_document_mime_type' => $statement->getMimeType(), 'statement_document_size' => $statement->getSize(), 'statement_document_uploaded_by' => $request->user()->id, 'statement_document_uploaded_at' => now()])->save();
             \App\Models\SecurityActivityEvent::query()->create(['actor_id' => $request->user()->id, 'action' => 'bank_statement_document_uploaded', 'summary' => "{$request->user()->name} uploaded a scanned bank statement for reconciliation period #{$period->id}.", 'metadata' => ['period_id' => $period->id, 'source' => 'scanned', 'original_name' => $statement->getClientOriginalName()], 'occurred_at' => now()]);
+            try {
+                $count = $importer->handle($statement, $request->user(), $period);
+            } catch (DuplicateBankTransactionsException $exception) {
+                $this->recordDuplicateImportAudit($request->user(), $period, $exception);
+                return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id])
+                    ->withErrors($exception->errors())
+                    ->with('bank_import_results', [
+                        'rows_submitted' => $exception->rowsSubmitted,
+                        'duplicates_detected' => count($exception->duplicates),
+                        'records_imported' => 0,
+                        'duplicates' => $exception->duplicates,
+                    ]);
+            }
+            $result = $importer->result();
+            if ($count > 0) {
+                $successMessage = "Reconciliation period created and {$count} transaction(s) extracted from the PDF.";
+            } elseif (! $result['pdf_text_extracted']) {
+                $successMessage = 'Reconciliation period created. The PDF is stored securely for preview.';
+                $warningMessage = 'No selectable text was found in the PDF. Use + Add Statement Transaction to encode the reviewed rows manually; no OCR transaction rows were created.';
+            } else {
+                $successMessage = 'Reconciliation period created. The PDF is stored securely for preview, but no transaction rows could be parsed.';
+                $warningMessage = 'Review the PDF and use + Add Statement Transaction to encode its rows manually.';
+            }
         } elseif ($statement !== null) {
             try {
                 $importer->handle($statement, $request->user(), $period);
@@ -841,7 +885,8 @@ class BankReconciliationController extends Controller
 
         return redirect()
             ->route('bank-reconciliation.index', ['period_id' => $period->id])
-            ->with('success', $statementSource === 'scanned' ? 'Reconciliation period created. The scanned statement is stored securely for preview and manual encoding.' : 'Reconciliation period created and calculated from current records.');
+            ->with('success', $successMessage)
+            ->with('warning', $warningMessage);
     }
 
     public function statementDocument(BankReconciliation $period)
@@ -868,6 +913,67 @@ class BankReconciliationController extends Controller
         abort_unless(\Carbon\Carbon::parse($data['transaction_date'])->betweenIncluded($period->period_start, $period->period_end), 422);
 
         DB::transaction(function () use ($data, $request, $period): void {
+            // FormRequest uniqueness validation covers the normal path. Recheck
+            // under a lock so concurrent submissions cannot create two statement
+            // rows with the same identifier.
+            if (BankLedgerEntry::query()->where('statement_id', $data['statement_id'])->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages(['statement_id' => 'This statement transaction has already been recorded.']);
+            }
+
+            // Cashbook deposits already own an authoritative bank-ledger row.
+            // When a scanned statement identifies that exact incoming deposit,
+            // update and reconcile that row in place instead of creating a
+            // duplicate financial transaction.
+            if ($data['transaction_type'] === 'deposit') {
+                $cashbookDeposit = CashbookBankDeposit::query()
+                    ->where('bank_account', $period->bank_account)
+                    ->whereDate('deposit_date', $data['transaction_date'])
+                    ->where('amount', (float) $data['amount'])
+                    ->where('reference_number', $data['reference_number'] ?? null)
+                    ->lockForUpdate()
+                    ->first();
+                $cashbookLedger = $cashbookDeposit?->bankLedgerEntry()->lockForUpdate()->first();
+
+                if ($cashbookLedger && \Illuminate\Support\Str::startsWith((string) $cashbookLedger->statement_id, 'CASHBOOK-DEPOSIT-')) {
+                    $cashbookLedger->forceFill([
+                        'statement_id' => $data['statement_id'],
+                        'description' => $data['description'],
+                        'reference_number' => $data['reference_number'] ?? $cashbookLedger->reference_number,
+                        'status' => 'reconciled',
+                        'reconciled_by' => $request->user()->id,
+                        'reconciled_at' => now(),
+                        'matched_at' => now(),
+                    ])->save();
+
+                    SecurityActivityEvent::query()->create([
+                        'actor_id' => $request->user()->id,
+                        'action' => 'bank_manual_statement_matched_cashbook_deposit',
+                        'summary' => "{$request->user()->name} matched a manually encoded statement deposit to Cashbook deposit #{$cashbookDeposit->id}.",
+                        'metadata' => [
+                            'bank_ledger_entry_id' => $cashbookLedger->id,
+                            'cashbook_bank_deposit_id' => $cashbookDeposit->id,
+                            'period_id' => $period->id,
+                            'statement_id' => $data['statement_id'],
+                            'amount' => $cashbookLedger->amount,
+                        ],
+                        'occurred_at' => now(),
+                    ]);
+
+                    return;
+                }
+            }
+
+            $duplicateQuery = BankLedgerEntry::query()
+                ->where('transaction_type', $data['transaction_type'])
+                ->whereDate('transaction_date', $data['transaction_date'])
+                ->where('amount', (float) $data['amount']);
+            $duplicate = filled($data['reference_number'] ?? null)
+                ? $duplicateQuery->where('reference_number', $data['reference_number'])->lockForUpdate()->first()
+                : $duplicateQuery->where('description', $data['description'])->lockForUpdate()->first();
+            if ($duplicate) {
+                throw ValidationException::withMessages(['statement_id' => 'A statement transaction with the same type, date, amount, and reference already exists.']);
+            }
+
             $entry = BankLedgerEntry::query()->create([
                 'statement_id' => $data['statement_id'],
                 'transaction_date' => $data['transaction_date'],
@@ -1068,6 +1174,9 @@ class BankReconciliationController extends Controller
         $period = $request->integer('period_id')
             ? BankReconciliation::query()->findOrFail($request->integer('period_id'))
             : null;
+        if ($period !== null && $request->boolean('replace_statement')) {
+            return $this->replaceDraftStatement($request, $period, $importer);
+        }
         if ($period !== null) {
             abort_unless($period->isDraft(), 403);
 
@@ -1099,7 +1208,15 @@ class BankReconciliationController extends Controller
         if ($period !== null) {
             $statement = $request->file('statement');
             $path = $statement->store('bank-reconciliations/'.$period->id.'/statements', 'local');
-            $period->forceFill(['statement_source' => 'digital', 'statement_document_path' => $path, 'statement_document_original_name' => $statement->getClientOriginalName(), 'statement_document_mime_type' => $statement->getMimeType(), 'statement_document_size' => $statement->getSize(), 'statement_document_uploaded_by' => $request->user()->id, 'statement_document_uploaded_at' => now()])->save();
+            $period->forceFill([
+                'statement_source' => strtolower($statement->getClientOriginalExtension()) === 'pdf' ? 'scanned' : 'digital',
+                'statement_document_path' => $path,
+                'statement_document_original_name' => $statement->getClientOriginalName(),
+                'statement_document_mime_type' => $statement->getMimeType(),
+                'statement_document_size' => $statement->getSize(),
+                'statement_document_uploaded_by' => $request->user()->id,
+                'statement_document_uploaded_at' => now(),
+            ])->save();
         }
         $returningToWithdrawals = $request->input('return_tab') === 'outgoing';
         $routeParameters = $returningToWithdrawals && $period !== null
@@ -1109,13 +1226,144 @@ class BankReconciliationController extends Controller
             $routeParameters['period_id'] = $period->id;
         }
 
-        return redirect()
+        $result = $importer->result();
+        $successMessage = "{$count} bank transaction(s) imported successfully.";
+        $warningMessage = null;
+        if (strtolower($request->file('statement')->getClientOriginalExtension()) === 'pdf' && $count === 0) {
+            $successMessage = 'The PDF was stored successfully for preview.';
+            $warningMessage = ! $result['pdf_text_extracted']
+                ? 'No selectable text was found in the PDF. Use + Add Statement Transaction to encode the reviewed rows manually; no OCR transaction rows were created.'
+                : 'No transaction rows could be parsed from the PDF. Use + Add Statement Transaction to encode the reviewed rows manually.';
+        }
+
+        $response = redirect()
             ->route($period !== null ? 'bank-reconciliation.index' : ($returningToWithdrawals ? 'bank-reconciliation.withdrawals' : 'bank-reconciliation.reconciliation'), $routeParameters)
-            ->with('success', "{$count} bank transaction(s) imported successfully.");
+            ->with('success', $successMessage);
+        if ($warningMessage !== null) {
+            $response->with('warning', $warningMessage);
+        }
+
+        return $response;
+    }
+
+    private function replaceDraftStatement(ImportBankStatementRequest $request, BankReconciliation $period, ImportBankStatement $importer): RedirectResponse
+    {
+        abort_unless($period->isDraft(), 403);
+        abort_unless(filled($period->statement_document_path), 422);
+
+        $statement = $request->file('statement');
+        $oldPath = $period->statement_document_path;
+        $oldOriginalName = $period->statement_document_original_name;
+        $newPath = null;
+        $removedEvidencePaths = [];
+
+        try {
+            [$count, $result] = DB::transaction(function () use ($request, $period, $importer, $statement, $oldPath, $oldOriginalName, &$newPath, &$removedEvidencePaths): array {
+                $rows = BankLedgerEntry::query()
+                    ->forBankAccount($period->bank_account)
+                    ->whereBetween('transaction_date', [$period->period_start, $period->period_end])
+                    ->whereNotNull('statement_id')
+                    ->where('statement_id', 'not like', 'CASHBOOK-DEPOSIT-%')
+                    ->where('statement_id', 'not like', 'CHEQUE-CLEARANCE-%')
+                    ->whereIn('status', ['unmatched', 'unreconciled'])
+                    ->whereNull('matched_contribution_id')
+                    ->whereDoesntHave('matchedDisbursements')
+                    ->lockForUpdate()
+                    ->get();
+
+                $removedEvidencePaths = $rows->pluck('supporting_document_path')->filter()->values()->all();
+                $removedCount = $rows->count();
+                $rows->each->delete();
+
+                $count = $importer->handle($statement, $request->user(), $period, true);
+                $newPath = $statement->store('bank-reconciliations/'.$period->id.'/statements', 'local');
+                $period->forceFill([
+                    'statement_source' => strtolower($statement->getClientOriginalExtension()) === 'pdf' ? 'scanned' : 'digital',
+                    'statement_document_path' => $newPath,
+                    'statement_document_original_name' => $statement->getClientOriginalName(),
+                    'statement_document_mime_type' => $statement->getMimeType(),
+                    'statement_document_size' => $statement->getSize(),
+                    'statement_document_uploaded_by' => $request->user()->id,
+                    'statement_document_uploaded_at' => now(),
+                ])->save();
+
+                SecurityActivityEvent::query()->create([
+                    'actor_id' => $request->user()->id,
+                    'action' => 'bank_statement_replaced',
+                    'summary' => "{$request->user()->name} replaced the draft bank statement for reconciliation period #{$period->id}.",
+                    'metadata' => [
+                        'period_id' => $period->id,
+                        'previous_document_path' => $oldPath,
+                        'previous_document_original_name' => $oldOriginalName,
+                        'replacement_document_original_name' => $statement->getClientOriginalName(),
+                        'cleared_unmatched_rows' => $removedCount,
+                        'imported_count' => $count,
+                    ],
+                    'occurred_at' => now(),
+                ]);
+
+                return [$count, $importer->result()];
+            });
+        } catch (DuplicateBankTransactionsException $exception) {
+            if ($newPath !== null) {
+                Storage::disk('local')->delete($newPath);
+            }
+            $this->recordDuplicateImportAudit($request->user(), $period, $exception);
+
+            return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id])
+                ->withErrors($exception->errors())
+                ->with('bank_import_results', [
+                    'rows_submitted' => $exception->rowsSubmitted,
+                    'duplicates_detected' => count($exception->duplicates),
+                    'records_imported' => 0,
+                    'duplicates' => $exception->duplicates,
+                ]);
+        } catch (ValidationException $exception) {
+            if ($newPath !== null) {
+                Storage::disk('local')->delete($newPath);
+            }
+
+            return redirect()->route('bank-reconciliation.index', ['period_id' => $period->id])
+                ->withErrors($exception->errors())
+                ->with('error', 'The replacement statement was not applied. The previous draft statement and imported rows were preserved.');
+        } catch (\Throwable $exception) {
+            if ($newPath !== null) {
+                Storage::disk('local')->delete($newPath);
+            }
+            throw $exception;
+        }
+
+        if ($oldPath !== $newPath) {
+            Storage::disk('local')->delete($oldPath);
+        }
+        foreach ($removedEvidencePaths as $path) {
+            Storage::disk('local')->delete($path);
+        }
+
+        $result = $result ?? [];
+        $successMessage = "Draft bank statement replaced. {$count} transaction(s) imported.";
+        $warningMessage = null;
+        if (strtolower($statement->getClientOriginalExtension()) === 'pdf' && $count === 0 && ! ($result['pdf_text_extracted'] ?? false)) {
+            $successMessage = 'Draft bank statement replaced and stored for preview.';
+            $warningMessage = 'No selectable text was found in the PDF. Use + Add Statement Transaction to encode the reviewed rows manually; no OCR transaction rows were created.';
+        }
+
+        $response = redirect()
+            ->route('bank-reconciliation.index', ['period_id' => $period->id])
+            ->with('success', $successMessage);
+        if ($warningMessage !== null) {
+            $response->with('warning', $warningMessage);
+        }
+
+        return $response;
     }
 
     private function statementAlreadyImported(BankReconciliation $period): bool
     {
+        if (filled($period->statement_document_path)) {
+            return true;
+        }
+
         $hasImportEvent = \App\Models\SecurityActivityEvent::query()
             ->where('action', 'bank_statement_imported')
             ->whereJsonContains('metadata->period_id', $period->id)
@@ -1127,6 +1375,9 @@ class BankReconciliationController extends Controller
 
         return BankLedgerEntry::query()
             ->forBankAccount($period->bank_account)
+            ->whereNotNull('statement_id')
+            ->where('statement_id', 'not like', 'CASHBOOK-DEPOSIT-%')
+            ->where('statement_id', 'not like', 'CHEQUE-CLEARANCE-%')
             ->whereBetween('transaction_date', [
                 $period->period_start->toDateString(),
                 $period->period_end->toDateString(),
@@ -1236,15 +1487,24 @@ class BankReconciliationController extends Controller
             ->with('success', 'Match confirmed successfully. The bank transaction and disbursement records were updated.');
     }
 
-    public function reconcile(ReconcileLedgerEntryRequest $request, ReconcileLedgerEntry $reconciler): RedirectResponse
+    public function reconcile(ReconcileLedgerEntryRequest $request, ReconcileLedgerEntry $reconciler): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validated();
 
-        $reconciler->handle(
-            BankLedgerEntry::findOrFail($data['bank_ledger_entry_id']),
-            Contribution::findOrFail($data['contribution_id']),
-            $request->user(),
-        );
+        $entry = BankLedgerEntry::findOrFail($data['bank_ledger_entry_id']);
+        if (filled($data['cashbook_bank_deposit_id'] ?? null)) {
+            $reconciler->handleCashbookDeposit(
+                $entry,
+                CashbookBankDeposit::findOrFail($data['cashbook_bank_deposit_id']),
+                $request->user(),
+            );
+        } else {
+            $reconciler->handle($entry, Contribution::findOrFail($data['contribution_id']), $request->user());
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json(['status' => 'matched']);
+        }
 
         return redirect()
             ->route('bank-reconciliation.reconciliation')

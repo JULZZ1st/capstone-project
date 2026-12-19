@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\BankReconciliation;
 use App\Models\CashbookCertification;
 use App\Models\Contribution;
 use App\Models\Donor;
+use App\Models\ReconciliationDiscrepancy;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\ActionIndicators\ActionIndicatorService;
@@ -60,6 +62,60 @@ class ActionIndicatorTest extends TestCase
             ->assertOk()
             ->assertJsonPath('indicators.donations', 0)
             ->assertJsonPath('indicators.cashbook', 1);
+    }
+
+    public function test_admin_bank_badge_counts_submitted_periods_and_each_pending_discrepancy_then_refreshes_after_resolution(): void
+    {
+        $admin = $this->admin();
+        $staff = $this->staff();
+        $period = app(\App\Services\BankReconciliation\ReconciliationPeriodService::class)->create([
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-31',
+            'opening_balance' => 10000,
+            'prepared_by' => $staff->id,
+        ]);
+        $period->update(['status' => 'ready_for_review']);
+
+        $first = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'type' => 'bank_charge',
+            'classification' => 'accounting_adjustment',
+            'amount' => 100,
+            'explanation' => 'First pending discrepancy.',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+        $second = ReconciliationDiscrepancy::query()->create([
+            'bank_reconciliation_id' => $period->id,
+            'reported_by' => $staff->id,
+            'type' => 'other',
+            'custom_type' => 'Unmatched bank row',
+            'classification' => 'timing_difference',
+            'amount' => 200,
+            'explanation' => 'Second pending discrepancy.',
+            'resolution_status' => 'unresolved',
+            'admin_review_status' => 'pending',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('action-indicators'))
+            ->assertOk()
+            ->assertJsonPath('indicators.bank_reconciliation', 3);
+
+        $first->update(['resolution_status' => 'resolved']);
+
+        $this->actingAs($admin)
+            ->get(route('action-indicators'))
+            ->assertOk()
+            ->assertJsonPath('indicators.bank_reconciliation', 2);
+
+        $second->update(['admin_review_status' => 'accepted']);
+
+        $this->actingAs($admin)
+            ->get(route('action-indicators'))
+            ->assertOk()
+            ->assertJsonPath('indicators.bank_reconciliation', 1);
     }
 
     public function test_cashbook_month_indicators_and_review_modals_use_the_implemented_states(): void

@@ -8,9 +8,13 @@ use App\Models\CashbookCertification;
 use App\Models\Contribution;
 use App\Models\Donor;
 use App\Models\Role;
+use App\Models\SecurityActivityEvent;
 use App\Models\User;
 use App\Services\Cashbook\CashbookService;
+use App\Services\Disbursements\RecordDisbursementPayment;
+use App\Services\Disbursements\VoidDisbursement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class FundRequestCashbookBalanceTest extends TestCase
@@ -132,9 +136,44 @@ class FundRequestCashbookBalanceTest extends TestCase
         $this->assertDatabaseCount('cash_disbursement_payments', 1);
     }
 
+    public function test_paid_cash_payment_cannot_be_voided_or_reclassified_and_balance_stays_unchanged(): void
+    {
+        $staff = $this->staff();
+        $this->cashDonation($staff, 2000, '2026-12-01');
+        $fund = $this->approvedFund($staff, 1000);
+
+        app(RecordDisbursementPayment::class)->handle($fund, [
+            'payment_date' => '2026-12-02', 'amount' => 1000, 'payment_method' => 'cash',
+        ], $staff);
+
+        $before = app(CashbookService::class)->build(2026, 12);
+
+        try {
+            app(VoidDisbursement::class)->handle($fund, 'Attempted historical correction', $this->admin());
+            $this->fail('A paid cash disbursement was voided through the existing correction path.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('Paid or bank-matched', $exception->errors()['disbursement'][0]);
+        }
+
+        $after = app(CashbookService::class)->build(2026, 12);
+
+        $this->assertSame(1000.0, (float) $before['ending_local_balance']);
+        $this->assertSame((float) $before['ending_local_balance'], (float) $after['ending_local_balance']);
+        $this->assertFalse($fund->fresh()->isVoided());
+        $this->assertDatabaseHas('cash_disbursement_payments', ['cash_disbursement_id' => $fund->id, 'payment_method' => 'cash', 'amount' => 1000]);
+        $this->assertDatabaseMissing('security_activity_events', ['action' => 'disbursement_voided', 'metadata->disbursement_id' => $fund->id]);
+    }
+
     private function staff(): User
     {
         $role = Role::query()->firstOrCreate(['name' => Role::STAFF], config('auth_defaults.roles.'.Role::STAFF));
+        return User::factory()->create(['role_id' => $role->id]);
+    }
+
+    private function admin(): User
+    {
+        $role = Role::query()->firstOrCreate(['name' => Role::ADMIN], config('auth_defaults.roles.'.Role::ADMIN));
+
         return User::factory()->create(['role_id' => $role->id]);
     }
 

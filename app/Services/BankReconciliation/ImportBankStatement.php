@@ -14,21 +14,39 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use SimpleXMLElement;
+use Smalot\PdfParser\Parser as PdfParser;
 use ZipArchive;
 
 class ImportBankStatement
 {
+    /** @var array{file_type:string, pdf_text_extracted:bool, pdf_rows_parsed:int} */
+    private array $lastResult = [
+        'file_type' => 'tabular',
+        'pdf_text_extracted' => false,
+        'pdf_rows_parsed' => 0,
+    ];
+
     public function __construct(
         private readonly LedgerChannelResolver $channelResolver,
         private readonly ReconciliationPeriodGuard $periodGuard,
         private readonly ReconciliationPeriodService $periods,
+        private readonly AutoMatchImportedBankTransactions $autoMatcher,
     ) {}
 
-    public function handle(UploadedFile $file, ?User $user = null, ?BankReconciliation $period = null): int
+    public function handle(UploadedFile $file, ?User $user = null, ?BankReconciliation $period = null, bool $preserveReconciled = false): int
     {
+        $this->lastResult = [
+            'file_type' => strtolower($file->getClientOriginalExtension()) === 'pdf' ? 'pdf' : 'tabular',
+            'pdf_text_extracted' => false,
+            'pdf_rows_parsed' => 0,
+        ];
         $rows = $this->rows($file);
 
         if ($rows === []) {
+            if ($this->lastResult['file_type'] === 'pdf' && ! $this->lastResult['pdf_text_extracted']) {
+                return 0;
+            }
+
             throw ValidationException::withMessages(['statement' => 'The bank statement contains no data rows.']);
         }
 
@@ -48,10 +66,12 @@ class ImportBankStatement
                 ]);
             }
 
-            $preparedRows[] = $data;
             $statementId = (string) $data['statement_id'];
             $fingerprint = $this->duplicateFingerprint($data);
             $existingByStatement = BankLedgerEntry::query()->where('statement_id', $statementId)->first();
+            if ($preserveReconciled && $existingByStatement?->status === 'reconciled') {
+                continue;
+            }
             $cashbookDeposit = CashbookBankDeposit::query()
                 ->where('bank_account', $data['bank_account'])
                 ->whereDate('deposit_date', $data['transaction_date'])
@@ -63,12 +83,13 @@ class ImportBankStatement
                 $duplicates[] = $this->duplicateDetails($data, 'Statement ID already imported.', $existingByStatement, $index + 2);
             } elseif (isset($seenStatementIds[$statementId])) {
                 $duplicates[] = $this->duplicateDetails($data, 'Duplicate statement ID in the uploaded statement; matches row '.$seenStatementIds[$statementId].'.', null, $index + 2);
-            } elseif ($cashbookDeposit === null && ($existing = $this->findDuplicateEntry($data)) !== null) {
+            } elseif ($cashbookDeposit === null && ($existing = $this->findDuplicateEntry($data)) !== null && ! ($preserveReconciled && $existing->status === 'reconciled')) {
                 $duplicates[] = $this->duplicateDetails($data, 'Matching transaction already exists with the same type, date, amount, and reference.', $existing, $index + 2);
             } elseif (isset($seenFingerprints[$fingerprint])) {
                 $duplicates[] = $this->duplicateDetails($data, 'Duplicate transaction in the uploaded statement; matches row '.$seenFingerprints[$fingerprint].'.', null, $index + 2);
             }
 
+            $preparedRows[] = $data;
             $seenStatementIds[$statementId] ??= $index + 2;
             $seenFingerprints[$fingerprint] ??= $index + 2;
         }
@@ -79,7 +100,9 @@ class ImportBankStatement
 
         $created = 0;
 
-        DB::transaction(function () use ($preparedRows, &$created, $user, $period) {
+        $autoMatched = 0;
+        DB::transaction(function () use ($preparedRows, &$created, &$autoMatched, $user, $period) {
+            $importedEntries = collect();
             foreach ($preparedRows as $data) {
                 if (BankLedgerEntry::query()->where('statement_id', $data['statement_id'])->exists()) {
                     throw ValidationException::withMessages([
@@ -98,12 +121,17 @@ class ImportBankStatement
                         'statement_id' => $data['statement_id'], 'description' => $data['description'],
                         'reference_number' => $data['reference_number'], 'payment_method' => $data['payment_method'],
                     ])->save();
+                    $importedEntries->push($ledger->fresh());
                     $created++;
                     continue;
                 }
 
-                BankLedgerEntry::query()->create($data);
+                $importedEntries->push(BankLedgerEntry::query()->create($data));
                 $created++;
+            }
+
+            if ($user !== null && $importedEntries->isNotEmpty()) {
+                $autoMatched = $this->autoMatcher->handle($importedEntries, $user);
             }
 
             BankReconciliation::query()
@@ -118,6 +146,7 @@ class ImportBankStatement
                     'summary' => "{$user->name} imported {$created} bank transaction(s) for reconciliation.",
                     'metadata' => [
                         'imported_count' => $created,
+                        'auto_matched_count' => $autoMatched,
                         'period_id' => $period?->id,
                     ],
                     'occurred_at' => now(),
@@ -128,15 +157,183 @@ class ImportBankStatement
         return $created;
     }
 
+    /**
+     * Return details about the most recent import attempt. This lets the
+     * controller distinguish an image-only PDF from a malformed tabular file
+     * without changing the existing integer return contract.
+     */
+    public function result(): array
+    {
+        return $this->lastResult;
+    }
+
     private function rows(UploadedFile $file): array
     {
-        if (strtolower($file->getClientOriginalExtension()) === 'xls') {
+        $extension = strtolower($file->getClientOriginalExtension());
+        if ($extension === 'xls') {
             throw ValidationException::withMessages(['statement' => 'Legacy .xls files are not supported. Convert the statement to .xlsx or .csv before uploading.']);
         }
 
-        return strtolower($file->getClientOriginalExtension()) === 'xlsx'
-            ? $this->xlsxRows($file->getRealPath())
-            : $this->csvRows($file->getRealPath());
+        return match ($extension) {
+            'xlsx' => $this->xlsxRows($file->getRealPath()),
+            'pdf' => $this->pdfRows($file->getRealPath()),
+            default => $this->csvRows($file->getRealPath()),
+        };
+    }
+
+    /**
+     * Parse text-based bank statement rows without OCR. Image-only PDFs return
+     * an empty set so the uploaded document can still be used for manual entry.
+     */
+    private function pdfRows(string $path): array
+    {
+        try {
+            $text = trim((new PdfParser)->parseFile($path)->getText());
+        } catch (\Throwable) {
+            // Keep malformed or image-only PDFs available as supporting
+            // evidence. No transaction is fabricated when text extraction
+            // fails; Staff can use the existing manual-entry modal.
+            return [];
+        }
+
+        if ($text === '') {
+            return [];
+        }
+
+        $this->lastResult['pdf_text_extracted'] = true;
+        $rows = [];
+        $lines = preg_split(
+            '/\R+|(?<!\d)(?=(?:\d{1,2}-[A-Za-z]{3}-\d{4}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\/-]\d{1,2}[\/-]\d{4})\s+)/',
+            $text,
+        ) ?: [];
+        foreach ($lines as $line) {
+            $row = $this->parsePdfTransactionLine($line);
+            if ($row !== null) {
+                $rows[] = $row;
+            }
+        }
+        $this->lastResult['pdf_rows_parsed'] = count($rows);
+
+        return $rows;
+    }
+
+    private function parsePdfTransactionLine(string $line): ?array
+    {
+        $line = trim(preg_replace('/\s+/', ' ', $line));
+        if ($line === '') {
+            return null;
+        }
+
+        $date = null;
+        $remainder = null;
+        foreach ([
+            '/^(?<date>\d{1,2}-[A-Za-z]{3}-\d{4})\s+(?<rest>.+)$/',
+            '/^(?<date>\d{4}-\d{1,2}-\d{1,2})\s+(?<rest>.+)$/',
+            '/^(?<date>\d{1,2}[\/-]\d{1,2}[\/-]\d{4})\s+(?<rest>.+)$/',
+        ] as $pattern) {
+            if (preg_match($pattern, $line, $matches) === 1) {
+                $date = $this->parsePdfDate($matches['date']);
+                $remainder = trim($matches['rest']);
+                break;
+            }
+        }
+        if ($date === null || $remainder === null) {
+            return null;
+        }
+
+        preg_match_all('/\(?-?\s*(?:₱|PHP)?\s*\d[\d,]*(?:\.\d{2})\)?/', $remainder, $matches, PREG_OFFSET_CAPTURE);
+        if (($matches[0] ?? []) === []) {
+            return null;
+        }
+
+        $firstAmountOffset = $matches[0][0][1];
+        $prefix = trim(substr($remainder, 0, $firstAmountOffset));
+        $amounts = array_map(fn (array $match) => $this->parsePdfAmount($match[0]), $matches[0]);
+        $movementCandidates = count($amounts) > 1 ? array_slice($amounts, 0, -1) : $amounts;
+        $lower = strtolower($line);
+        $columnType = null;
+        if (count($movementCandidates) >= 2) {
+            $debit = $movementCandidates[0];
+            $credit = $movementCandidates[1];
+            if (abs($debit) > 0 && abs($credit) == 0.0) {
+                $columnType = 'withdrawal';
+            } elseif (abs($credit) > 0 && abs($debit) == 0.0) {
+                $columnType = 'deposit';
+            }
+        }
+        $movementRaw = collect($movementCandidates)->reverse()->first(fn (float $amount) => $amount != 0.0);
+        if ($movementRaw === null || $movementRaw == 0.0) {
+            return null;
+        }
+        $movement = abs($movementRaw);
+
+        $reference = $this->pdfReference($prefix);
+        $description = trim($reference === null ? $prefix : str_replace($reference, '', $prefix));
+        $description = $description !== '' ? $description : 'Bank statement transaction';
+        $transactionType = $columnType
+            ?? (str_contains($lower, 'debit')
+            || str_contains($lower, 'withdraw')
+            || str_contains($lower, 'check')
+            || str_contains($lower, 'cheque')
+            || str_contains($lower, 'payment')
+            || str_contains($lower, 'charge')
+            || str_contains($lower, 'fee')
+            || str_contains($lower, 'transfer out')
+            || $movementRaw < 0
+            ? 'withdrawal'
+            : 'deposit');
+
+        return [
+            'statement_id' => 'PDF-'.strtoupper(substr(sha1($line), 0, 24)),
+            'description' => $description,
+            'reference_number' => $reference,
+            'amount' => number_format($movement, 2, '.', ''),
+            'transaction_date' => $date,
+            'transaction_type' => $transactionType,
+        ];
+    }
+
+    private function parsePdfDate(string $value): ?string
+    {
+        $value = trim(str_replace(['–', '—', '‑'], '-', $value));
+        if (preg_match('/^(?<day>\d{1,2})-(?<month>[A-Za-z]{3})-(?<year>\d{4})$/', $value, $matches) === 1) {
+            $months = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'may' => 5, 'jun' => 6, 'jul' => 7, 'aug' => 8, 'sep' => 9, 'oct' => 10, 'nov' => 11, 'dec' => 12];
+            $month = $months[strtolower($matches['month'])] ?? null;
+            if ($month !== null) {
+                return sprintf('%04d-%02d-%02d', (int) $matches['year'], $month, (int) $matches['day']);
+            }
+        }
+
+        if (preg_match('/^(?<year>\d{4})[\/-](?<month>\d{1,2})[\/-](?<day>\d{1,2})$/', $value, $matches) === 1) {
+            return Carbon::create((int) $matches['year'], (int) $matches['month'], (int) $matches['day'])->toDateString();
+        }
+
+        if (preg_match('/^(?<day>\d{1,2})[\/-](?<month>\d{1,2})[\/-](?<year>\d{4})$/', $value, $matches) === 1) {
+            return Carbon::create((int) $matches['year'], (int) $matches['month'], (int) $matches['day'])->toDateString();
+        }
+
+        return null;
+    }
+
+    private function parsePdfAmount(string $value): float
+    {
+        $negative = str_contains($value, '-') || str_contains($value, '(');
+        $number = (float) str_replace([',', '₱', 'PHP', '(', ')', ' '], '', $value);
+
+        return $negative ? -abs($number) : abs($number);
+    }
+
+    private function pdfReference(string $prefix): ?string
+    {
+        $tokens = preg_split('/\s+/', trim($prefix), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach (array_reverse($tokens) as $token) {
+            $token = trim($token, "\t\n\r\0\x0B,;:");
+            if ($token !== '' && preg_match('/^(?=.*\d)[A-Za-z0-9][A-Za-z0-9._\/-]*$/', $token) === 1) {
+                return $token;
+            }
+        }
+
+        return null;
     }
 
     private function csvRows(string $path): array

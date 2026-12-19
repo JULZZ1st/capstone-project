@@ -26,14 +26,14 @@
             <fieldset class="rounded-xl border border-slate-200 p-4">
                 <legend class="px-1 text-sm font-semibold text-slate-900">Statement source</legend>
                 <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                    <label class="flex gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="radio" name="statement_source" value="digital" @checked(old('statement_source', 'digital') === 'digital')> <span><strong>Digital Bank Statement</strong><span class="block text-xs font-normal text-slate-500">CSV or Excel — automatic parsing and suggested matching.</span></span></label>
-                    <label class="flex gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="radio" name="statement_source" value="scanned" @checked(old('statement_source') === 'scanned')> <span><strong>Scanned Bank Statement</strong><span class="block text-xs font-normal text-slate-500">PDF hardcopy — preview and manual transaction encoding.</span></span></label>
+                    <label class="flex gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="radio" name="statement_source" value="digital" @checked(old('statement_source', 'digital') === 'digital')> <span><strong>Digital Bank Statement</strong><span class="block text-xs font-normal text-slate-500">CSV or XLSX — automatic parsing and suggested matching.</span></span></label>
+                    <label class="flex gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="radio" name="statement_source" value="scanned" @checked(old('statement_source') === 'scanned')> <span><strong>Scanned Bank Statement</strong><span class="block text-xs font-normal text-slate-500">Scanned PDF copy — local text extraction when available; manual encoding fallback.</span></span></label>
                 </div>
                 <label class="mt-3 block text-sm font-semibold text-slate-800">Bank statement file (required)
                     <input name="statement" type="file" accept=".csv,.xlsx,.pdf" data-statement-file required class="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
                 </label>
                 <p data-statement-file-error hidden class="mt-1 text-xs font-semibold text-rose-700"></p>
-                <p class="mt-1 text-xs text-slate-500">Digital: CSV or XLSX. Scanned: PDF only. Legacy XLS files are not supported; convert them to XLSX or CSV. Maximum 10 MB.</p>
+                <p class="mt-1 text-xs text-slate-500">Digital: CSV or XLSX only. Scanned: PDF only. Text-based PDFs are parsed locally into transaction rows; image-only PDFs are kept as supporting evidence and require + Add Statement Transaction. No OCR is used. Legacy XLS files are not supported; convert them to XLSX or CSV. Maximum 10 MB.</p>
                 <x-form.error name="statement" />
             </fieldset>
 

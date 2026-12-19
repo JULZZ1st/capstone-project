@@ -10,11 +10,29 @@
         $manageStatusClass = $period->isApproved()
             ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
             : ($period->isReadyForReview() ? 'bg-amber-50 text-amber-700 ring-amber-200' : 'bg-slate-100 text-slate-700 ring-slate-200');
+        $canApprovePeriod = auth()->user()->can('approve', $period);
+        $canRejectPeriod = auth()->user()->can('reject', $period);
+        $adminReviewActionsAvailable = $period->isReadyForReview() && ($canApprovePeriod || $canRejectPeriod);
     @endphp
     <div class="mx-auto max-w-4xl space-y-5">
         <a href="{{ route('bank-reconciliation.periods.show', $period) }}" class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"><span aria-hidden="true">←</span> Back to Reconciliation Details</a>
 
         <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            @if ($errors->any() || session('error'))
+                <div role="alert" aria-live="assertive" class="mb-5 rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+                    <p class="font-bold">The reconciliation period could not be updated.</p>
+                    @if (session('error'))
+                        <p class="mt-1">{{ session('error') }}</p>
+                    @endif
+                    @if ($errors->any())
+                        <ul class="mt-2 list-disc space-y-1 pl-5">
+                            @foreach ($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+            @endif
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-wide text-blue-700">Selected reconciliation period</p>
@@ -45,7 +63,7 @@
                     </div>
                     <div class="flex justify-end border-t border-slate-100 pt-4"><button type="submit" class="ui-button ui-button--primary">Save Balances</button></div>
                 </form>
-            @else
+                    @elseif (! $adminReviewActionsAvailable)
                 <div class="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
                     @if($period->isApproved() && auth()->user()->hasRole('staff'))
                         This reconciliation period has been approved and locked. Only an authorized Admin can reopen it for corrections.

@@ -140,21 +140,26 @@ class ActionIndicatorService
 
     private function adminReconciliationCount(User $user): int
     {
-        $periodIds = BankReconciliation::query()
+        // A submitted period is one Admin review item. Pending discrepancy
+        // reports are separate review items, even when they belong to the same
+        // period, so the sidebar badge reflects the work still visible to the
+        // Admin rather than only the number of distinct periods.
+        $submittedPeriodCount = BankReconciliation::query()
             ->where('status', 'ready_for_review')
             ->where(function ($query) use ($user): void {
                 $query->whereNull('prepared_by')->orWhere('prepared_by', '<>', $user->id);
             })
-            ->pluck('id');
+            ->count();
 
-        $pendingDiscrepancyPeriodIds = ReconciliationDiscrepancy::query()
+        $pendingDiscrepancyCount = ReconciliationDiscrepancy::query()
             ->where(function ($query): void {
                 $query->whereNull('admin_review_status')->orWhere('admin_review_status', 'pending');
             })
+            ->whereNotIn('resolution_status', ['resolved', 'accounted'])
             ->whereHas('period', fn ($query) => $query->whereNotIn('status', ['locked', 'approved_locked']))
-            ->pluck('bank_reconciliation_id');
+            ->count();
 
-        return $periodIds->merge($pendingDiscrepancyPeriodIds)->unique()->count();
+        return $submittedPeriodCount + $pendingDiscrepancyCount;
     }
 
     private function staffReconciliationCount(User $user): int

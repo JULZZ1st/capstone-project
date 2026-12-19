@@ -52,6 +52,20 @@
         </div>
     @endif
 
+    @if (session('warning'))
+        <div
+            data-toast
+            role="alert"
+            aria-live="assertive"
+            class="fixed right-4 top-20 z-[110] max-w-sm rounded-lg border border-amber-200 bg-white px-4 py-3 text-sm font-medium text-amber-900 shadow-lg ring-1 ring-black/5 transition duration-300 sm:right-6"
+        >
+            <div class="flex items-start gap-3">
+                <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-bold text-amber-700">!</span>
+                <span>{{ session('warning') }}</span>
+            </div>
+        </div>
+    @endif
+
     <dialog id="app-confirm-dialog" class="m-auto w-[min(360px,calc(100vw-2rem))] rounded-xl p-0 shadow-2xl backdrop:bg-slate-950/55" aria-labelledby="app-confirm-title">
         <div class="overflow-hidden bg-white">
             <header class="border-b border-slate-200 px-4 py-3">

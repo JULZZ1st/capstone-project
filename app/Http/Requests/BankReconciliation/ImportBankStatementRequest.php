@@ -17,7 +17,7 @@ class ImportBankStatementRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'statement' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:10240'],
+            'statement' => ['required', 'file', 'mimes:csv,txt,xlsx,pdf', 'max:10240'],
             'period_id' => ['nullable', 'integer', Rule::exists('bank_reconciliations', 'id')],
             'bank_account' => ['nullable', 'string', 'max:255'],
         ];
@@ -26,7 +26,7 @@ class ImportBankStatementRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'statement.mimes' => 'Unsupported statement format. Convert legacy .xls files to .xlsx or .csv before uploading.',
+            'statement.mimes' => 'Unsupported statement format. Upload CSV, TXT, XLSX, or PDF. Convert legacy .xls files to .xlsx or .csv before uploading.',
         ];
     }
 }

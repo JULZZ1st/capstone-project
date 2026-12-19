@@ -10,7 +10,8 @@
         "barryvdh/laravel-dompdf": "^3.1",
         "laravel/framework": "^11.31",
         "laravel/tinker": "^2.9",
-        "schoolees/laravel-psgc": "1.1"
+        "schoolees/laravel-psgc": "1.1",
+        "smalot/pdfparser": "2.15"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
