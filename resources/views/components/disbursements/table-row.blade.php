@@ -1,11 +1,7 @@
 @props(['disbursement'])
 
 @php
-    $statusLabel = $disbursement->isVoided()
-        ? 'Cancelled'
-        : ($disbursement->status === 'pending'
-            ? ($disbursement->hasReviewedVoucher() ? 'Pending Approval' : 'Pending Admin Review')
-            : ($disbursement->status === 'approved' ? 'Approved Fund Request' : ucfirst($disbursement->status)));
+    $status = $disbursement->statusPresentation();
 @endphp
 
 <tr class="align-top hover:bg-slate-50/70" data-fund-request-id="{{ $disbursement->id }}" data-requested-date="{{ ($disbursement->requested_date ?? $disbursement->created_at)->format('Y-m-d') }}" data-amount="{{ $disbursement->amount }}" data-recipient="{{ $disbursement->recipient ?? '' }}" data-payee-address="{{ $disbursement->payee_address ?? '' }}" data-payee-tin="{{ $disbursement->payee_tin ?? '' }}" data-fund-source="{{ $disbursement->fund_source ?? '' }}" data-obr-number="{{ $disbursement->obr_number ?? '' }}" data-purpose="{{ $disbursement->purpose }}" data-notes="{{ $disbursement->notes ?? '' }}" data-status="{{ $disbursement->status }}" data-approval-url="{{ route('disbursements.approve', $disbursement) }}" data-rejection-url="{{ route('disbursements.reject', $disbursement) }}" data-can-approve="{{ auth()->user()->can('approve', $disbursement) ? 'true' : 'false' }}" data-treasurer-certified="{{ $disbursement->hasTreasurerCertification() ? 'true' : 'false' }}">
@@ -14,19 +10,19 @@
         <span class="data-table__secondary max-w-40">By {{ $disbursement->requester?->name ?? 'System' }}</span>
     </td>
     <td><span class="data-table__primary">{{ $disbursement->recipient ?? 'Not provided' }}</span></td>
-    <td class="data-table__number font-semibold text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></td>
+    <td class="data-table__number whitespace-nowrap font-semibold text-slate-950"><x-format.currency :value="$disbursement->amount" /></td>
     <td>
         <span class="data-table__primary">{{ $disbursement->purpose }}</span>
         @if ($disbursement->notes)
             <span class="data-table__secondary max-w-64">{{ $disbursement->notes }}</span>
         @endif
         @if ($disbursement->isVoided())
-            <span class="data-table__secondary max-w-64 !text-red-700">Cancellation Reason: {{ $disbursement->void_reason }}</span>
+            <span class="data-table__secondary max-w-64 !text-red-700">Void Reason: {{ $disbursement->void_reason }}</span>
         @endif
     </td>
     <td><span class="inline-flex rounded-lg px-2.5 py-1 text-xs font-semibold {{ $disbursement->request_type === 'emergency' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $disbursement->request_type === 'emergency' ? 'Emergency' : 'Non-Emergency' }}</span></td>
-    <td>
-        <span class="inline-flex max-w-40 rounded-lg px-2.5 py-1 text-xs font-semibold leading-5 {{ $disbursement->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $statusLabel }}</span>
+    <td class="align-middle">
+        <span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold leading-5 ring-1 ring-inset {{ $status['classes'] }}">{{ $status['label'] }}</span>
         <span class="sr-only">{{ $disbursement->status }}</span>
     </td>
     <td>

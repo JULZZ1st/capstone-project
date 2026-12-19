@@ -17,6 +17,11 @@ class CashbookService
         return (float) $this->sourceRows(Carbon::parse($date)->endOfDay())->sum('local_delta');
     }
 
+    public function availableBankCash(mixed $date, ?string $bankAccount = null): float
+    {
+        return (float) $this->sourceRows(Carbon::parse($date)->endOfDay(), $bankAccount)->sum('bank_delta');
+    }
+
     public function availableCashDonationSources(mixed $date): Collection
     {
         $through = Carbon::parse($date)->endOfDay();
@@ -155,7 +160,21 @@ class CashbookService
                     $isBank ? $amount : 0, 0, $source, $entry->id, $account, $amount, 0));
             });
 
-        CashDisbursementPayment::query()->with('disbursement:id,purpose,status,voided_at')->whereDate('payment_date', '<=', $through->toDateString())->when($bankAccount !== null, fn ($query) => $query->forBankAccount($bankAccount))
+        CashDisbursementPayment::query()->with('disbursement:id,purpose,status,voided_at')->whereDate('payment_date', '<=', $through->toDateString())->when($bankAccount !== null, function ($query) use ($bankAccount): void {
+            $primary = config('bank_reconciliation.bank_accounts.0');
+            $query->where(function ($query) use ($bankAccount, $primary): void {
+                $query->where('payment_method', 'cash')
+                    ->orWhere(function ($query) use ($bankAccount, $primary): void {
+                        $query->whereIn('payment_method', ['bank_transfer', 'check', 'cheque', 'pdc'])
+                            ->where(function ($query) use ($bankAccount, $primary): void {
+                                $query->where('bank_account', $bankAccount);
+                                if ($bankAccount === $primary) {
+                                    $query->orWhereNull('bank_account');
+                                }
+                            });
+                    });
+            });
+        })
             ->whereHas('disbursement', fn ($query) => $query->where('status', 'approved')->whereNull('voided_at'))
             ->get()->each(function (CashDisbursementPayment $entry) use ($rows): void {
                 $isBank = in_array($entry->payment_method, ['bank_transfer', 'check'], true); $amount = (float) $entry->amount;

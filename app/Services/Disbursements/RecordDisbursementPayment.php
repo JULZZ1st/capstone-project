@@ -3,8 +3,13 @@
 namespace App\Services\Disbursements;
 
 use App\Models\CashDisbursement;
+use App\Models\CashbookCertification;
 use App\Models\SecurityActivityEvent;
+use App\Models\Workspace;
+use App\Services\BankReconciliation\ReconciliationPeriodGuard;
+use App\Services\Cashbook\CashbookService;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -13,6 +18,9 @@ class RecordDisbursementPayment
     public function handle(CashDisbursement $disbursement, array $data, User $releaser)
     {
         return DB::transaction(function () use ($disbursement, $data, $releaser) {
+            if ($disbursement->workspace_id !== null) {
+                Workspace::query()->lockForUpdate()->findOrFail($disbursement->workspace_id);
+            }
             $disbursement = CashDisbursement::query()->lockForUpdate()->findOrFail($disbursement->id);
 
             if ($disbursement->status !== 'approved' || $disbursement->isVoided()) {
@@ -34,10 +42,49 @@ class RecordDisbursementPayment
                 throw ValidationException::withMessages(['amount' => 'The recorded payment must equal the approved request amount. Partial payments are not supported by the current workflow.']);
             }
 
+            $paymentDate = Carbon::parse($data['payment_date'], config('cashbook.timezone', 'Asia/Manila'));
+            $certification = CashbookCertification::query()
+                ->where('year', $paymentDate->year)
+                ->where('month', $paymentDate->month)
+                ->lockForUpdate()
+                ->first();
+
+            if ($certification?->isLocked()) {
+                throw ValidationException::withMessages([
+                    'payment_date' => 'The selected payment date is in a verified Cashbook period. Locked periods cannot accept new payments.',
+                ]);
+            }
+
+            if ($data['payment_method'] !== 'cash') {
+                app(ReconciliationPeriodGuard::class)->assertMutableDate($paymentDate->toDateString());
+            }
+
+            $amount = (float) $data['amount'];
+            $cashbook = app(CashbookService::class);
+            $bankAccount = in_array($data['payment_method'], ['bank_transfer', 'check'], true)
+                ? ($data['bank_account'] ?? config('bank_reconciliation.bank_accounts.0'))
+                : null;
+            $available = $data['payment_method'] === 'cash'
+                ? $cashbook->availableLocalCash($paymentDate)
+                : $cashbook->availableBankCash($paymentDate, $bankAccount);
+
+            if ($amount > max(0, $available) + 0.005) {
+                $accountLabel = $data['payment_method'] === 'cash'
+                    ? 'Cash in Local Treasury'
+                    : 'Cash in Bank'.($bankAccount ? ' ('.$bankAccount.')' : '');
+
+                throw ValidationException::withMessages([
+                    'amount' => sprintf(
+                        'Insufficient available funds. %s has only ₱%s available as of %s.',
+                        $accountLabel,
+                        number_format(max(0, $available), 2),
+                        $paymentDate->toDateString(),
+                    ),
+                ]);
+            }
+
             $payment = $disbursement->payment()->create([
-                'bank_account' => in_array($data['payment_method'], ['bank_transfer', 'check'], true)
-                    ? ($data['bank_account'] ?? config('bank_reconciliation.bank_accounts.0'))
-                    : null,
+                'bank_account' => $bankAccount,
                 'payment_date' => $data['payment_date'],
                 'amount' => $data['amount'],
                 'payment_method' => $data['payment_method'],

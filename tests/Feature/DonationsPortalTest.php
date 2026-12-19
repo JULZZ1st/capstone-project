@@ -90,7 +90,8 @@ class DonationsPortalTest extends TestCase
         $response->assertOk()
             ->assertSee('Search donations')
             ->assertDontSee('All types')
-            ->assertDontSee('All statuses')
+            ->assertSee('All statuses')
+            ->assertSee('aria-label="Donation status"', false)
             ->assertSee('data-donation-live-search', false)
             ->assertSee('aria-label="Donation type"', false)
             ->assertSee('aria-label="Date from"', false)
@@ -106,6 +107,96 @@ class DonationsPortalTest extends TestCase
             ->assertDontSee('Total Contributions')
             ->assertDontSee('Log New Contribution')
             ->assertDontSee('<<div', false);
+    }
+
+    public function test_donation_rows_show_persisted_statuses_and_document_reasons_for_admin_and_staff(): void
+    {
+        $admin = User::factory()->create(['role_id' => $this->role('admin')->id]);
+        $staff = User::factory()->create(['role_id' => $this->role('staff')->id]);
+        $donor = $this->donor(['full_name' => 'Status Preview Donor']);
+
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'pending',
+            'amount' => 100, 'payment_method' => 'cash', 'receipt_number' => 'DON-PENDING-001', 'received_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'in_kind', 'status' => 'received',
+            'receipt_number' => 'DON-RECEIVED-001', 'received_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 200, 'payment_method' => 'cash', 'receipt_number' => 'DON-VERIFIED-001', 'received_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'rejected',
+            'amount' => 300, 'payment_method' => 'cash', 'receipt_number' => 'DON-REJECTED-001', 'received_at' => now(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'pending',
+            'amount' => 400, 'payment_method' => 'cash', 'receipt_number' => 'DON-DOCS-001', 'received_at' => now(),
+            'document_request_reason' => 'Missing Certificate of Acceptance',
+            'document_review_status' => 'missing_deed_admin_review',
+            'deed_declined' => true,
+            'deed_decline_reason' => 'Donor requested more time to provide the deed.',
+        ]);
+
+        foreach ([$admin, $staff] as $viewer) {
+            $this->actingAs($viewer)->get(route('donations.index'))
+                ->assertOk()
+                ->assertSee('Pending Verification')
+                ->assertSee('Verified')
+                ->assertSee('Rejected')
+                ->assertSee('Needs Documents')
+                ->assertSee('Missing Certificate of Acceptance')
+                ->assertSee('title="Missing Certificate of Acceptance"', false)
+                ->assertDontSee('Rejected because', false);
+        }
+
+        $this->actingAs($staff)->get(route('donations.index'))
+            ->assertDontSee('Upload Deed')
+            ->assertSee('data-donation-status="pending"', false);
+    }
+
+    public function test_donation_status_filters_preserve_the_existing_search_and_type_workflow(): void
+    {
+        $staff = User::factory()->create(['role_id' => $this->role('staff')->id]);
+        $donor = $this->donor(['full_name' => 'Filter Status Donor']);
+        $pending = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'pending',
+            'amount' => 100, 'payment_method' => 'cash', 'receipt_number' => 'FILTER-STATUS-PENDING', 'received_at' => now(),
+        ]);
+        $received = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'in_kind', 'status' => 'received',
+            'receipt_number' => 'FILTER-STATUS-RECEIVED', 'received_at' => now(),
+        ]);
+        $verified = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 200, 'payment_method' => 'cash', 'receipt_number' => 'FILTER-STATUS-VERIFIED', 'received_at' => now(),
+        ]);
+        $documents = Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'pending',
+            'amount' => 300, 'payment_method' => 'cash', 'receipt_number' => 'FILTER-STATUS-DOCS', 'received_at' => now(),
+            'document_request_reason' => 'Certificate of Acceptance is required.',
+        ]);
+
+        $this->actingAs($staff)->get(route('donations.index', ['status' => 'pending_verification', 'search' => 'Filter Status']))
+            ->assertOk()
+            ->assertSee($pending->receipt_number)
+            ->assertSee($received->receipt_number)
+            ->assertDontSee($verified->receipt_number)
+            ->assertDontSee($documents->receipt_number);
+
+        $this->actingAs($staff)->get(route('donations.index', ['status' => 'needs_documents', 'type' => 'cash']))
+            ->assertOk()
+            ->assertSee($documents->receipt_number)
+            ->assertDontSee($pending->receipt_number)
+            ->assertDontSee($verified->receipt_number);
+
+        $this->actingAs($staff)->get(route('donations.index', ['status' => 'verified']))
+            ->assertOk()
+            ->assertSee($verified->receipt_number)
+            ->assertDontSee($pending->receipt_number)
+            ->assertDontSee($documents->receipt_number);
     }
 
     public function test_donation_type_filter_combines_with_search_and_is_kept_in_pagination(): void
@@ -337,6 +428,9 @@ class DonationsPortalTest extends TestCase
             ->assertOk()
             ->assertSee('name="donation_type" value="cash"', false)
             ->assertSee('data-contribution-section="cash"', false)
+            ->assertSee('Upload Certificate of Acceptance')
+            ->assertSee('Upload Deed of Donation')
+            ->assertSee('data-certificate-requirement', false)
             ->assertSee('Back to Donation Type Selection');
 
         $this->actingAs($user)->get(route('donations.create.type', 'in_kind'))
@@ -1325,6 +1419,11 @@ class DonationsPortalTest extends TestCase
             'email' => 'maria@example.com',
             'status' => config('donors.defaults.status'),
         ], $overrides));
+    }
+
+    private function role(string $name): Role
+    {
+        return Role::query()->firstOrCreate(['name' => $name], config('auth_defaults.roles.'.$name));
     }
 
     private function inKindContribution(Donor $donor, array $overrides = []): Contribution

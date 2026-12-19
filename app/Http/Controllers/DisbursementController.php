@@ -52,12 +52,24 @@ class DisbursementController extends Controller
                 });
             })
             ->when($status !== '', function ($query) use ($status): void {
-                if ($status === 'cancelled') {
+                if (in_array($status, ['voided', 'cancelled'], true)) {
                     $query->whereNotNull('voided_at');
                     return;
                 }
 
-                $query->where('status', $status)->whereNull('voided_at');
+                $query->whereNull('voided_at');
+
+                if ($status === 'released') {
+                    $query->where('status', 'approved')->whereHas('payment');
+                    return;
+                }
+
+                if ($status === 'approved') {
+                    $query->where('status', 'approved')->whereDoesntHave('payment');
+                    return;
+                }
+
+                $query->where('status', $status);
             })
             ->when(in_array($requestType, ['emergency', 'non_emergency'], true), fn ($query) => $query->where('request_type', $requestType))
             ->orderByDesc('requested_date')

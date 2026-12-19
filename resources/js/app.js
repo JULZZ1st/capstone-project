@@ -6,6 +6,54 @@ import { initializeSecurityActivityFilters } from './security-activity-filters';
 initializeStaffAccountActions(document, window);
 initializeSecurityActivityFilters(document, window);
 
+const actionIndicatorRoot = document.querySelector('[data-action-indicators-root]');
+
+const applyActionIndicators = (indicators = {}) => {
+    document.querySelectorAll('[data-action-indicator][data-action-indicator-count]').forEach((badge) => {
+        const count = Number.parseInt(indicators[badge.dataset.actionIndicator] ?? 0, 10) || 0;
+        badge.textContent = String(count);
+        badge.classList.toggle('hidden', count === 0);
+        badge.setAttribute('aria-label', `${count} pending actions`);
+    });
+};
+
+const refreshActionIndicators = async () => {
+    const url = actionIndicatorRoot?.dataset.actionIndicatorsUrl;
+    if (! url) return;
+
+    try {
+        const response = await fetch(url, {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+        });
+        if (response.ok) applyActionIndicators((await response.json()).indicators);
+    } catch (_error) {
+        // The server-rendered values remain authoritative when a background
+        // refresh is unavailable.
+    }
+};
+
+window.BDMS = window.BDMS || {};
+window.BDMS.refreshActionIndicators = refreshActionIndicators;
+document.addEventListener('bdms:action-indicators:refresh', refreshActionIndicators);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshActionIndicators();
+});
+
+document.addEventListener('submit', (event) => {
+    const form = event.target.closest('[data-prevent-duplicate-submit]');
+    if (!(form instanceof HTMLFormElement) || form.dataset.submitting === 'true') return;
+
+    form.dataset.submitting = 'true';
+    form.setAttribute('aria-busy', 'true');
+    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
+        button.disabled = true;
+        button.dataset.originalLabel = button.textContent;
+        if (button.matches('button')) button.textContent = 'Processing…';
+    });
+}, true);
+
 const donorSearchTimers = new WeakMap();
 const donorSearchRequests = new WeakMap();
 const donationFilterTimers = new WeakMap();
@@ -1284,8 +1332,24 @@ const updateCashDocumentRequirements = (form) => {
     const amount = Number.parseFloat(cashSection.querySelector('[name="amount"]')?.value || '0');
     const donorId = cashSection.querySelector('[name="donor_id"]')?.value;
     const deedRequired = isCash && Boolean(donorId) && amount >= 5000;
+    const certificateRequired = isCash && amount >= 5000;
+    const certificateInput = cashSection.querySelector('[data-certificate-document]');
+    const certificateField = cashSection.querySelector('[data-certificate-document-field]');
     const additionalDocumentsSection = cashSection.querySelector('[data-additional-cash-documents]');
-    const additionalDocumentsVisible = isCash && amount >= 5000;
+    const additionalDocumentsVisible = deedRequired;
+
+    if (certificateInput) {
+        certificateInput.disabled = ! isCash;
+        certificateInput.required = certificateRequired;
+        certificateField?.toggleAttribute('hidden', ! isCash);
+        certificateField?.querySelector('[data-certificate-required-marker]')?.toggleAttribute('hidden', ! certificateRequired);
+        const requirement = certificateField?.querySelector('[data-certificate-requirement]');
+        if (requirement) {
+            requirement.textContent = certificateRequired
+                ? 'Required. PDF, JPG, JPEG, or PNG up to 10MB.'
+                : 'Optional below PHP 5,000. PDF, JPG, JPEG, or PNG up to 10MB.';
+        }
+    }
 
     if (additionalDocumentsSection) additionalDocumentsSection.hidden = ! additionalDocumentsVisible;
     additionalDocumentsSection?.querySelectorAll('input, textarea, select').forEach((field) => {

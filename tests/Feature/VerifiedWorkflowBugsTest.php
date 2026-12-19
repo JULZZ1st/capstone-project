@@ -299,6 +299,20 @@ class VerifiedWorkflowBugsTest extends TestCase
     {
         $staff = User::factory()->create();
 
+        $donor = Donor::query()->create([
+            'donor_type' => 'individual', 'full_name' => 'Payment funding donor', 'address' => 'Barangay',
+            'contact_number' => '09170000000', 'status' => 'active',
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 1250, 'payment_method' => 'cash', 'received_at' => now()->subDay(),
+        ]);
+        Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => 1250, 'payment_method' => 'bank_transfer', 'reconciliation_bank_account' => config('bank_reconciliation.bank_accounts.0'),
+            'received_at' => now()->subDay(),
+        ]);
+
         return [$staff, CashDisbursement::create([
             'requested_by' => $staff->id, 'amount' => 1250, 'purpose' => 'Medical supplies',
             'recipient' => 'Community pharmacy', 'status' => 'approved', 'approved_at' => now(),

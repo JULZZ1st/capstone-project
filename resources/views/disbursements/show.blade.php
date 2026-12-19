@@ -16,12 +16,8 @@
                     <h2 class="text-base font-semibold text-slate-950">Fund Request Details #{{ $disbursement->id }}</h2>
                     <p class="mt-1 text-sm text-slate-600">{{ $disbursement->purpose }}</p>
                 </div>
-                @php($statusLabel = $disbursement->isVoided()
-                    ? 'Cancelled'
-                    : ($disbursement->status === 'pending'
-                        ? ($review ? 'Pending Approval' : 'Pending Admin Review')
-                        : ($disbursement->status === 'approved' ? 'Approved Fund Request' : ucfirst($disbursement->status))))
-                <span class="w-fit rounded-full px-3 py-1 text-xs font-semibold {{ $disbursement->status === 'rejected' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700' }}">{{ $statusLabel }}</span>
+                @php($status = $disbursement->statusPresentation())
+                <span class="w-fit rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset {{ $status['classes'] }}">{{ $status['label'] }}</span>
                 <span class="sr-only">{{ $disbursement->status }}</span>
             </div>
 
@@ -32,7 +28,7 @@
                         @if ($workflowProgress['outcome'] === 'rejected')
                             <p class="mt-0.5 text-xs text-slate-500">This request was rejected.</p>
                         @elseif ($workflowProgress['outcome'] === 'cancelled')
-                            <p class="mt-0.5 text-xs text-slate-500">This request was cancelled.</p>
+                            <p class="mt-0.5 text-xs text-slate-500">This request was voided.</p>
                         @elseif ($workflowProgress['current_index'] < count($workflowProgress['steps']))
                             <p class="mt-0.5 text-xs text-slate-500">Next step is {{ $workflowProgress['steps'][$workflowProgress['current_index']]['label'] }}.</p>
                         @else
@@ -203,7 +199,7 @@
                 </div>
                 <div>
                     <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount</dt>
-                    <dd class="mt-1 text-sm font-medium text-slate-950"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></dd>
+                    <dd class="mt-1 text-sm font-medium text-slate-950"><x-format.currency :value="$disbursement->amount" /></dd>
                 </div>
                 <div>
                     <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Expense Category</dt>
@@ -243,13 +239,13 @@
                         <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">Actual Fund Disbursement</h3>
                         <p class="mt-1 text-sm text-slate-600">Approval authorizes the request; this section records when funds were actually released.</p>
                     </div>
-                    <span class="w-fit rounded-full px-2.5 py-1 text-xs font-semibold {{ $disbursement->payment_status === 'disbursed' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700' }}">{{ $disbursement->payment_status === 'disbursed' ? 'Disbursed' : 'Not Disbursed' }}</span>
+                    <span class="w-fit rounded-full px-2.5 py-1 text-xs font-semibold {{ $disbursement->isReleased() ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700' }}">{{ $disbursement->isReleased() ? 'Released' : 'Not Released' }}</span>
                 </div>
 
                 @if ($disbursement->payment)
                     <dl class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="payment-details">
                         <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Payment Date</dt><dd class="mt-1 text-sm font-medium text-slate-950">{{ $disbursement->payment->payment_date->format('M d, Y') }}</dd></div>
-                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount Released</dt><dd class="mt-1 text-sm font-medium text-slate-950"><x-format.currency :value="$disbursement->payment->amount" prefix="PHP " /></dd></div>
+                        <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Amount Released</dt><dd class="mt-1 text-sm font-medium text-slate-950"><x-format.currency :value="$disbursement->payment->amount" /></dd></div>
                         <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Method</dt><dd class="mt-1 text-sm font-medium text-slate-950">{{ match($disbursement->payment->payment_method) { 'bank_transfer' => 'Bank Transfer', 'check' => 'Check', default => 'Cash' } }}</dd></div>
                         <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reference</dt><dd class="mt-1 text-sm font-medium text-slate-950">{{ $disbursement->payment->reference_number ?: 'Not provided' }}</dd></div>
                     </dl>
@@ -259,7 +255,7 @@
                     <div class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
                         <div class="flex flex-col gap-1 sm:flex-row sm:justify-between">
                             <p class="text-sm font-semibold text-slate-900">Remaining balance</p>
-                            <p class="text-sm font-semibold text-slate-900"><x-format.currency :value="$disbursement->remainingBalance()" prefix="PHP " /> of <x-format.currency :value="$disbursement->amount" prefix="PHP " /></p>
+                            <p class="text-sm font-semibold text-slate-900"><x-format.currency :value="$disbursement->remainingBalance()" /> of <x-format.currency :value="$disbursement->amount" /></p>
                         </div>
                         @can('recordPayment', $disbursement)
                             <form method="POST" action="{{ route('disbursements.payment.store', $disbursement) }}" enctype="multipart/form-data" class="mt-4 space-y-4" data-testid="record-payment-form" data-cheque-payment-form>
@@ -353,7 +349,7 @@
             @endif
 
             @if ($disbursement->isVoided())
-                <p class="mt-5 text-sm font-semibold text-red-700">Cancelled by {{ $disbursement->voider?->name ?? 'Unknown user' }}. Cancellation Reason: {{ $disbursement->void_reason }}</p>
+                <p class="mt-5 text-sm font-semibold text-red-700">Voided by {{ $disbursement->voider?->name ?? 'Unknown user' }}. Void Reason: {{ $disbursement->void_reason }}</p>
             @endif
             </div>
         </section>

@@ -39,6 +39,19 @@
         </select>
     </div>
 
+    <div class="min-w-0">
+        <label for="donation_status_filter" class="sr-only">Donation status</label>
+        <select id="donation_status_filter" name="status" data-donation-live-filter aria-label="Donation status" class="block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+            <option value="" @selected(empty($filters['status'] ?? null))>All statuses</option>
+            <option value="pending_verification" @selected(($filters['status'] ?? null) === 'pending_verification')>Pending Verification</option>
+            <option value="needs_documents" @selected(($filters['status'] ?? null) === 'needs_documents')>Needs Documents</option>
+            <option value="verified" @selected(($filters['status'] ?? null) === 'verified')>Verified</option>
+            <option value="rejected" @selected(($filters['status'] ?? null) === 'rejected')>Rejected</option>
+            <option value="distributed" @selected(($filters['status'] ?? null) === 'distributed')>Distributed</option>
+            <option value="cancelled" @selected(($filters['status'] ?? null) === 'cancelled')>Cancelled</option>
+        </select>
+    </div>
+
     <div class="min-w-0 xl:col-span-2">
         <label for="donation_donor_filter" class="sr-only">Donor</label>
         <select id="donation_donor_filter" name="donor_id" data-donation-live-filter aria-label="Donor" class="block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">

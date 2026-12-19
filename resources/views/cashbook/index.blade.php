@@ -12,6 +12,7 @@
         [data-cashbook-certification] details:not([open]) .cashbook-certification-body { max-height: 0; opacity: 0; }
         [data-cashbook-certification] details[open] summary > span:last-child > svg { transform: rotate(180deg); }
     </style>
+    @php($cashbookPeriodLocked = $certification?->isLocked() ?? false)
     <div class="mx-auto max-w-[1440px] space-y-4">
         <header class="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -69,17 +70,38 @@
                 <h3 id="cashbook-transactions-heading" class="text-base font-bold text-slate-950">Cashbook Transactions</h3>
                 <div class="flex flex-wrap items-center gap-2">
                     <form method="GET" action="{{ route('cashbook.index') }}" class="flex items-center gap-2">
-                        <label class="sr-only" for="cashbook-period-month">Reporting month</label>
-                        <select id="cashbook-period-month" name="month" class="report-filter-select" data-report-autosubmit>
-                            @foreach(range(1, 12) as $option)<option value="{{ $option }}" @selected($month === $option)>{{ date('F', mktime(0, 0, 0, $option, 1)) }}</option>@endforeach
-                        </select>
+                        @php($selectedMonthStatus = $cashbookMonthStatuses[$month] ?? null)
+                        <details class="relative" data-cashbook-month-menu>
+                            <summary aria-label="Reporting month: {{ date('F Y', mktime(0, 0, 0, $month, 1, $year)) }}" class="flex h-10 min-w-[12rem] cursor-pointer list-none items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 text-left text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1">
+                                <span>{{ date('F Y', mktime(0, 0, 0, $month, 1, $year)) }}</span>
+                                <span class="flex items-center gap-1.5 text-xs font-normal text-slate-500">
+                                    @if($selectedMonthStatus)
+                                        <span aria-hidden="true" class="h-2 w-2 rounded-full {{ $selectedMonthStatus['tone'] === 'danger' ? 'bg-rose-500' : ($selectedMonthStatus['tone'] === 'warning' ? 'bg-amber-500' : 'bg-emerald-500') }}"></span>
+                                        <span>{{ $selectedMonthStatus['label'] }}</span>
+                                    @endif
+                                    <x-icon name="chevron-down" class="h-4 w-4 text-slate-400" />
+                                </span>
+                            </summary>
+                            <div class="absolute right-0 z-30 mt-2 w-[min(18rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-slate-200 bg-white p-1 shadow-xl ring-1 ring-slate-950/5" role="listbox" aria-label="Cashbook months">
+                                @foreach(range(1, 12) as $option)
+                                    @php($optionStatus = $cashbookMonthStatuses[$option] ?? null)
+                                    <a href="{{ route('cashbook.index', ['year' => $year, 'month' => $option]) }}" role="option" @if($month === $option) aria-selected="true" @endif class="flex items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition hover:bg-blue-50 hover:text-blue-700 {{ $month === $option ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-700' }}">
+                                        <span>{{ date('F Y', mktime(0, 0, 0, $option, 1, $year)) }}</span>
+                                        @if($optionStatus)
+                                            <span class="flex shrink-0 items-center gap-1.5 text-xs font-normal {{ $optionStatus['tone'] === 'danger' ? 'text-rose-700' : ($optionStatus['tone'] === 'warning' ? 'text-amber-700' : 'text-emerald-700') }}"><span aria-hidden="true" class="h-2 w-2 rounded-full {{ $optionStatus['tone'] === 'danger' ? 'bg-rose-500' : ($optionStatus['tone'] === 'warning' ? 'bg-amber-500' : 'bg-emerald-500') }}"></span>{{ $optionStatus['label'] }}</span>
+                                        @endif
+                                    </a>
+                                @endforeach
+                            </div>
+                        </details>
+                        <input type="hidden" name="month" value="{{ $month }}">
                         <label class="sr-only" for="cashbook-period-year">Reporting year</label>
                         <select id="cashbook-period-year" name="year" class="report-filter-select" data-report-autosubmit aria-label="Reporting year">
                             @foreach(range(now()->year - 10, now()->year) as $yearOption)<option value="{{ $yearOption }}" @selected($year === $yearOption)>{{ $yearOption }}</option>@endforeach
                         </select>
                         <button class="sr-only">View period</button>
                     </form>
-                    @if(auth()->user()->hasRole('staff'))
+                    @if(auth()->user()->hasRole('staff') && ! $cashbookPeriodLocked)
                         <a class="ui-button ui-button--secondary h-10 px-4 text-sm" href="{{ route('cashbook.adjusting-entries.create', ['year' => $year, 'month' => $month]) }}"><x-icon name="plus" class="h-4 w-4" />Bank Adjustment</a>
                         <a class="ui-button ui-button--primary h-10 px-4 text-sm shadow-sm" href="{{ route('cashbook.bank-deposits.create', ['year' => $year, 'month' => $month]) }}"><x-icon name="plus" class="h-4 w-4" />Record Bank Deposit</a>
                     @endif
@@ -101,7 +123,7 @@
                     <tbody class="divide-y divide-slate-100">
                         <tr class="bg-slate-50 font-semibold"><td colspan="3" class="px-3 py-2.5">Beginning balance</td><td colspan="2"></td><td class="px-3 py-2.5 text-right">₱{{ number_format($beginning_local_balance, 2) }}</td><td></td><td></td><td class="px-3 py-2.5 text-right">₱{{ number_format($beginning_bank_balance, 2) }}</td><td class="px-3 py-2.5 text-xs text-slate-500">N/A</td><td class="px-3 py-2.5 text-xs text-slate-500">N/A</td></tr>
                         @forelse($rows as $row)
-                            <tr class="align-top"><td class="whitespace-nowrap px-3 py-2.5">{{ $row['date']->format('Y-m-d') }}</td><td class="px-3 py-2.5">{{ $row['particulars'] }}<div class="text-xs text-slate-500">{{ $row['source'] }}</div></td><td class="whitespace-nowrap px-3 py-2.5 font-medium">{{ $row['reference'] }}</td><td class="px-3 py-2.5 text-right text-emerald-700">{{ $row['local_collection'] ? '₱'.number_format($row['local_collection'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right text-rose-700">{{ $row['local_deposit'] ? '₱'.number_format($row['local_deposit'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right font-semibold">₱{{ number_format($row['local_balance'], 2) }}</td><td class="px-3 py-2.5 text-right text-emerald-700">{{ $row['bank_deposit'] ? '₱'.number_format($row['bank_deposit'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right text-rose-700">{{ ($row['local_outflow'] + $row['bank_outflow']) ? '₱'.number_format($row['local_outflow'] + $row['bank_outflow'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right font-semibold">₱{{ number_format($row['bank_balance'], 2) }}</td><td class="px-3 py-2.5 text-xs text-slate-500">N/A</td><td class="px-3 py-2.5 text-xs text-slate-500">N/A</td></tr>
+                            <tr class="align-top"><td class="whitespace-nowrap px-3 py-2.5">{{ $row['date']->format('Y-m-d') }}</td><td class="px-3 py-2.5">{{ $row['particulars'] }}<div class="text-xs text-slate-500">{{ $row['source'] }}</div></td><td class="whitespace-nowrap px-3 py-2.5 font-medium">{{ $row['reference'] }}</td><td class="px-3 py-2.5 text-right text-emerald-700">{{ $row['local_collection'] ? '₱'.number_format($row['local_collection'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right text-rose-700">{{ $row['local_deposit'] ? '₱'.number_format($row['local_deposit'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right font-semibold">₱{{ number_format($row['local_balance'], 2) }}</td><td class="px-3 py-2.5 text-right text-emerald-700">{{ $row['bank_deposit'] ? '₱'.number_format($row['bank_deposit'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right text-rose-700">{{ $row['bank_outflow'] ? '₱'.number_format($row['bank_outflow'], 2) : '—' }}</td><td class="px-3 py-2.5 text-right font-semibold">₱{{ number_format($row['bank_balance'], 2) }}</td><td class="px-3 py-2.5 text-xs text-slate-500">N/A</td><td class="px-3 py-2.5 text-xs text-slate-500">N/A</td></tr>
                         @empty
                             <tr><td colspan="11" class="px-3 py-8 text-center text-slate-500">No supported cash activity for this period.</td></tr>
                         @endforelse
@@ -133,7 +155,30 @@
                             <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3"><span class="text-xs text-slate-500">{{ $period_ended ? 'Ready for Staff submission' : 'Awaiting reporting period completion' }}</span><button class="ui-button ui-button--primary h-9 px-3 text-xs" @disabled(!$period_ended)><x-icon name="check-circle" class="h-4 w-4" />Submit for Admin verification</button></div>
                         </form>
                     @endif
-                    @if(auth()->user()->hasRole('admin') && $certification?->status === 'pending_verification')<div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3"><form method="POST" action="{{ route('cashbook.certification.verify', $certification) }}">@csrf<input name="remarks" placeholder="Verification remarks" class="rounded-lg border-slate-300 text-sm"><button class="ui-button ui-button--primary">Verify and lock</button></form><form method="POST" action="{{ route('cashbook.certification.return', $certification) }}">@csrf<input name="remarks" placeholder="Correction reason" required class="rounded-lg border-slate-300 text-sm"><button class="ui-button ui-button--secondary">Return for correction</button></form></div>@endif
+                    @if(auth()->user()->hasRole('admin') && $certification?->status === 'pending_verification')
+                        <div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                            <button type="button" data-dialog-open="cashbook-verify-dialog" class="ui-button ui-button--primary"><x-icon name="shield-check" class="h-4 w-4" />Verify and lock</button>
+                            <button type="button" data-dialog-open="cashbook-return-dialog" class="ui-button ui-button--secondary"><x-icon name="alert-circle" class="h-4 w-4" />Return for correction</button>
+                        </div>
+                        <dialog id="cashbook-verify-dialog" class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border-0 p-0 shadow-2xl" aria-labelledby="cashbook-verify-title" @if(old('review_action') === 'verify' && $errors->has('remarks')) data-reopen="true" @endif>
+                            <form method="POST" action="{{ route('cashbook.certification.verify', $certification) }}" class="overflow-hidden bg-white" data-cashbook-review-form data-prevent-duplicate-submit>
+                                @csrf
+                                <input type="hidden" name="review_action" value="verify">
+                                <header class="border-b border-slate-200 px-5 py-4"><h2 id="cashbook-verify-title" class="text-lg font-bold text-slate-950">Verify and Lock Cashbook</h2><p class="mt-1 text-sm text-slate-600">This verifies the {{ $period_label }} Cashbook and prevents further period changes.</p></header>
+                                <div class="space-y-2 p-5"><label for="cashbook-verification-remarks" class="block text-sm font-semibold text-slate-700">Verification Remarks <span class="font-normal text-slate-500">(Optional)</span></label><textarea id="cashbook-verification-remarks" name="remarks" rows="4" maxlength="5000" class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20">{{ old('review_action') === 'verify' ? old('remarks') : '' }}</textarea>@if(old('review_action') === 'verify')<x-form.error name="remarks" />@endif</div>
+                                <footer class="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3"><button type="button" data-dialog-close="cashbook-verify-dialog" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Cancel</button><button type="submit" class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Confirm and lock</button></footer>
+                            </form>
+                        </dialog>
+                        <dialog id="cashbook-return-dialog" class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border-0 p-0 shadow-2xl" aria-labelledby="cashbook-return-title" @if(old('review_action') === 'return' && $errors->has('remarks')) data-reopen="true" @endif>
+                            <form method="POST" action="{{ route('cashbook.certification.return', $certification) }}" class="overflow-hidden bg-white" data-cashbook-review-form data-prevent-duplicate-submit>
+                                @csrf
+                                <input type="hidden" name="review_action" value="return">
+                                <header class="border-b border-slate-200 px-5 py-4"><h2 id="cashbook-return-title" class="text-lg font-bold text-slate-950">Return Cashbook for Correction</h2><p class="mt-1 text-sm text-slate-600">Tell Staff what must be corrected before this period can be verified.</p></header>
+                                <div class="space-y-2 p-5"><label for="cashbook-correction-reason" class="block text-sm font-semibold text-slate-700">Correction Reason <span class="text-rose-600">*</span></label><textarea id="cashbook-correction-reason" name="remarks" rows="5" maxlength="5000" required class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20">{{ old('review_action') === 'return' ? old('remarks') : '' }}</textarea>@if(old('review_action') === 'return')<x-form.error name="remarks" />@endif</div>
+                                <footer class="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3"><button type="button" data-dialog-close="cashbook-return-dialog" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Cancel</button><button type="submit" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">Confirm return</button></footer>
+                            </form>
+                        </dialog>
+                    @endif
                 </div>
             </details>
         </section>

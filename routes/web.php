@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\ActionIndicatorController;
 use App\Http\Controllers\Auth\ChangePasswordController;
 use App\Http\Controllers\BankReconciliationController;
 use App\Http\Controllers\CashbookController;
@@ -45,6 +46,7 @@ Route::middleware([
     'workspace.models',
 ])->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
+    Route::get('/action-indicators', ActionIndicatorController::class)->name('action-indicators');
     Route::get('/cashbook', [CashbookController::class, 'index'])->name('cashbook.index');
     Route::get('/cashbook/export', [CashbookController::class, 'exportCsv'])->name('cashbook.export');
     Route::get('/cashbook/export/csv', [CashbookController::class, 'exportCsv'])->name('cashbook.export.csv');
@@ -75,6 +77,7 @@ Route::middleware([
     Route::patch('/donations/{contribution}', [DonationPortalController::class, 'update'])->name('donations.update');
     Route::patch('/donations/{contribution}/verify', [DonationPortalController::class, 'verify'])->middleware('role:admin')->name('donations.verify');
     Route::patch('/donations/{contribution}/deed', [DonationPortalController::class, 'uploadDeed'])->middleware('role:staff')->name('donations.deed.upload');
+    Route::patch('/donations/{contribution}/resubmit', [DonationPortalController::class, 'resubmit'])->middleware('role:staff')->name('donations.resubmit');
     Route::patch('/donations/{contribution}/request-documents', [DonationPortalController::class, 'requestDocuments'])->middleware('role:admin')->name('donations.request-documents');
     Route::patch('/donations/{contribution}/certificate', [DonationPortalController::class, 'issueCertificate'])->middleware('role:admin')->name('donations.certificate.issue');
 

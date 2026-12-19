@@ -13,7 +13,9 @@ use App\Models\CashbookBankDeposit;
 use App\Models\CashbookCertification;
 use App\Models\Contribution;
 use App\Models\SecurityActivityEvent;
+use App\Models\Workspace;
 use App\Services\Cashbook\CashbookService;
+use App\Support\ActionIndicators\ActionIndicatorService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,12 +27,15 @@ use Carbon\Carbon;
 
 class CashbookController extends Controller
 {
-    public function index(CashbookService $cashbook): View
+    public function index(CashbookService $cashbook, ActionIndicatorService $indicators): View
     {
         $year = (int) request('year', now()->year);
         $month = (int) request('month', now()->month);
         abort_unless($month >= 1 && $month <= 12 && $year >= 2000 && $year <= 2100, 422);
-        return view('cashbook.index', $cashbook->build($year, $month));
+        return view('cashbook.index', [
+            ...$cashbook->build($year, $month),
+            'cashbookMonthStatuses' => $indicators->cashbookMonthStatuses(request()->user(), $year),
+        ]);
     }
 
     public function createBankDeposit(): View
@@ -69,11 +74,14 @@ class CashbookController extends Controller
     public function storeBankDeposit(StoreCashbookBankDepositRequest $request, CashbookService $cashbook): RedirectResponse
     {
         $data = $request->validated();
-        if ((float) $data['amount'] > $cashbook->availableLocalCash($data['deposit_date'])) {
-            return back()->withErrors(['amount' => 'The deposit cannot exceed available undeposited Local Treasury cash.'])->withInput();
-        }
 
-        $deposit = DB::transaction(function () use ($request, $data): CashbookBankDeposit {
+        $deposit = DB::transaction(function () use ($request, $data, $cashbook): CashbookBankDeposit {
+            Workspace::query()->lockForUpdate()->findOrFail(app(\App\Support\Workspaces\WorkspaceContext::class)->requireId());
+
+            if ((float) $data['amount'] > $cashbook->availableLocalCash($data['deposit_date'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['amount' => 'The deposit cannot exceed available undeposited Local Treasury cash.']);
+            }
+
             $source = Contribution::query()->lockForUpdate()->whereKey($data['source_contribution_id'])->where('type', 'cash')->where('status', 'verified')->where('payment_method', 'cash')->whereNull('voided_at')->whereDate('received_at', '<=', $data['deposit_date'])->first();
             if (! $source) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['source_contribution_id' => 'Select a verified cash donation received on or before the deposit date.']);
@@ -129,6 +137,7 @@ class CashbookController extends Controller
         }
         $data['direction'] = $data['adjustment_type'] === 'bank_interest' ? 'inflow' : ($data['adjustment_type'] === 'manual' ? $data['direction'] : 'outflow');
         $entry = DB::transaction(function () use ($request, $data): CashbookAdjustingEntry {
+            Workspace::query()->lockForUpdate()->findOrFail(app(\App\Support\Workspaces\WorkspaceContext::class)->requireId());
             $entry = CashbookAdjustingEntry::query()->create([...$data, 'created_by' => $request->user()->id, 'evidence_path' => $request->file('supporting_evidence')?->store('cashbook/adjustments', 'public')]);
             SecurityActivityEvent::query()->create([
                 'actor_id' => $request->user()->id, 'action' => 'cashbook_adjusting_entry_created',
@@ -179,7 +188,7 @@ class CashbookController extends Controller
             fputcsv($handle, ['Date', 'Particulars', 'Reference No.', 'Local Treasury Collections', 'Local Treasury Deposits', 'Local Treasury Balance', 'Bank Deposits', 'Checks Issued / Bank Deductions', 'Bank Balance', 'Cash Advance Receipt / Disbursements', 'Cash Advance Balance', 'Petty Cash Receipt / Replenishment (Payments)', 'Petty Cash Balance']);
             fputcsv($handle, ['Beginning balance', '', '', '', '', number_format($report['beginning_local_balance'], 2, '.', ''), '', '', number_format($report['beginning_bank_balance'], 2, '.', ''), 'N/A', 'N/A', 'N/A', 'N/A']);
             foreach ($report['rows'] as $row) {
-                fputcsv($handle, [$row['date']->format('Y-m-d'), $row['particulars'], $row['reference'], $this->csv($row['local_collection']), $this->csv($row['local_deposit']), $this->csv($row['local_balance']), $this->csv($row['bank_deposit']), $this->csv($row['local_outflow'] + $row['bank_outflow']), $this->csv($row['bank_balance']), 'N/A', 'N/A', 'N/A', 'N/A']);
+                fputcsv($handle, [$row['date']->format('Y-m-d'), $row['particulars'], $row['reference'], $this->csv($row['local_collection']), $this->csv($row['local_deposit']), $this->csv($row['local_balance']), $this->csv($row['bank_deposit']), $this->csv($row['bank_outflow']), $this->csv($row['bank_balance']), 'N/A', 'N/A', 'N/A', 'N/A']);
             }
             fputcsv($handle, ['Ending balance', '', '', $this->csv($report['local_collections']), $this->csv($report['local_deposits']), $this->csv($report['ending_local_balance']), $this->csv($report['bank_deposits']), $this->csv($report['bank_outflows']), $this->csv($report['ending_bank_balance']), 'N/A', 'N/A', 'N/A', 'N/A']);
             fputcsv($handle, ['Certification', 'I hereby certify that the foregoing is a correct and complete record of all my collections, deposits/remittances and balances of my accounts in the Cash - In Local Treasury, Cash in Bank, Cash Advances, and Petty Cash as of '.$report['period_end']->format('F j, Y').'.']);

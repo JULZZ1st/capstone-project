@@ -72,6 +72,14 @@ class ContributionPolicy
             && (int) $contribution->created_by === (int) $user->id;
     }
 
+    public function resubmit(User $user, Contribution $contribution): bool
+    {
+        return $contribution->isReturnedForCorrection()
+            && $this->sameWorkspace($user, $contribution)
+            && $user->hasRole('staff')
+            && (int) $contribution->created_by === (int) $user->id;
+    }
+
     public function requestDocuments(User $user, Contribution $contribution): bool
     {
         return $contribution->isCash()

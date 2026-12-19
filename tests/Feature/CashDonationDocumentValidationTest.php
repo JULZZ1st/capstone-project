@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Contribution;
 use App\Models\Donor;
 use App\Models\Role;
 use App\Models\User;
@@ -23,6 +24,38 @@ class CashDonationDocumentValidationTest extends TestCase
 
         $response->assertSessionDoesntHaveErrors();
         $this->assertDatabaseCount('contributions', 1);
+    }
+
+    public function test_staff_cash_creation_saves_documents_for_admin_verification(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create(['role_id' => Role::query()->where('name', 'staff')->value('id')]);
+        $admin = User::factory()->create(['role_id' => Role::query()->where('name', 'admin')->value('id')]);
+
+        $response = $this->actingAs($staff)->post(route('donations.store'), $this->cashPayload(1000));
+
+        $response->assertSessionDoesntHaveErrors()->assertRedirect(route('donations.index'));
+        $donation = Contribution::query()->firstOrFail();
+        $this->assertDatabaseHas('contribution_evidence', [
+            'contribution_id' => $donation->id,
+            'document_type' => 'official_receipt',
+            'uploaded_by' => $staff->id,
+        ]);
+        $this->assertDatabaseHas('contribution_evidence', [
+            'contribution_id' => $donation->id,
+            'document_type' => 'certificate_of_acceptance',
+            'uploaded_by' => $staff->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->patch(route('donations.verify', $donation))
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('contributions', [
+            'id' => $donation->id,
+            'status' => 'verified',
+            'verified_by' => $admin->id,
+        ]);
     }
 
     public function test_cash_at_exactly_five_thousand_requires_both_additional_documents(): void
@@ -150,6 +183,12 @@ class CashDonationDocumentValidationTest extends TestCase
         $admin = User::factory()->create(['role_id' => Role::query()->where('name', 'admin')->value('id')]);
 
         $this->actingAs($admin)
+            ->get(route('donations.show', $donation))
+            ->assertOk()
+            ->assertSee('Return for Correction')
+            ->assertSee('name="document_request_reason"', false);
+
+        $this->actingAs($admin)
             ->patch(route('donations.request-documents', $donation), [
                 'document_request_reason' => 'Please provide the signed Deed for the review file.',
             ])
@@ -161,6 +200,150 @@ class CashDonationDocumentValidationTest extends TestCase
             'documents_requested_by' => $admin->id,
         ]);
         $this->assertDatabaseHas('security_activity_events', ['action' => 'cash_donation_documents_requested']);
+    }
+
+    public function test_staff_can_upload_correction_documents_resubmit_and_admin_can_verify_again(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create(['role_id' => Role::query()->where('name', 'staff')->value('id')]);
+        $admin = User::factory()->create(['role_id' => Role::query()->where('name', 'admin')->value('id')]);
+        $donation = Contribution::query()->create([
+            'donor_id' => $this->donor()->id,
+            'created_by' => $staff->id,
+            'type' => 'cash',
+            'status' => 'pending',
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'official_receipt_number' => 'OR-CORRECTION-001',
+            'received_at' => now(),
+        ]);
+        $donation->evidence()->create([
+            'document_type' => 'official_receipt',
+            'disk' => 'local',
+            'path' => 'existing/or.pdf',
+            'original_name' => 'or.pdf',
+            'mime_type' => 'application/pdf',
+            'size' => 100,
+            'uploaded_by' => $staff->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->patch(route('donations.request-documents', $donation), [
+                'document_request_reason' => 'Missing Certificate of Acceptance. Please attach the required document before resubmitting.',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($staff)
+            ->get(route('donations.show', $donation))
+            ->assertOk()
+            ->assertSee('Correction Requested by Admin')
+            ->assertSee('Missing Certificate of Acceptance. Please attach the required document before resubmitting.')
+            ->assertSee('Save &amp; Resubmit for Verification', false);
+
+        $this->actingAs($staff)
+            ->get(route('donations.index'))
+            ->assertOk()
+            ->assertSee('Returned for Correction')
+            ->assertSee('Missing Certificate of Acceptance. Please attach the required document before resubmitting.');
+
+        $this->actingAs($staff)
+            ->patch(route('donations.resubmit', $donation), [
+                'correction_documents' => [
+                    'certificate_of_acceptance' => UploadedFile::fake()->create('acceptance.pdf', 20, 'application/pdf'),
+                ],
+            ])
+            ->assertRedirect(route('donations.show', $donation));
+
+        $donation->refresh();
+        $this->assertSame($donation->id, $donation->fresh()->id);
+        $this->assertSame('pending', $donation->status);
+        $this->assertNull($donation->document_request_reason);
+        $this->assertSame('complete', $donation->document_review_status);
+        $this->assertDatabaseHas('contribution_evidence', [
+            'contribution_id' => $donation->id,
+            'document_type' => 'certificate_of_acceptance',
+            'uploaded_by' => $staff->id,
+        ]);
+        $this->assertDatabaseHas('security_activity_events', ['action' => 'cash_donation_correction_resubmitted']);
+
+        $this->actingAs($staff)
+            ->patch(route('donations.resubmit', $donation), [
+                'correction_documents' => [
+                    'certificate_of_acceptance' => UploadedFile::fake()->create('duplicate.pdf', 20, 'application/pdf'),
+                ],
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->patch(route('donations.verify', $donation))
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('contributions', [
+            'id' => $donation->id,
+            'status' => 'verified',
+            'verified_by' => $admin->id,
+        ]);
+    }
+
+    public function test_correction_upload_is_creator_scoped_and_terminal_records_cannot_be_reopened(): void
+    {
+        Storage::fake('local');
+        $creator = User::factory()->create(['role_id' => Role::query()->where('name', 'staff')->value('id')]);
+        $otherStaff = User::factory()->create(['role_id' => Role::query()->where('name', 'staff')->value('id')]);
+        $donor = $this->donor();
+        $returned = Contribution::query()->create([
+            'donor_id' => $donor->id,
+            'created_by' => $creator->id,
+            'type' => 'cash',
+            'status' => 'pending',
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'official_receipt_number' => 'OR-RETURNED-001',
+            'document_request_reason' => 'Upload the corrected supporting evidence.',
+            'received_at' => now(),
+        ]);
+        $rejected = Contribution::query()->create([
+            'donor_id' => $donor->id,
+            'created_by' => $creator->id,
+            'type' => 'cash',
+            'status' => 'rejected',
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'received_at' => now(),
+        ]);
+        $verified = Contribution::query()->create([
+            'donor_id' => $donor->id,
+            'created_by' => $creator->id,
+            'type' => 'cash',
+            'status' => 'verified',
+            'amount' => 1000,
+            'payment_method' => 'cash',
+            'received_at' => now(),
+        ]);
+
+        $this->actingAs($otherStaff)
+            ->patch(route('donations.resubmit', $returned), [
+                'correction_documents' => [
+                    'supporting_evidence' => UploadedFile::fake()->create('unauthorized.pdf', 20, 'application/pdf'),
+                ],
+            ])
+            ->assertForbidden();
+
+        foreach ([$rejected, $verified] as $terminal) {
+            $this->actingAs($creator)
+                ->get(route('donations.show', $terminal))
+                ->assertOk()
+                ->assertDontSee('Save &amp; Resubmit for Verification', false)
+                ->assertDontSee('Correction Requested by Admin');
+
+            $this->actingAs($creator)
+                ->patch(route('donations.resubmit', $terminal), [
+                    'correction_documents' => [
+                        'supporting_evidence' => UploadedFile::fake()->create('terminal.pdf', 20, 'application/pdf'),
+                    ],
+                ])
+                ->assertForbidden();
+        }
     }
 
     public function test_cash_always_requires_official_receipt_number_and_upload(): void
@@ -209,5 +392,17 @@ class CashDonationDocumentValidationTest extends TestCase
             'official_receipt_document' => UploadedFile::fake()->create('official-receipt.pdf', 20, 'application/pdf'),
             'certificate_of_acceptance' => UploadedFile::fake()->create('certificate-of-acceptance.pdf', 20, 'application/pdf'),
         ];
+    }
+
+    private function donor(): Donor
+    {
+        return Donor::query()->create([
+            'donor_type' => 'individual',
+            'full_name' => 'Correction Donor',
+            'address' => 'Barangay Hall',
+            'contact_number' => '09170000003',
+            'email' => 'correction@example.com',
+            'status' => config('donors.defaults.status'),
+        ]);
     }
 }

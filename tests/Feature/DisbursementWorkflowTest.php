@@ -65,6 +65,57 @@ class DisbursementWorkflowTest extends TestCase
             ->assertDontSee('Medical assistance payout');
     }
 
+    public function test_fund_request_statuses_use_payment_record_for_approved_and_released_filters(): void
+    {
+        $staff = $this->userWithRole('staff');
+        $admin = $this->userWithRole('admin');
+
+        CashDisbursement::query()->create([
+            'amount' => 1000, 'purpose' => 'Pending approval request', 'recipient' => 'Pending Payee',
+            'requested_by' => $staff->id, 'status' => 'pending',
+        ]);
+        CashDisbursement::query()->create([
+            'amount' => 2000, 'purpose' => 'Approved unpaid request', 'recipient' => 'Approved Payee',
+            'requested_by' => $staff->id, 'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now(),
+        ]);
+        $released = CashDisbursement::query()->create([
+            'amount' => 3000, 'purpose' => 'Released payment request', 'recipient' => 'Released Payee',
+            'requested_by' => $staff->id, 'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now(),
+        ]);
+        CashDisbursementPayment::query()->create([
+            'cash_disbursement_id' => $released->id, 'payment_date' => now()->toDateString(),
+            'amount' => 3000, 'payment_method' => 'cash', 'released_by' => $staff->id, 'released_at' => now(),
+        ]);
+        CashDisbursement::query()->create([
+            'amount' => 4000, 'purpose' => 'Rejected payment request', 'recipient' => 'Rejected Payee',
+            'requested_by' => $staff->id, 'status' => 'rejected', 'rejected_at' => now(), 'rejection_reason' => 'Not eligible',
+        ]);
+        CashDisbursement::query()->create([
+            'amount' => 5000, 'purpose' => 'Voided payment request', 'recipient' => 'Voided Payee',
+            'requested_by' => $staff->id, 'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now(),
+            'voided_at' => now(), 'voided_by' => $admin->id, 'void_reason' => 'No longer needed',
+        ]);
+
+        $this->actingAs($staff)->get(route('disbursements.index'))
+            ->assertSee('Pending Approval')
+            ->assertSee('Approved — Ready for Release')
+            ->assertSee('Released')
+            ->assertSee('Rejected')
+            ->assertSee('Voided');
+
+        $this->get(route('disbursements.index', ['status' => 'approved']))
+            ->assertSee('Approved unpaid request')
+            ->assertDontSee('Released payment request');
+
+        $this->get(route('disbursements.index', ['status' => 'released']))
+            ->assertSee('Released payment request')
+            ->assertDontSee('Approved unpaid request');
+
+        $this->get(route('disbursements.index', ['status' => 'voided']))
+            ->assertSee('Voided payment request')
+            ->assertDontSee('Approved unpaid request');
+    }
+
     public function test_fund_requests_can_be_segregated_into_emergency_and_non_emergency_types(): void
     {
         $requester = $this->userWithRole('staff');
@@ -262,7 +313,7 @@ class DisbursementWorkflowTest extends TestCase
             ->assertSee('Sep 12, 2026')
             ->assertSee('Medical assistance payout')
             ->assertSee('Juan Dela Cruz')
-            ->assertSee('PHP 2,450.75')
+            ->assertSee('₱2,450.75')
             ->assertSee($requester->name)
             ->assertSee('pending')
             ->assertSee('Create Fund Request')
@@ -419,7 +470,7 @@ class DisbursementWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee('Emergency supplies')
             ->assertSee('Community Pharmacy')
-            ->assertSee('PHP 1,250.00')
+            ->assertSee('₱1,250.00')
             ->assertDontSee('MED-001')
             ->assertSee('Prescription support')
             ->assertDontSee(route('disbursements.approve', $disbursement), false)
@@ -946,6 +997,7 @@ class DisbursementWorkflowTest extends TestCase
             'approved_by' => $admin->id,
             'approved_at' => now(),
         ]);
+        $this->cashbookFunding($requester, 1250, 'cash');
 
         $this->actingAs($requester)
             ->post(route('disbursements.payment.store', $disbursement), [
@@ -970,8 +1022,8 @@ class DisbursementWorkflowTest extends TestCase
 
         $this->actingAs($requester)
             ->get(route('disbursements.show', $disbursement))
-            ->assertSee('Disbursed')
-            ->assertSee('PHP 1,250.00')
+            ->assertSee('Released')
+            ->assertSee('₱1,250.00')
             ->assertSee('Actual Fund Disbursement')
             ->assertSee('Amount Released');
     }
@@ -982,6 +1034,8 @@ class DisbursementWorkflowTest extends TestCase
         $admin = $this->userWithRole('admin');
         $disbursement = $this->pendingDisbursement($requester);
         $disbursement->update(['status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now()]);
+        $this->cashbookFunding($requester, 1250, 'cash');
+        $this->cashbookFunding($requester, 1250, 'bank_transfer');
 
         $this->actingAs($requester)
             ->post(route('disbursements.payment.store', $disbursement), [
@@ -1026,6 +1080,8 @@ class DisbursementWorkflowTest extends TestCase
         $cash->update(['purpose' => 'Already paid cash request', 'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now()]);
         $bank = $this->pendingDisbursement($requester);
         $bank->update(['purpose' => 'Already paid bank request', 'status' => 'approved', 'approved_by' => $admin->id, 'approved_at' => now()]);
+        $this->cashbookFunding($requester, 1250, 'cash');
+        $this->cashbookFunding($requester, 1250, 'bank_transfer');
 
         foreach ([[$cash, 'cash', null], [$bank, 'bank_transfer', 'BANK-001']] as [$record, $method, $reference]) {
             $this->actingAs($requester)->post(route('disbursements.payment.store', $record), [
@@ -1194,6 +1250,20 @@ class DisbursementWorkflowTest extends TestCase
             'requested_date' => '2026-09-12',
             'requested_by' => $requester->id,
             'status' => 'pending',
+        ]);
+    }
+
+    private function cashbookFunding(User $staff, float $amount, string $paymentMethod): Contribution
+    {
+        $donor = Donor::query()->create([
+            'donor_type' => 'individual', 'full_name' => 'Payment test donor', 'address' => 'Barangay',
+            'contact_number' => '09170000000', 'status' => 'active',
+        ]);
+
+        return Contribution::query()->create([
+            'donor_id' => $donor->id, 'created_by' => $staff->id, 'type' => 'cash', 'status' => 'verified',
+            'amount' => $amount, 'payment_method' => $paymentMethod, 'received_at' => '2026-10-01',
+            'reconciliation_bank_account' => $paymentMethod === 'bank_transfer' ? config('bank_reconciliation.bank_accounts.0') : null,
         ]);
     }
 

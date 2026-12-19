@@ -6,10 +6,8 @@
     $directPage = $directPage ?? false;
     $restoreEdit = $errors->any() && old('_modal') === 'edit-fund-request-'.$disbursement->id;
     $auditEvents = $disbursement->getRelation('auditEvents') ?? collect();
-    $statusLabel = $disbursement->isVoided()
-        ? 'Cancelled'
-        : ($disbursement->status === 'pending' ? 'Pending Approval' : ($disbursement->status === 'approved' ? 'Approved' : ucfirst($disbursement->status)));
-    $disbursementStatus = $disbursement->payment ? 'Disbursed' : ($disbursement->status === 'approved' ? 'Approved' : 'Not Disbursed');
+    $status = $disbursement->statusPresentation();
+    $disbursementStatus = $disbursement->isReleased() ? 'Released' : ($disbursement->status === 'approved' ? 'Approved — Ready for Release' : 'Not Released');
 @endphp
 
 <dialog id="{{ $modalId }}" class="m-auto w-[calc(100%-1rem)] max-w-6xl overflow-hidden rounded-2xl border-0 bg-slate-100 p-0 shadow-2xl backdrop:bg-slate-950/60" data-fund-request-details-dialog @if($directPage) open data-dialog-return-url="{{ route('disbursements.index') }}" @endif>
@@ -24,7 +22,7 @@
                     </div>
                 </div>
                 <div class="flex shrink-0 items-center gap-3">
-                    <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 ring-1 ring-amber-100"><x-icon name="clock" class="h-3.5 w-3.5" />{{ $statusLabel }}</span>
+                    <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset {{ $status['classes'] }}"><x-icon name="clock" class="h-3.5 w-3.5" />{{ $status['label'] }}</span>
                     @if($directPage)
                         <a href="{{ route('disbursements.index') }}" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 sm:inline-flex">Back</a>
                     @else
@@ -35,7 +33,7 @@
 
             <div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
                 <div class="rounded-xl border border-slate-200 bg-white px-3 py-3"><p class="text-[11px] font-medium text-slate-500">Payee / Recipient</p><p class="mt-1 truncate text-sm font-bold text-slate-900" title="{{ $disbursement->recipient }}">{{ $disbursement->recipient ?: 'Not provided' }}</p></div>
-                <div class="rounded-xl border border-slate-200 bg-white px-3 py-3"><p class="text-[11px] font-medium text-slate-500">Amount</p><p class="mt-1 truncate text-sm font-bold text-slate-900"><x-format.currency :value="$disbursement->amount" prefix="PHP " /></p></div>
+                <div class="rounded-xl border border-slate-200 bg-white px-3 py-3"><p class="text-[11px] font-medium text-slate-500">Amount</p><p class="mt-1 truncate text-sm font-bold text-slate-900"><x-format.currency :value="$disbursement->amount" /></p></div>
                 <div class="rounded-xl border border-slate-200 bg-white px-3 py-3"><p class="text-[11px] font-medium text-slate-500">Request Date</p><p class="mt-1 truncate text-sm font-bold text-slate-900">{{ ($disbursement->requested_date ?? $disbursement->created_at)->format('M d, Y') }}</p></div>
                 <div class="rounded-xl border border-slate-200 bg-white px-3 py-3"><p class="text-[11px] font-medium text-slate-500">Requested By</p><p class="mt-1 truncate text-sm font-bold text-slate-900" title="{{ $disbursement->requester?->name }}">{{ $disbursement->requester?->name ?: 'Unknown' }}</p></div>
                 <div class="rounded-xl border border-slate-200 bg-white px-3 py-3"><p class="text-[11px] font-medium text-slate-500">DV Number</p><p class="mt-1 truncate text-sm font-bold text-slate-900">{{ $disbursement->dv_number ?: 'Not yet assigned' }}</p></div>

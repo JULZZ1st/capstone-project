@@ -10,16 +10,16 @@
         [
             'label' => 'DAILY OPERATIONS',
             'items' => [
-                ['label' => 'Donations Portal', 'icon' => 'gift', 'route' => 'donations.index', 'active' => 'donations.*', 'visible' => $user?->can('viewAny', \App\Models\Contribution::class)],
+                ['label' => 'Donations Portal', 'icon' => 'gift', 'route' => 'donations.index', 'active' => 'donations.*', 'indicator' => 'donations', 'visible' => $user?->can('viewAny', \App\Models\Contribution::class)],
                 ['label' => 'In-Kind Inventory', 'icon' => 'archive', 'route' => 'inventory.index', 'active' => 'inventory.*', 'visible' => $user?->can('viewAny', \App\Models\InventoryItem::class)],
-                ['label' => 'Fund Requests', 'icon' => 'banknotes', 'route' => 'disbursements.index', 'active' => 'disbursements.*', 'visible' => $user?->can('viewAny', \App\Models\CashDisbursement::class)],
+                ['label' => 'Fund Requests', 'icon' => 'banknotes', 'route' => 'disbursements.index', 'active' => 'disbursements.*', 'indicator' => 'fund_requests', 'visible' => $user?->can('viewAny', \App\Models\CashDisbursement::class)],
             ],
         ],
         [
             'label' => 'ACCOUNTING & AUDIT',
             'items' => [
-                ['label' => 'Cashbook', 'icon' => 'document', 'route' => 'cashbook.index', 'active' => 'cashbook.*', 'visible' => $user?->hasRole(['admin', 'staff'])],
-                ['label' => 'Bank Transactions', 'icon' => 'scale', 'route' => 'bank-reconciliation.deposits', 'active' => 'bank-reconciliation.*', 'visible' => $user?->can('viewAny', \App\Models\BankLedgerEntry::class)],
+                ['label' => 'Cashbook', 'icon' => 'document', 'route' => 'cashbook.index', 'active' => 'cashbook.*', 'indicator' => 'cashbook', 'visible' => $user?->hasRole(['admin', 'staff'])],
+                ['label' => 'Bank Transactions', 'icon' => 'scale', 'route' => 'bank-reconciliation.deposits', 'active' => 'bank-reconciliation.*', 'indicator' => 'bank_reconciliation', 'visible' => $user?->can('viewAny', \App\Models\BankLedgerEntry::class)],
             ],
         ],
         [
@@ -42,7 +42,7 @@
     }, $navigationGroups), fn (array $group): bool => $group['items'] !== []));
 @endphp
 
-<aside id="app-sidebar" class="app-shell__sidebar border-b border-slate-700/60 bg-gradient-to-b from-[#0f1d46] via-[#0f1c3a] to-[#0a1024] text-white shadow-[0_20px_45px_rgba(15,23,42,0.28)] lg:sticky lg:top-0 lg:h-full lg:w-64 lg:shrink-0 lg:overflow-hidden lg:border-b-0">
+<aside id="app-sidebar" class="app-shell__sidebar border-b border-slate-700/60 bg-gradient-to-b from-[#0f1d46] via-[#0f1c3a] to-[#0a1024] text-white shadow-[0_20px_45px_rgba(15,23,42,0.28)] lg:sticky lg:top-0 lg:h-full lg:w-64 lg:shrink-0 lg:overflow-hidden lg:border-b-0" data-action-indicators-root data-action-indicators-url="{{ route('action-indicators') }}">
     <style>
         .sidebar-label { display: inline-block; vertical-align: middle; }
         .sidebar-logo-text { display: inline-block; }
@@ -90,7 +90,16 @@
                                 @if ($isActive) aria-current="page" @endif
                             >
                                 <x-icon :name="$item['icon']" class="h-5 w-5 shrink-0 {{ $isActive ? 'text-white' : 'text-slate-400 group-hover:text-white' }}" />
-                                <span class="truncate sidebar-label">{{ $item['label'] }}</span>
+                                <span class="min-w-0 flex-1 truncate sidebar-label">{{ $item['label'] }}</span>
+                                @if (isset($item['indicator']))
+                                    @php($indicatorCount = (int) ($actionIndicators[$item['indicator']] ?? 0))
+                                    <span
+                                        data-action-indicator="{{ $item['indicator'] }}"
+                                        data-action-indicator-count
+                                        aria-label="{{ $indicatorCount }} pending actions for {{ $item['label'] }}"
+                                        class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold leading-none text-white shadow-sm ring-1 ring-rose-300/30 {{ $indicatorCount > 0 ? '' : 'hidden' }}"
+                                    >{{ $indicatorCount }}</span>
+                                @endif
                             </a>
                         @endforeach
                     </div>

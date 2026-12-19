@@ -47,7 +47,7 @@
                     <td class="right">{{ $row['local_deposit'] ? number_format($row['local_deposit'], 2) : '-' }}</td>
                     <td class="right">{{ number_format($row['local_balance'], 2) }}</td>
                     <td class="right">{{ $row['bank_deposit'] ? number_format($row['bank_deposit'], 2) : '-' }}</td>
-                    <td class="right">{{ ($row['local_outflow'] + $row['bank_outflow']) ? number_format($row['local_outflow'] + $row['bank_outflow'], 2) : '-' }}</td>
+                    <td class="right">{{ $row['bank_outflow'] ? number_format($row['bank_outflow'], 2) : '-' }}</td>
                     <td class="right">{{ number_format($row['bank_balance'], 2) }}</td>
                     <td class="muted">N/A</td><td class="muted">N/A</td><td class="muted">N/A</td><td class="muted">N/A</td>
                 </tr>

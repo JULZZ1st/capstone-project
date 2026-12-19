@@ -345,4 +345,24 @@ class Contribution extends Model
     {
         return in_array($this->status, ['pending', 'received'], true);
     }
+
+    public function isReturnedForCorrection(): bool
+    {
+        return ! $this->isVoided()
+            && $this->isEditable()
+            && filled($this->document_request_reason);
+    }
+
+    public function needsDocuments(): bool
+    {
+        return ! $this->isVoided()
+            && $this->isEditable()
+            && ($this->isReturnedForCorrection()
+                || $this->document_review_status === 'missing_deed_admin_review');
+    }
+
+    public function correctionReason(): ?string
+    {
+        return $this->document_request_reason ?: $this->deed_decline_reason;
+    }
 }

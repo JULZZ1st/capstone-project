@@ -13,12 +13,13 @@
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <select id="fund-request-status" name="status" aria-label="Status" onchange="this.form.submit()" class="ui-control ui-select--compact h-10 w-40 py-2">
+                <select id="fund-request-status" name="status" aria-label="Status" onchange="this.form.submit()" class="ui-control ui-select--compact h-10 w-56 py-2 sm:w-64">
                     <option value="">All statuses</option>
-                    <option value="pending" @selected($fundRequestStatus === 'pending')>Pending</option>
-                    <option value="approved" @selected($fundRequestStatus === 'approved')>Approved</option>
+                    <option value="pending" @selected($fundRequestStatus === 'pending')>Pending Approval</option>
+                    <option value="approved" @selected($fundRequestStatus === 'approved')>Approved — Ready for Release</option>
+                    <option value="released" @selected($fundRequestStatus === 'released')>Released</option>
                     <option value="rejected" @selected($fundRequestStatus === 'rejected')>Rejected</option>
-                    <option value="cancelled" @selected($fundRequestStatus === 'cancelled')>Cancelled</option>
+                    <option value="voided" @selected(in_array($fundRequestStatus, ['voided', 'cancelled'], true))>Voided</option>
                 </select>
                 <select id="fund-request-type" name="request_type" aria-label="Request type" onchange="this.form.submit()" class="ui-control ui-select--compact h-10 w-44 py-2">
                     <option value="">All request types</option>

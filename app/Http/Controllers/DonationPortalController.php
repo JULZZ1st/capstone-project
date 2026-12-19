@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Donations\DonationPortalIndexRequest;
 use App\Http\Requests\Donations\IssueCertificateRequest;
 use App\Http\Requests\Donations\RequestContributionDocumentsRequest;
+use App\Http\Requests\Donations\ResubmitContributionRequest;
 use App\Http\Requests\Donations\StoreContributionRequest;
 use App\Http\Requests\Donations\UpdateContributionRequest;
 use App\Http\Requests\Donations\VerifyContributionRequest;
@@ -18,6 +19,7 @@ use App\Models\InventoryUnit;
 use App\Models\SecurityActivityEvent;
 use App\Services\Contributions\LogContribution;
 use App\Services\Contributions\UploadContributionDeed;
+use App\Services\Contributions\SubmitContributionCorrection;
 use App\Services\Inventory\PostContributionToInventory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -84,7 +86,7 @@ class DonationPortalController extends Controller
             ->withSum('items', 'estimated_value')
             ->search($filters['search'] ?? null)
             ->type($filters['type'] ?? null)
-            ->status($filters['status'] ?? null)
+            ->when($filters['status'] ?? null, fn ($query, string $status) => $this->applyStatusFilter($query, $status))
             ->receivedBetween($filters['date_from'] ?? null, $filters['date_to'] ?? null)
             ->donorId(isset($filters['donor_id']) ? (int) $filters['donor_id'] : null)
             ->itemName($filters['item'] ?? null)
@@ -134,6 +136,34 @@ class DonationPortalController extends Controller
                 'in_kind_estimated_value' => (float) ($inKindItemTotals->estimated_value ?? 0),
             ],
         ]);
+    }
+
+    private function applyStatusFilter($query, string $status)
+    {
+        if ($status === 'pending_verification') {
+            return $query->where(function ($query): void {
+                $query->where(function ($query): void {
+                    $query->where('type', 'cash')->where('status', 'pending');
+                })->orWhere(function ($query): void {
+                    $query->where('type', 'in_kind')->where('status', 'received');
+                });
+            })->whereNull('document_request_reason')
+                ->where(function ($query): void {
+                    $query->whereNull('document_review_status')
+                        ->orWhere('document_review_status', '<>', 'missing_deed_admin_review');
+                });
+        }
+
+        if ($status === 'needs_documents') {
+            return $query
+                ->whereIn('status', ['pending', 'received'])
+                ->where(function ($query): void {
+                    $query->whereNotNull('document_request_reason')
+                        ->orWhere('document_review_status', 'missing_deed_admin_review');
+                });
+        }
+
+        return $query->where('status', $status);
     }
 
     public function create(): View
@@ -340,6 +370,19 @@ class DonationPortalController extends Controller
 
         return redirect()->route('donations.show', $contribution)
             ->with('success', 'Deed of Donation uploaded. Review the documents before verifying the donation.');
+    }
+
+    public function resubmit(ResubmitContributionRequest $request, Contribution $contribution, SubmitContributionCorrection $submitter): RedirectResponse
+    {
+        $submitter->handle(
+            $contribution,
+            $request->file('correction_documents', []),
+            $request->user(),
+            $request->validated('official_receipt_number'),
+        );
+
+        return redirect()->route('donations.show', $contribution)
+            ->with('success', 'Correction documents saved. The donation is pending Admin verification.');
     }
 
     public function requestDocuments(RequestContributionDocumentsRequest $request, Contribution $contribution): RedirectResponse

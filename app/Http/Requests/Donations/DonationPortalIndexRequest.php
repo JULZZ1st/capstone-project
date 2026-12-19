@@ -21,7 +21,10 @@ class DonationPortalIndexRequest extends FormRequest
         return [
             'search' => ['nullable', 'string', 'max:255'],
             'type' => ['nullable', Rule::in(array_keys(config('donations.types')))],
-            'status' => ['nullable', Rule::in(array_keys(config('donations.statuses')))],
+            'status' => ['nullable', Rule::in(array_merge(
+                array_keys(config('donations.statuses')),
+                ['pending_verification', 'needs_documents'],
+            ))],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'donor_id' => [

@@ -118,6 +118,58 @@ class CashDisbursement extends Model
         return (float) ($this->payment?->amount ?? 0);
     }
 
+    public function hasRecordedPayment(): bool
+    {
+        if ($this->relationLoaded('payment')) {
+            return $this->payment !== null;
+        }
+
+        return $this->payment()->exists();
+    }
+
+    public function isReleased(): bool
+    {
+        return $this->status === 'approved' && $this->hasRecordedPayment();
+    }
+
+    /**
+     * The user-facing status is derived from the persisted workflow state and
+     * the authoritative payment record. Database values remain unchanged.
+     */
+    public function statusPresentation(): array
+    {
+        if ($this->isVoided()) {
+            return [
+                'label' => 'Voided',
+                'classes' => 'bg-slate-100 text-slate-700 ring-slate-200',
+            ];
+        }
+
+        return match ($this->status) {
+            'pending' => [
+                'label' => 'Pending Approval',
+                'classes' => 'bg-amber-100 text-amber-800 ring-amber-200',
+            ],
+            'approved' => $this->isReleased()
+                ? [
+                    'label' => 'Released',
+                    'classes' => 'bg-emerald-100 text-emerald-800 ring-emerald-200',
+                ]
+                : [
+                    'label' => 'Approved — Ready for Release',
+                    'classes' => 'bg-blue-100 text-blue-800 ring-blue-200',
+                ],
+            'rejected' => [
+                'label' => 'Rejected',
+                'classes' => 'bg-red-100 text-red-800 ring-red-200',
+            ],
+            default => [
+                'label' => ucfirst(str_replace('_', ' ', (string) $this->status)),
+                'classes' => 'bg-slate-100 text-slate-700 ring-slate-200',
+            ],
+        };
+    }
+
     public function remainingBalance(): float
     {
         return max(0, (float) $this->amount - $this->paymentAmount());

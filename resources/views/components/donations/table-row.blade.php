@@ -2,17 +2,36 @@
 
 @php
     $creatorName = $contribution->creator?->name ?: 'System';
+    $needsDocuments = $contribution->needsDocuments();
+    $documentReason = $needsDocuments ? $contribution->correctionReason() : null;
+    $statusMeta = match (true) {
+        $needsDocuments && filled($contribution->document_request_reason) => ['label' => 'Returned for Correction', 'class' => 'bg-orange-100 text-orange-800 ring-orange-200'],
+        $needsDocuments => ['label' => 'Needs Documents', 'class' => 'bg-orange-100 text-orange-800 ring-orange-200'],
+        in_array($contribution->status, ['pending', 'received'], true) => ['label' => 'Pending Verification', 'class' => 'bg-amber-100 text-amber-800 ring-amber-200'],
+        $contribution->status === 'verified' => ['label' => 'Verified', 'class' => 'bg-emerald-100 text-emerald-800 ring-emerald-200'],
+        $contribution->status === 'rejected' => ['label' => 'Rejected', 'class' => 'bg-red-100 text-red-800 ring-red-200'],
+        default => config("donations.statuses.{$contribution->status}", ['label' => ucfirst((string) $contribution->status), 'class' => 'bg-slate-100 text-slate-800 ring-slate-200']),
+    };
 @endphp
 
-<tr @class(['bg-blue-50/60' => session('highlight_contribution') === $contribution->id])>
+<tr @class([
+    'bg-blue-50/60' => session('highlight_contribution') === $contribution->id,
+    'bg-orange-50/40' => auth()->user()?->hasRole('staff') && $needsDocuments,
+])>
     <td>
         <span class="data-table__primary">{{ $contribution->receipt_number ?? '#'.str_pad((string) $contribution->id, 5, '0', STR_PAD_LEFT) }}</span>
-        <span class="mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $contribution->isCash() ? 'bg-violet-100 text-violet-800' : 'bg-teal-100 text-teal-800' }}">
-            {{ $contribution->isCash() ? 'Monetary' : 'Non-Monetary' }}
+        <span class="mt-1 flex flex-wrap items-center gap-1.5">
+            <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $contribution->isCash() ? 'bg-violet-100 text-violet-800' : 'bg-teal-100 text-teal-800' }}">
+                {{ $contribution->isCash() ? 'Monetary' : 'Non-Monetary' }}
+            </span>
+            <span class="ui-status-badge {{ $statusMeta['class'] }}" data-donation-status="{{ $contribution->status }}">{{ $statusMeta['label'] }}</span>
         </span>
         <span class="data-table__secondary">{{ config("donations.types.{$contribution->type}") }}</span>
         @if ($contribution->isCash() && ($contribution->official_receipt_number || $contribution->reference_number))
             <span class="data-table__secondary max-w-52">{{ $contribution->official_receipt_number ? 'OR: '.$contribution->official_receipt_number : 'Bank ref: '.$contribution->reference_number }}</span>
+        @endif
+        @if (filled($documentReason))
+            <span class="data-table__secondary max-w-64 truncate text-orange-700" title="{{ $documentReason }}" aria-label="Document correction reason: {{ $documentReason }}">{{ $documentReason }}</span>
         @endif
     </td>
     <td>

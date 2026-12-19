@@ -8,6 +8,7 @@ use App\Services\Donors\ResolveDonorAddressOptions;
 use App\Support\Workspaces\WorkspaceContext;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Vite;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -34,5 +35,12 @@ class AppServiceProvider extends ServiceProvider
         if ($this->app->environment('local') && config('app.local_built_assets')) {
             Vite::useHotFile(storage_path('framework/local-built-assets.hot'));
         }
+
+        View::composer('components.app.sidebar', function ($view): void {
+            $user = auth()->user();
+            $view->with('actionIndicators', $user
+                ? app(\App\Support\ActionIndicators\ActionIndicatorService::class)->forUser($user)
+                : []);
+        });
     }
 }
